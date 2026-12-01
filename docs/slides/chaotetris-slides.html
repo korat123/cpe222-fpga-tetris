@@ -26,17 +26,17 @@ h2{font-size:clamp(1.6rem,2.6vw,2.4rem);letter-spacing:-.01em}
 h3{font-size:1.15rem}
 p{margin:.3em 0 .8em}
 button{font:inherit;color:inherit;cursor:pointer}
-.kicker{font-family:var(--mono);font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:.4rem}
+.kicker{font-family:var(--mono);font-size:.86rem;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:.4rem}
 .sub{color:var(--muted);max-width:68ch}
 .muted{color:var(--muted)} .dim{color:var(--dim)}
 .proposed{display:inline-block;font-family:var(--mono);font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;border:1px dashed var(--warn);color:var(--warn);border-radius:6px;padding:1px 7px;vertical-align:middle;margin-left:.4em}
-.tag{display:inline-block;font-family:var(--mono);font-size:.7rem;padding:2px 8px;border-radius:99px;border:1px solid var(--line2);color:var(--muted)}
+.tag{display:inline-block;font-family:var(--mono);font-size:.8rem;padding:2px 8px;border-radius:99px;border:1px solid var(--line2);color:var(--muted)}
 .tag.core{border-color:var(--ok);color:var(--ok)} .tag.opt{border-color:var(--dim);color:var(--dim)}
 
 /* ---------- layout / modes ---------- */
 main{padding-bottom:90px}
 .slide{position:relative;padding:56px max(24px,5vw) 40px;min-height:100vh;border-bottom:1px solid var(--line)}
-.slide-inner{max-width:1280px;margin:0 auto}
+.slide-inner{max-width:min(1280px,calc(92vw / var(--z,1)));margin:0 auto;zoom:var(--z,1)}
 body.mode-slide{overflow:hidden}
 body.mode-slide main{height:100vh;height:100dvh;overflow:hidden;position:relative}
 body.mode-slide .slide{position:absolute;inset:0;overflow-y:auto;opacity:0;pointer-events:none;transform:translateX(30px);transition:opacity .35s,transform .35s;border:0;padding-bottom:110px}
@@ -59,7 +59,7 @@ body.mode-slide{font-size:17px}
 .toc button{text-align:left;background:transparent;border:0;border-radius:8px;padding:7px 10px;font-size:.88rem}
 .toc button:hover,.toc button.cur{background:var(--panel2)}
 .toc b{font-family:var(--mono);color:var(--dim);font-weight:400;margin-right:8px;font-size:.78rem}
-.keyhint{position:fixed;right:16px;bottom:20px;font-family:var(--mono);font-size:.7rem;color:var(--dim);z-index:40}
+.keyhint{position:fixed;right:16px;bottom:24px;font-family:var(--mono);font-size:.7rem;color:var(--dim);z-index:40}
 @media (max-width:760px){.keyhint{display:none}.bar{bottom:8px;max-width:calc(100vw - 16px);overflow-x:auto}.bar .hide-sm{display:none}.toc{grid-template-columns:1fr;width:calc(100vw - 20px)}}
 
 /* ---------- cards / grid ---------- */
@@ -103,7 +103,7 @@ label.sl b{color:var(--text);font-family:var(--mono)}
 #gtip b{color:var(--accent);font-family:var(--mono)}
 
 /* ---------- title ---------- */
-.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:center;min-height:calc(100vh - 140px)}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:center;min-height:calc((100vh - 190px) / var(--z,1))}
 @media (max-width:900px){.hero{grid-template-columns:1fr}}
 .hero h1{font-size:clamp(3rem,8vw,6.5rem);letter-spacing:-.03em;line-height:.95}
 .hero h1 span.on{color:var(--accent)}
@@ -112,7 +112,7 @@ label.sl b{color:var(--text);font-family:var(--mono)}
 #heroRain{width:100%;aspect-ratio:1/1;max-height:70vh}
 
 /* ---------- play ---------- */
-.play{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr) minmax(330px,1.05fr);gap:18px;align-items:start}
+.play{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.85fr) minmax(330px,1fr);gap:18px;align-items:start}
 @media (max-width:1250px){.play{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}.play>div:nth-child(3){grid-column:1/-1}}
 @media (max-width:760px){.play{grid-template-columns:1fr}}
 .monitor{background:#05070d;border:10px solid #1b2238;border-radius:12px;box-shadow:0 0 0 1px #2a3456,0 20px 40px rgba(0,0,0,.5);position:relative}
@@ -132,7 +132,7 @@ label.sl b{color:var(--text);font-family:var(--mono)}
 .fsmstrip span.on{background:var(--accent);color:#04121a;border-color:var(--accent);font-weight:700}
 .hist{font-family:var(--mono);font-size:.7rem;color:var(--dim);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .memwrap{display:flex;gap:12px;align-items:flex-start}
-.mem{display:grid;grid-template-columns:18px repeat(10,15px);gap:1px;font-family:var(--mono);font-size:9px;line-height:13px}
+.mem{display:grid;grid-template-columns:20px repeat(10,17px);gap:1px;font-family:var(--mono);font-size:10px;line-height:14px}
 .mem i{font-style:normal;text-align:center;border-radius:2px;background:#0a1124;color:#7f8db5}
 .mem i.r{background:transparent;color:var(--dim);text-align:right;padding-right:3px}
 .mem i.b1{background:#1f3b5c;color:#cfe3ff}
@@ -163,7 +163,7 @@ svg .mono{font-family:var(--mono)}
 @keyframes flow{to{stroke-dashoffset:-14}}
 .wl{fill:var(--cO);font-family:var(--mono);font-size:13px;paint-order:stroke;stroke:#0a1020;stroke-width:4px}
 .st circle{fill:var(--panel2);stroke:var(--line2);stroke-width:2;transition:all .25s}
-.st text{fill:var(--text);font-family:var(--mono);font-size:12px;font-weight:600}
+.st text{fill:var(--text);font-family:var(--mono);font-size:13.5px;font-weight:600}
 .st.on circle{fill:var(--accent);stroke:#fff}
 .st.on text{fill:#04121a}
 .tr path{fill:none;stroke:#4a5b88;stroke-width:2;cursor:pointer}
@@ -182,6 +182,7 @@ svg .mono{font-family:var(--mono)}
 .minib.small i{width:18px;height:18px}
 .minib i.c{cursor:pointer}
 .wave text{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+#wave .wave text{font-size:17px}
 .gate path{fill:#17223f;stroke:#4a5b88;stroke-width:2}
 .gate.on path{fill:#3a2a12;stroke:var(--cO)}
 .sig{stroke:#3a4a75;stroke-width:2.5;fill:none}
@@ -232,6 +233,41 @@ body.pm .hero{min-height:0}
 body.pm .flip{height:auto} body.pm .flip .in{transform:none!important} body.pm .flip .f,body.pm .flip .b{position:relative;inset:auto;transform:none} body.pm .flip .b{margin-top:8px}
 body.pm .toc,body.pm .keyhint,body.pm #stepHint{display:none!important}
 body.pm .bar,body.pm .touch,body.pm .row:has(>.btn),body.pm input[type=range],body.pm label.sl{display:none!important}
+
+/* ---------- architecture (lanes) ---------- */
+.arch-inner{max-width:calc(95vw / var(--z,1))!important}
+.arch-ctl{margin:.4em 0}
+.arch-ctl .btn{font-size:1rem;padding:.45em .9em}
+.arch-tabs{display:inline-flex;margin-left:auto;border:1px solid var(--line2);border-radius:9px;overflow:hidden}
+.arch-tabs button{background:transparent;border:0;padding:.45em .9em;font-size:1rem}
+.arch-tabs button.on{background:var(--accent);color:#04121a;font-weight:600}
+#traceCap{min-height:2.8em;font-size:1.05rem;margin:.3em 0}
+.arch-wrap{position:relative}
+#archSvg svg{display:block;width:100%;height:calc((100vh - 184px) / var(--z,1) - 196px);min-height:340px}
+body.mode-scroll #archSvg svg{height:auto}
+#archInfo{position:absolute;top:0;right:0;width:min(36%,620px);max-height:100%;overflow:auto;display:none;
+  box-shadow:0 18px 40px rgba(0,0,0,.55);border-color:var(--accent);z-index:5}
+#archInfo.open{display:block}
+#archInfo .x{float:right;background:transparent;border:1px solid var(--line2);border-radius:8px;padding:2px 9px}
+.lane rect{fill:rgba(255,255,255,.018);stroke:#22305a;stroke-dasharray:4 6}
+.lane text{fill:#8fa0c8;font-family:var(--mono);font-size:15px;letter-spacing:.14em}
+.mod text{font-size:21px} .mod text.f{font-size:21px} .mod text.s{font-size:16px}
+.wire{stroke:#41538a;stroke-width:2;opacity:.28;stroke-linejoin:round}
+.wire.on{opacity:1;stroke-width:3.5}
+.wl{font-size:16px;stroke-width:5px}
+.arch-note{font-size:.95rem;margin-left:auto;display:inline-flex;align-items:center;gap:.4em}
+.dot{display:inline-block;width:.7em;height:.7em;border-radius:50%} .dot.ok{background:var(--ok)} .dot.wip{background:var(--warn)}
+
+/* ---------- UI scale controls + layout fixes ---------- */
+.bar .zval{min-width:58px;font-family:var(--mono);font-size:.8rem}
+.bar button{min-height:34px}
+#qa{columns:2 420px;column-gap:16px;max-width:none!important}
+#qa details{break-inside:avoid;display:inline-block;width:100%}
+#glossary{columns:4 250px!important;column-gap:34px!important}
+#glossary dt{break-after:avoid} #glossary dd{break-inside:avoid}
+@media print{ .slide-inner{zoom:1!important;max-width:none!important} #archSvg svg{height:auto!important}
+  .play{grid-template-columns:minmax(0,1.5fr) minmax(0,.85fr) minmax(300px,1fr)!important} .play>div:nth-child(3){grid-column:auto!important} }
+body.pm .slide-inner{zoom:1!important;max-width:none!important} body.pm #archSvg svg{height:auto!important}
 </style>
 </head>
 <body class="lang-en mode-slide">
@@ -368,20 +404,21 @@ body.pm .bar,body.pm .touch,body.pm .row:has(>.btn),body.pm input[type=range],bo
 </div></section>
 
 <!-- 07 ARCH -->
-<section class="slide" id="arch"><div class="slide-inner">
+<section class="slide" id="arch"><div class="slide-inner arch-inner">
   <div class="kicker">06 · Hardware module architecture</div>
   <h2><span class="th">สถาปัตยกรรมโมดูล — คลิกโมดูล หรือดูสัญญาณไหลทีละขั้น</span><span class="en">Module architecture — click a module or follow the signal</span></h2>
-  <div class="row" style="margin:10px 0">
+  <div class="row arch-ctl">
     <button class="btn pri" id="trPress">▶ <span class="th">ตามรอย: กด ← บนคีย์บอร์ด</span><span class="en">Trace: one ← key on the laptop</span></button>
     <button class="btn pri" id="trLock">▶ <span class="th">ตามรอย: ตกถึงพื้น → ลบแถว</span><span class="en">Trace: land → lock → clear</span></button>
-    <button class="btn" id="trPrev">◀</button><button class="btn" id="trNext">▶</button><button class="btn" id="trAuto">Auto</button><button class="btn" id="trClear">✕</button>
+    <button class="btn" id="trPrev" title="Previous step">◀</button><button class="btn" id="trNext" title="Next step">▶</button><button class="btn" id="trAuto">Auto</button><button class="btn" id="trClear" title="Clear">✕</button>
+    <span class="seg arch-tabs" id="archTabs"></span>
+    <span class="dim arch-note"><span class="dot ok"></span> done <span class="dot wip"></span> in progress · <span class="th">clock เดียว 100 MHz + enable · ports ตาม INTERFACES.md</span><span class="en">one 100 MHz clock + enables · ports per INTERFACES.md</span></span>
   </div>
-  <div class="callout" id="traceCap" style="min-height:2.6em"></div>
-  <div class="split wide">
+  <div class="callout" id="traceCap"></div>
+  <div class="arch-wrap">
     <div id="archSvg"></div>
     <div class="panel info" id="archInfo"></div>
   </div>
-  <p class="dim" style="font-size:.78rem"><span class="th">ทุกโมดูลใช้ clock เดียว (100 MHz) + enable pulse · ports ตาม docs/INTERFACES.md · ป้ายสถานะ = done (มี testbench จริง) / in progress</span><span class="en">One 100 MHz clock + enable pulses everywhere · ports follow docs/INTERFACES.md · status tag = done (real testbench) / in progress</span></p>
 </div></section>
 
 <!-- 08 FSM -->
@@ -574,23 +611,24 @@ collide = |(oob | occ);   <span class="c">// OR-reduce of 8 bits</span></pre>
 <!-- 20 GLOSSARY -->
 <section class="slide" id="glossary-slide"><div class="slide-inner">
   <div class="kicker">19 · Glossary</div>
-  <h2><span class="th">คำศัพท์</span><span class="en">Glossary</span></h2>
-  <dl class="glo grid g2" id="glossary" style="display:block;columns:2 340px;column-gap:40px"></dl>
-  <h2 style="margin-top:40px">THANK YOU · Q&amp;A</h2>
+  <h2>THANK YOU · Q&amp;A</h2>
   <p class="muted">CHAOTETRIS — Korat · Nassasi · Teerawit · Pornnapat · Pholawath</p>
+  <h3 style="margin-top:18px"><span class="th">คำศัพท์</span><span class="en">Glossary</span></h3>
+  <dl class="glo" id="glossary" style="display:block"></dl>
 </div></section>
 
 </main>
 
 <div class="toc"></div>
 <nav class="bar">
-  <button id="prev" title="Previous">◀</button><span class="count" id="count">1 / 1</span><button id="next" title="Next">▶</button>
+  <button id="prev" title="Previous (←)">◀</button><span class="count" id="count">1 / 1</span><button id="next" title="Next (→)">▶</button>
   <span class="sep"></span><button id="tocBtn">☰ <span class="hide-sm"><span class="th">สารบัญ</span><span class="en">Contents</span></span></button>
   <span class="sep"></span><div class="seg"><button data-mode="slide">Slide</button><button data-mode="scroll">Scroll</button></div>
   <div class="seg"><button data-lang="th">ไทย</button><button data-lang="en">EN</button></div>
-  <button id="fsBtn" class="hide-sm" title="Fullscreen">⛶</button>
+  <div class="seg"><button id="zOut" title="Smaller text (-)">A−</button><button id="zVal" class="zval" title="Reset size (0)">100%</button><button id="zIn" title="Larger text (=)">A+</button></div>
+  <button id="fsBtn" class="hide-sm" title="Fullscreen (F11)">⛶</button>
 </nav>
-<div class="keyhint">← → / PgUp PgDn</div>
+<div class="keyhint">← → slides · − / = size · 0 reset</div>
 <script>
 // ===== shared helpers, i18n, tetromino ROM =====
 const App = { lang: 'en', listeners: [] };
@@ -779,15 +817,15 @@ function makeBoard(host, opts={}){
   const part=(id,draw)=>{ const g=s('g',{class:'part','data-part':id},svg); draw(g); parts[id]=g; return g; };
   s('rect',{x:4,y:4,width:552,height:352,rx:14,fill:'#1d2a2a',stroke:'#2e4444','stroke-width':2},svg);
   [[16,16],[536,16],[16,336],[536,336]].forEach(([x,y])=>s('circle',{cx:x,cy:y,r:6,fill:'#0b1010',stroke:'#3d5555'},svg));
-  s('text',{x:24,y:340,fill:'#bdd3d3','font-size':11,class:'mono'},svg).textContent='NEXYS A7-100T  (stylised)';
+  s('text',{x:24,y:340,fill:'#bdd3d3','font-size':26,class:'mono'},svg).textContent='NEXYS A7-100T  (stylised)';
   // VGA port
-  part('vga',g=>{ s('rect',{class:'hl',x:228,y:2,width:104,height:44,rx:6},g); s('path',{d:'M240 8 h80 l-8 26 h-64z',fill:'#2b5fa8',stroke:'#7fa7e0'},g); for(let i=0;i<5;i++) s('circle',{cx:254+i*13,cy:17,r:2,fill:'#0b1830'},g); s('text',{x:280,y:44,'text-anchor':'middle',fill:'#d6e6e6','font-size':10,class:'mono'},g).textContent='VGA'; });
+  part('vga',g=>{ s('rect',{class:'hl',x:228,y:2,width:104,height:44,rx:6},g); s('path',{d:'M240 8 h80 l-8 26 h-64z',fill:'#2b5fa8',stroke:'#7fa7e0'},g); for(let i=0;i<5;i++) s('circle',{cx:254+i*13,cy:17,r:2,fill:'#0b1830'},g); s('text',{x:280,y:44,'text-anchor':'middle',fill:'#d6e6e6','font-size':23,class:'mono'},g).textContent='VGA'; });
   // USB / power
-  part('usb',g=>{ s('rect',{class:'hl',x:6,y:60,width:60,height:50,rx:6},g); s('rect',{x:8,y:72,width:28,height:22,fill:'#9aa',rx:2},g); s('text',{x:40,y:88,fill:'#d6e6e6','font-size':9,class:'mono'},g).textContent='USB'; });
+  part('usb',g=>{ s('rect',{class:'hl',x:6,y:60,width:60,height:50,rx:6},g); s('rect',{x:8,y:72,width:28,height:22,fill:'#9aa',rx:2},g); s('text',{x:40,y:88,fill:'#d6e6e6','font-size':22,class:'mono'},g).textContent='USB'; });
   // FPGA
-  part('fpga',g=>{ s('rect',{class:'hl',x:200,y:70,width:160,height:130,rx:8},g); s('rect',{x:215,y:80,width:130,height:110,rx:4,fill:'#111',stroke:'#444'},g); s('text',{x:280,y:128,'text-anchor':'middle',fill:'#ddd','font-size':13,'font-weight':700},g).textContent='ARTIX-7'; s('text',{x:280,y:146,'text-anchor':'middle',fill:'#888','font-size':10,class:'mono'},g).textContent='XC7A100T'; s('text',{x:280,y:172,'text-anchor':'middle',fill:'#22d3ee','font-size':9,class:'mono'},g).textContent='tetris_top.bit'; });
+  part('fpga',g=>{ s('rect',{class:'hl',x:200,y:70,width:160,height:130,rx:8},g); s('rect',{x:215,y:80,width:130,height:110,rx:4,fill:'#111',stroke:'#444'},g); s('text',{x:280,y:128,'text-anchor':'middle',fill:'#ddd','font-size':30,'font-weight':700},g).textContent='ARTIX-7'; s('text',{x:280,y:146,'text-anchor':'middle',fill:'#888','font-size':23,class:'mono'},g).textContent='XC7A100T'; s('text',{x:280,y:172,'text-anchor':'middle',fill:'#22d3ee','font-size':22,class:'mono'},g).textContent='tetris_top.bit'; });
   // clock
-  part('clk',g=>{ s('rect',{class:'hl',x:370,y:96,width:62,height:44,rx:6},g); s('rect',{x:374,y:104,width:54,height:22,rx:3,fill:'#c9c9c9'},g); s('text',{x:401,y:119,'text-anchor':'middle',fill:'#222','font-size':8,class:'mono'},g).textContent='100MHz'; });
+  part('clk',g=>{ s('rect',{class:'hl',x:370,y:96,width:62,height:44,rx:6},g); s('rect',{x:374,y:104,width:54,height:22,rx:3,fill:'#c9c9c9'},g); s('text',{x:401,y:119,'text-anchor':'middle',fill:'#222','font-size':18,class:'mono'},g).textContent='100MHz'; });
   // 7-seg 8 digits
   const segPolys=[];
   part('seg',g=>{ s('rect',{class:'hl',x:30,y:200,width:250,height:64,rx:6},g); s('rect',{x:36,y:206,width:238,height:52,rx:4,fill:'#0a0a0a'},g);
@@ -801,13 +839,13 @@ function makeBoard(host, opts={}){
       seg([[3,1],[3,18],[6,16],[6,4]]); // f
       seg([[5,20],[8,18],[14,18],[17,20],[14,22],[8,22]]); // g
       segPolys.push(P); }
-    s('text',{x:155,y:276,'text-anchor':'middle',fill:'#d6e6e6','font-size':9,class:'mono'},g).textContent='7-SEGMENT ×8';
+    s('text',{x:155,y:276,'text-anchor':'middle',fill:'#d6e6e6','font-size':22,class:'mono'},g).textContent='7-SEGMENT ×8';
   });
   // LEDs 16
   const leds=[];
-  part('leds',g=>{ s('rect',{class:'hl',x:290,y:250,width:250,height:30,rx:6},g); for(let i=0;i<16;i++){ leds.push(s('rect',{x:526-i*15,y:256,width:8,height:12,rx:2,fill:'#203020'},g)); } s('text',{x:294,y:248,fill:'#d6e6e6','font-size':9,class:'mono'},g).textContent='LED15 … LED0'; });
+  part('leds',g=>{ s('rect',{class:'hl',x:290,y:250,width:250,height:30,rx:6},g); for(let i=0;i<16;i++){ leds.push(s('rect',{x:526-i*15,y:256,width:8,height:12,rx:2,fill:'#203020'},g)); } s('text',{x:294,y:248,fill:'#d6e6e6','font-size':22,class:'mono'},g).textContent='LED15 … LED0'; });
   // switches 16
-  part('sw',g=>{ s('rect',{class:'hl',x:290,y:284,width:250,height:44,rx:6},g); for(let i=0;i<16;i++){ const x=524-i*15; s('rect',{x,y:292,width:11,height:24,rx:2,fill:'#ddd'},g); s('rect',{x:x+2,y:i===0?305:294,width:7,height:9,fill:i===0?'#facc15':'#555'},g);} s('text',{x:526,y:325,'text-anchor':'middle',fill:'#facc15','font-size':8,class:'mono'},g).textContent='SW0'; });
+  part('sw',g=>{ s('rect',{class:'hl',x:290,y:284,width:250,height:44,rx:6},g); for(let i=0;i<16;i++){ const x=524-i*15; s('rect',{x,y:292,width:11,height:24,rx:2,fill:'#ddd'},g); s('rect',{x:x+2,y:i===0?305:294,width:7,height:9,fill:i===0?'#facc15':'#555'},g);} s('text',{x:526,y:325,'text-anchor':'middle',fill:'#facc15','font-size':18,class:'mono'},g).textContent='SW0'; });
   // buttons
   const btnPos={BTNU:[470,170],BTNL:[434,206],BTNC:[470,206],BTNR:[506,206],BTND:[470,242]};
   const btnEls={};
@@ -815,8 +853,8 @@ function makeBoard(host, opts={}){
   Object.entries(btnPos).forEach(([n,[x,y]])=>{ const g=s('g',{class:'part','data-part':n.toLowerCase(),style:'cursor:pointer'},svg); parts[n.toLowerCase()]=g;
     s('rect',{class:'hl',x:x-17,y:y-17,width:34,height:34,rx:8},g); s('rect',{x:x-12,y:y-12,width:24,height:24,rx:4,fill:'#444',stroke:'#777'},g);
     const c=s('circle',{cx:x,cy:y,r:8,fill:'#bbb'},g); btnEls[n]=c;
-    s('text',{x:x,y:y+3,'text-anchor':'middle',fill:'#222','font-size':8,'font-weight':700,class:'mono','pointer-events':'none'},g).textContent=n[3]; });
-  s('text',{x:471,y:146,'text-anchor':'middle',fill:'#d6e6e6','font-size':9,class:'mono'},svg).textContent='BTN U/L/C/R/D';
+    s('text',{x:x,y:y+3,'text-anchor':'middle',fill:'#222','font-size':18,'font-weight':700,class:'mono','pointer-events':'none'},g).textContent=n[3]; });
+  s('text',{x:471,y:146,'text-anchor':'middle',fill:'#d6e6e6','font-size':22,class:'mono'},svg).textContent='BTN U/L/C/R/D';
   const api={svg,parts,btnEls,
     setSeg(digits){ // digits: array of 8 values 0-9 or null (left->right)
       const map=[[1,1,1,1,1,1,0],[0,1,1,0,0,0,0],[1,1,0,1,1,0,1],[1,1,1,1,0,0,1],[0,1,1,0,0,1,1],[1,0,1,1,0,1,1],[1,0,1,1,1,1,1],[1,1,1,0,0,0,0],[1,1,1,1,1,1,1],[1,1,1,1,0,1,1]];
@@ -1052,57 +1090,87 @@ const TRACES={
   ]
 };
 
+const ARCH_VIEWS=[
+  {id:'all',name:{th:'ทั้งระบบ',en:'Whole system'},lanes:['INPUT','TIMING & CONTROL','GAME CORE','OUTPUT'],
+   pos:{btn_ext:[0,0],laptop_ext:[0,1],host_input:[0,2],button_control:[0,3],clk_ext:[0,5],
+        timers:[1,0],lfsr:[1,1],chaos_controller:[1,2],powerup_controller:[1,3],
+        game_fsm:[2,0],tetromino:[2,1],collision:[2,2],board_memory:[2,3],line_clear:[2,4],score_combo:[2,5],
+        vga_sync:[3,0],vga_renderer:[3,1],monitor:[3,2],seven_segment:[3,4],sevseg_ext:[3,5]}},
+];
 function initArch(){
-  const host=$('#archSvg'); const svg=s('svg',{viewBox:'0 0 1010 680',width:'100%'}); host.appendChild(svg);
-  s('rect',{x:4,y:4,width:1002,height:672,rx:16,fill:'none',stroke:'#26345a','stroke-dasharray':'6 6'},svg);
-  s('text',{x:996,y:668,'text-anchor':'end',fill:'#a7b4d6','font-size':12,class:'mono'},svg).textContent='tetris_top.v';
-  const box=k=>{ const m=MODS[k]; return {x:m.x,y:m.y,w:m.w||195,h:m.h||62}; };
-  const wireG=s('g',{},svg), labG=s('g',{},svg), modG=s('g',{},svg);
-  const wires=WIRES.map(([a,b,l])=>{ const A=box(a),B=box(b); const ac=[A.x+A.w/2,A.y+A.h/2], bc=[B.x+B.w/2,B.y+B.h/2]; const dx=bc[0]-ac[0], dy=bc[1]-ac[1];
-    let p1,p2; if(Math.abs(dx)>Math.abs(dy)*1.2){ p1=[dx>0?A.x+A.w:A.x,ac[1]]; p2=[dx>0?B.x:B.x+B.w,bc[1]]; } else { p1=[ac[0],dy>0?A.y+A.h:A.y]; p2=[bc[0],dy>0?B.y:B.y+B.h]; }
-    // offset reverse-direction pairs a little
-    const rev=WIRES.some(w=>w[0]===b&&w[1]===a); const o=rev?(a<b?6:-6):0; if(o){ if(p1[0]===p2[0]||Math.abs(dy)>=Math.abs(dx)*1.2){p1[0]+=o;p2[0]+=o;} else {p1[1]+=o;p2[1]+=o;} }
-    const horiz=Math.abs(p2[0]-p1[0])>Math.abs(p2[1]-p1[1]);
-    const d=horiz?`M${p1} C${(p1[0]+p2[0])/2},${p1[1]} ${(p1[0]+p2[0])/2},${p2[1]} ${p2}`:`M${p1} C${p1[0]},${(p1[1]+p2[1])/2} ${p2[0]},${(p1[1]+p2[1])/2} ${p2}`;
-    const path=s('path',{d,class:'wire','marker-end':'url(#ah)'},wireG);
-    const t=s('text',{x:(p1[0]+p2[0])/2+4,y:(p1[1]+p2[1])/2-5,class:'wl',style:'display:none'},labG); t.textContent=l;
-    return {a,b,path,t}; });
-  const defs=s('defs',{},svg); const mk=s('marker',{id:'ah',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:7,markerHeight:7,orient:'auto-start-reverse'},defs); s('path',{d:'M0 0L10 5L0 10z',fill:'#5a6b98'},mk);
-  const mods={};
-  Object.entries(MODS).forEach(([k,m])=>{ const b=box(k); const g=s('g',{class:'mod','data-m':k},modG); mods[k]=g;
-    s('rect',{x:b.x,y:b.y,width:b.w,height:b.h,rx:10,...(m.ext?{'stroke-dasharray':'5 4',fill:'#0d1428'}:{})},g);
-    const t1=s('text',{x:b.x+12,y:b.y+26,class:m.ext?'':'f'},g); t1.textContent=m.f||m.label;
-    const t2=s('text',{x:b.x+12,y:b.y+48,class:'s'},g); t2.dataset.sub=k;
-    g.addEventListener('click',()=>select(k)); });
-  const subs=()=>$$('text[data-sub]',svg).forEach(t=>t.textContent=L(MODS[t.dataset.sub].sub));
-  subs(); onLang(subs);
-  let cur=null;
+  const host=$('#archSvg'), info=$('#archInfo');
+  const VW=1600, TOP=66, ROWH=104, BH=78;
+  let view=ARCH_VIEWS[0], cur=null, tr=null, ti=-1, timer=null, svg, mods={}, wires=[];
+  function boxOf(k){ const [c,r]=view.pos[k]; const lw=VW/view.lanes.length; const bw=Math.min(340,lw-56);
+    return {x:c*lw+(lw-bw)/2, y:TOP+r*ROWH, w:bw, h:k==='game_fsm'?BH+6:BH}; }
+  function draw(){
+    host.innerHTML=''; mods={}; wires=[];
+    const rows=Math.max(...Object.values(view.pos).map(p=>p[1]))+1, VH=TOP+rows*ROWH;
+    svg=s('svg',{viewBox:`0 0 ${VW} ${VH}`,preserveAspectRatio:'xMidYMin meet'}); host.appendChild(svg);
+    const defs=s('defs',{},svg); const mk=s('marker',{id:'ah',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:7,markerHeight:7,orient:'auto-start-reverse'},defs); s('path',{d:'M0 0L10 5L0 10z',fill:'#7a8bb8'},mk);
+    const lw=VW/view.lanes.length;
+    view.lanes.forEach((t,i)=>{ const g=s('g',{class:'lane'},svg); s('rect',{x:i*lw+10,y:6,width:lw-20,height:VH-12,rx:14},g); const tx=s('text',{x:i*lw+lw/2,y:36,'text-anchor':'middle'},g); tx.textContent=t; });
+    const wireG=s('g',{},svg), labG=s('g',{},svg), modG=s('g',{},svg);
+    // orthogonal routing: wires run in the gutters between lanes and in the gaps between rows,
+    // never across a box. Each wire gets its own small offset so parallel wires stay apart.
+    const used={}, labels=[]; const lane=k=>view.pos[k][0], row=k=>view.pos[k][1];
+    const slot=(key)=>{ used[key]=(used[key]||0)+1; const n=used[key]-1; return (n%2?1:-1)*Math.ceil(n/2)*7; };
+    const rr=(pts)=>pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+    WIRES.forEach(([a,b,l])=>{ if(!view.pos[a]||!view.pos[b]) return; const A=boxOf(a),B=boxOf(b); let pts, lx, ly;
+      const ay=A.y+A.h/2, by=B.y+B.h/2;
+      if(lane(a)===lane(b)){ // same lane: loop out on the right edge of the lane
+        const gx=A.x+A.w+16+slot('s'+lane(a)); const up=by<ay;
+        pts=[[A.x+A.w,ay+(up?-12:12)],[gx,ay+(up?-12:12)],[gx,by+(up?12:-12)],[B.x+B.w,by+(up?12:-12)]]; lx=gx+4; ly=(ay+by)/2; }
+      else { const right=lane(b)>lane(a); const lw=VW/view.lanes.length;
+        const g1=(right?(lane(a)+1):lane(a))*lw+slot('g'+(right?lane(a)+1:lane(a)));   // gutter next to A
+        const g2=(right?lane(b):(lane(b)+1))*lw+slot('g2'+(right?lane(b):lane(b)+1));   // gutter next to B
+        const x1=right?A.x+A.w:A.x, x2=right?B.x:B.x+B.w;
+        if(Math.abs(lane(b)-lane(a))===1){ pts=[[x1,ay],[g1,ay],[g1,by],[x2,by]]; lx=g1; ly=(ay+by)/2-6; }
+        else { const gapY=(row(b)<=row(a)?B.y-16:B.y-16)+slot('r'+row(b));                 // run in the gap above B's row
+          pts=[[x1,ay],[g1,ay],[g1,gapY],[g2,gapY],[g2,by],[x2,by]]; lx=(g1+g2)/2; ly=gapY-6; } }
+      const d=rr(pts);
+      const path=s('path',{d,class:'wire','marker-end':'url(#ah)'},wireG);
+      while(labels.some(q=>Math.abs(q[0]-lx)<90&&Math.abs(q[1]-ly)<20)) ly+=22; labels.push([lx,ly]);
+      const t=s('text',{x:lx,y:ly,class:'wl','text-anchor':'middle',style:'display:none'},labG); t.textContent=l;
+      wires.push({a,b,path,t}); });
+    Object.keys(view.pos).forEach(k=>{ const m=MODS[k], b=boxOf(k); const g=s('g',{class:'mod','data-m':k},modG); mods[k]=g;
+      s('rect',{x:b.x,y:b.y,width:b.w,height:b.h,rx:12,...(m.ext?{'stroke-dasharray':'6 5',fill:'#0d1428'}:{})},g);
+      s('text',{x:b.x+16,y:b.y+32,class:m.ext?'':'f'},g).textContent=m.f||m.label;
+      const t2=s('text',{x:b.x+16,y:b.y+58,class:'s'},g); t2.textContent=L(m.sub);
+      if(m.status){ s('circle',{cx:b.x+b.w-16,cy:b.y+16,r:6,fill:m.status==='done'?'var(--ok)':'var(--warn)'},g); }
+      g.addEventListener('click',e=>{ e.stopPropagation(); select(k); }); });
+    svg.addEventListener('click',()=>{ if(!tr){ cur=null; clearHL(); info.classList.remove('open'); } });
+  }
   function clearHL(){ Object.values(mods).forEach(g=>g.classList.remove('on','dimm')); wires.forEach(w=>{w.path.classList.remove('on'); w.t.style.display='none';}); }
-  function select(k){ cur=k; clearHL(); const conn=new Set([k]);
+  function select(k){ if(!view.pos[k]) setView(ARCH_VIEWS.find(v=>v.pos[k]).id); cur=k; clearHL(); const conn=new Set([k]);
     wires.forEach(w=>{ if(w.a===k||w.b===k){ w.path.classList.add('on'); w.t.style.display=''; conn.add(w.a); conn.add(w.b);} });
     Object.entries(mods).forEach(([kk,g])=>{ if(kk===k) g.classList.add('on'); else if(!conn.has(kk)) g.classList.add('dimm'); });
     renderInfo(); }
-  function renderInfo(){ const k=cur; const info=$('#archInfo'); if(!k){ info.innerHTML=bi('<p class="muted">คลิกโมดูลใดก็ได้ในแผนภาพเพื่อดูหน้าที่ สัญญาณเข้า–ออก และผู้รับผิดชอบ หรือกดปุ่ม ▶ ด้านบนเพื่อดูการไหลของสัญญาณทีละขั้น</p>','<p class="muted">Click any module to see its job, its ports and its owner — or press ▶ above to follow a signal step by step.</p>'); return; }
-    const m=MODS[k]; if(m.ext){ info.innerHTML=`<h3>${m.label}</h3><p>${L({th:'อุปกรณ์ภายนอก tetris_top (ฮาร์ดแวร์บนบอร์ด/จอ)',en:'Outside tetris_top (board / monitor hardware)'})}</p>`; return; }
-    const ins=wires.filter(w=>w.b===k).map(w=>`<code>${w.t.textContent}</code> ← ${MODS[w.a].f||MODS[w.a].label}`), outs=wires.filter(w=>w.a===k).map(w=>`<code>${w.t.textContent}</code> → ${MODS[w.b].f||MODS[w.b].label}`);
-    info.innerHTML=`<h3 class="mono">${m.f}</h3><div class="row" style="margin-bottom:8px"><span class="tag">👤 ${L(m.owner)}</span><span class="tag ${m.status==='done'?'core':''}">${m.status}</span></div><p>${L(m.d)}</p>
-      <div class="grid g2" style="font-size:.82rem"><div><b class="muted">IN</b><br>${ins.join('<br>')||'-'}</div><div><b class="muted">OUT</b><br>${outs.join('<br>')||'-'}</div></div><pre class="code">${m.p}</pre>`; }
-  onLang(renderInfo); renderInfo();
-  // trace player
-  let tr=null, ti=-1, timer=null;
-  function showStep(){ const st=TRACES[tr][ti]; clearHL(); Object.values(mods).forEach(g=>g.classList.add('dimm'));
+  function renderInfo(){ const k=cur; if(!k){ info.classList.remove('open'); return; } const m=MODS[k]; info.classList.add('open');
+    const close='<button class="x" title="Close">✕</button>';
+    if(m.ext){ info.innerHTML=`${close}<h3>${m.label}</h3><p>${L({th:'อุปกรณ์ภายนอก tetris_top (ฮาร์ดแวร์บนบอร์ด/จอ)',en:'Outside tetris_top (board / monitor hardware)'})}</p>`; }
+    else { const ins=WIRES.filter(w=>w[1]===k).map(w=>`<code>${w[2]}</code> ← ${MODS[w[0]].f||MODS[w[0]].label}`), outs=WIRES.filter(w=>w[0]===k).map(w=>`<code>${w[2]}</code> → ${MODS[w[1]].f||MODS[w[1]].label}`);
+      info.innerHTML=`${close}<h3 class="mono">${m.f}</h3><div class="row" style="margin-bottom:8px"><span class="tag">👤 ${L(m.owner)}</span><span class="tag ${m.status==='done'?'core':''}">${m.status}</span></div><p>${L(m.d)}</p>
+      <div class="grid g2" style="font-size:.85rem"><div><b class="muted">IN</b><br>${ins.join('<br>')||'-'}</div><div><b class="muted">OUT</b><br>${outs.join('<br>')||'-'}</div></div><pre class="code">${m.p}</pre>`; }
+    info.querySelector('.x').onclick=()=>{ cur=null; clearHL(); info.classList.remove('open'); }; }
+  onLang(()=>{ draw(); renderTabs(); if(tr&&ti>=0) showStep(); else if(cur) select(cur); });
+  function renderTabs(){ const t=$('#archTabs'); t.style.display=ARCH_VIEWS.length>1?'':'none'; t.innerHTML='';
+    ARCH_VIEWS.forEach(v=>{ const b=h('button',{},L(v.name)); b.classList.toggle('on',v===view); b.onclick=()=>{ setView(v.id); if(tr&&ti>=0) showStep(); }; t.appendChild(b); }); }
+  function setView(id){ const v=ARCH_VIEWS.find(x=>x.id===id); if(v===view) return; view=v; draw(); renderTabs(); }
+  function stepView(st){ const need=new Set(st.m); st.w.forEach(([a,b])=>{need.add(a);need.add(b);});
+    let best=view, score=-1; ARCH_VIEWS.forEach(v=>{ const n=[...need].filter(k=>v.pos[k]).length+(v===view?0.5:0); if(n>score){score=n;best=v;} }); return best; }
+  function showStep(){ const st=TRACES[tr][ti]; setView(stepView(st).id); cur=null; info.classList.remove('open'); clearHL(); Object.values(mods).forEach(g=>g.classList.add('dimm'));
     st.w.forEach(([a,b])=>{ const w=wires.find(x=>x.a===a&&x.b===b); if(w){ w.path.classList.add('on'); w.t.style.display=''; mods[a].classList.remove('dimm'); mods[b].classList.remove('dimm');} });
-    st.m.forEach(k=>{ mods[k].classList.remove('dimm'); mods[k].classList.add('on'); });
+    st.m.forEach(k=>{ if(mods[k]){ mods[k].classList.remove('dimm'); mods[k].classList.add('on'); } });
     $('#traceCap').innerHTML=`<b class="mono">${ti+1}/${TRACES[tr].length}</b> &nbsp;${L(st)}`; }
-  onLang(()=>{ if(tr&&ti>=0) showStep(); });
-  const capHint=()=>L({th:'<span class="muted">กดปุ่ม ▶ ตามรอย เพื่อดูสัญญาณวิ่งผ่านโมดูลทีละขั้น</span>',en:'<span class="muted">Press a ▶ Trace button to watch the signal move module by module</span>'});
-  $('#traceCap').innerHTML=capHint(); onLang(()=>{ if(!tr) $('#traceCap').innerHTML=capHint(); });
+  const capHint=()=>L({th:'<span class="muted">คลิกโมดูลเพื่อดูรายละเอียด หรือกด ▶ ตามรอย เพื่อดูสัญญาณวิ่งทีละขั้น</span>',en:'<span class="muted">Click a module for details, or press a ▶ Trace button to watch the signal move step by step</span>'});
+  draw(); renderTabs(); $('#traceCap').innerHTML=capHint(); onLang(()=>{ if(!tr) $('#traceCap').innerHTML=capHint(); });
   const startTrace=(name)=>{ tr=name; ti=0; showStep(); };
   $('#trPress').addEventListener('click',()=>startTrace('press'));
   $('#trLock').addEventListener('click',()=>startTrace('lock'));
   $('#trNext').addEventListener('click',()=>{ if(!tr) return startTrace('press'); ti=Math.min(ti+1,TRACES[tr].length-1); showStep(); });
   $('#trPrev').addEventListener('click',()=>{ if(!tr) return; ti=Math.max(ti-1,0); showStep(); });
-  $('#trAuto').addEventListener('click',()=>{ if(timer){ clearInterval(timer); timer=null; $('#trAuto').classList.remove('on'); return; } if(!tr) startTrace('press'); $('#trAuto').classList.add('on'); timer=setInterval(()=>{ if(ti<TRACES[tr].length-1){ ti++; showStep(); } else { clearInterval(timer); timer=null; $('#trAuto').classList.remove('on'); } },2200); });
+  $('#trAuto').addEventListener('click',()=>{ if(timer){ clearInterval(timer); timer=null; $('#trAuto').classList.remove('on'); return; } if(!tr) startTrace('press'); $('#trAuto').classList.add('on'); timer=setInterval(()=>{ if(ti<TRACES[tr].length-1){ ti++; showStep(); } else { clearInterval(timer); timer=null; $('#trAuto').classList.remove('on'); } },2400); });
   $('#trClear').addEventListener('click',()=>{ tr=null; ti=-1; clearHL(); $('#traceCap').innerHTML=capHint(); if(timer){clearInterval(timer);timer=null;} });
   App.archSelect=select;
 }
@@ -1211,13 +1279,13 @@ function initVGAScan(){
   snap();
   const pxPerFrame=()=>Math.round(3*Math.pow(140000,speed/100));
   // waveforms
-  const wv=$('#wave'); const ws=s('svg',{viewBox:'0 0 820 215',width:'100%',class:'wave'}); wv.appendChild(ws);
+  const wv=$('#wave'); const ws=s('svg',{viewBox:'0 0 820 250',width:'100%',class:'wave'}); wv.appendChild(ws);
   const region=(y,label,arr,total)=>{ let x0=60; s('text',{x:0,y:y+22},ws).textContent=label; const sc=740/total;
-    arr.forEach(([n,len,col],j)=>{ s('rect',{x:x0,y,width:len*sc,height:34,fill:col,opacity:.25},ws); const narrow=len*sc<60; const t=s('text',{x:narrow?800:x0+len*sc/2,y:narrow?y+50+(j-1)*13:y+50,'text-anchor':narrow?'end':'middle','font-size':11,fill:col},ws); t.textContent=n; x0+=len*sc; });
+    arr.forEach(([n,len,col],j)=>{ s('rect',{x:x0,y,width:len*sc,height:34,fill:col,opacity:.25},ws); const narrow=len*sc<110; const t=s('text',{x:narrow?800:x0+len*sc/2,y:narrow?y+54+(j-1)*20:y+54,'text-anchor':narrow?'end':'middle','font-size':11,fill:col},ws); t.textContent=n; x0+=len*sc; });
     const lo=arr.slice(0,2).reduce((a,b)=>a+b[1],0)*sc+60, hi=lo+arr[2][1]*sc; s('path',{d:`M60 ${y+4} H${lo} V${y+30} H${hi} V${y+4} H800`,stroke:'#22d3ee','stroke-width':2,fill:'none'},ws);
     return {sc,m:s('line',{x1:60,x2:60,y1:y-4,y2:y+40,stroke:'#facc15','stroke-width':2},ws)}; };
   const HS=region(10,'HSYNC',[['visible 640',640,'#22c55e'],['FP 16',16,'#facc15'],['sync 96',96,'#ef4444'],['BP 48',48,'#3b82f6']],800);
-  const VS=region(125,'VSYNC',[['visible 480',480,'#22c55e'],['FP 10',10,'#facc15'],['sync 2',2,'#ef4444'],['BP 33',33,'#3b82f6']],525);
+  const VS=region(135,'VSYNC',[['visible 480',480,'#22c55e'],['FP 10',10,'#facc15'],['sync 2',2,'#ef4444'],['BP 33',33,'#3b82f6']],525);
   const regionName=(c,vis,fp,sy)=> c<vis?'visible':c<vis+fp?'front porch':c<vis+fp+sy?'SYNC':'back porch';
   function frame(){
     if(!paused){ let n=pxPerFrame(); while(n>0){ const step=Math.min(n,800-h); h+=step; n-=step; if(h>=800){ h=0; v++; if(v>=525){ v=0; snap(); } } } }
@@ -1384,7 +1452,7 @@ function initScore(){
   let sb={score:0,lines:0,combo:0};
   const chart=$('#spChart'); const svg=s('svg',{viewBox:'0 0 560 230',width:'100%'}); chart.appendChild(svg);
   const bars=SPEED_MS.map((ms,i)=>{ const x=50+i*45, hh=ms/1000*170; const r=s('rect',{x,y:190-hh,width:32,height:hh,rx:4,fill:'#26345a'},svg); s('text',{x:x+16,y:206,'text-anchor':'middle',fill:'#c6d0e8','font-size':11,class:'mono'},svg).textContent='L'+(i+1)+(i===10?'+':''); s('text',{x:x+16,y:185-hh,'text-anchor':'middle',fill:'#c6d0e8','font-size':10,class:'mono'},svg).textContent=ms; return r; });
-  s('text',{x:4,y:14,fill:'#a7b4d6','font-size':11,class:'mono'},svg).textContent='ms / row';
+  s('text',{x:556,y:14,'text-anchor':'end',fill:'#a7b4d6','font-size':11,class:'mono'},svg).textContent='ms / row';
   function render(){ const lvl=Math.min(15,1+Math.floor(sb.lines/10)); const ms=speedFor(lvl); bars.forEach((b,i)=>b.setAttribute('fill',i===Math.min(lvl-1,10)?'#22d3ee':'#26345a'));
     $('#spState').innerHTML=`score = <b>${sb.score}</b> &nbsp; lines = <b>${sb.lines}</b> &nbsp; combo = <b>${sb.combo}</b> &nbsp; level = min(15, 1 + ⌊${sb.lines}/10⌋) = <b>${lvl}</b><br>tick_fall ${L({th:'ประมาณทุก',en:'about every'})} <b>${ms} ms</b> <span class="dim">(${L({th:'ค่าตัวอย่าง',en:'illustrative'})})</span>`;
     $('#spLines').value=sb.lines; }
@@ -1463,8 +1531,8 @@ App.fitForPrint=fitForPrint;
   const store={ get(k){ try{return localStorage.getItem(k);}catch(e){return null;} }, set(k,v){ try{localStorage.setItem(k,v);}catch(e){} } };
   App.lang=store.get('tt-lang')||'en'; let mode=store.get('tt-mode')||'slide';
   function setLang(l){ App.lang=l; document.body.classList.toggle('lang-th',l==='th'); document.body.classList.toggle('lang-en',l==='en'); document.documentElement.lang=l;
-    $$('[data-lang]').forEach(b=>b.classList.toggle('on',b.dataset.lang===l)); store.set('tt-lang',l); App.listeners.forEach(f=>f()); buildTOC(); }
-  function setMode(m){ mode=m; document.body.classList.toggle('mode-slide',m==='slide'); document.body.classList.toggle('mode-scroll',m==='scroll'); $$('[data-mode]').forEach(b=>b.classList.toggle('on',b.dataset.mode===m)); store.set('tt-mode',m); show(cur,false); }
+    $$('[data-lang]').forEach(b=>b.classList.toggle('on',b.dataset.lang===l)); store.set('tt-lang',l); App.listeners.forEach(f=>f()); buildTOC(); if(App.fitAll) App.fitAll(); }
+  function setMode(m){ mode=m; document.body.classList.toggle('mode-slide',m==='slide'); document.body.classList.toggle('mode-scroll',m==='scroll'); $$('[data-mode]').forEach(b=>b.classList.toggle('on',b.dataset.mode===m)); store.set('tt-mode',m); show(cur,false); if(App.fitAll) App.fitAll(); }
   function show(i,scroll=true){ cur=Math.max(0,Math.min(slides.length-1,i));
     slides.forEach((s,j)=>{ s.classList.toggle('active',j===cur); s.classList.toggle('before',j<cur); });
     $('#count').textContent=`${cur+1} / ${slides.length}`; $('.progress').style.width=((cur+1)/slides.length*100)+'%';
@@ -1495,10 +1563,26 @@ App.fitForPrint=fitForPrint;
   });
   document.addEventListener('keyup',e=>{ if(playVisible() && App.gameKey) App.gameKey(e,false); });
   window.addEventListener('hashchange',()=>App.goto(location.hash.slice(1)));
+  // ---- UI scale: grows with the screen, user can adjust 80–140 %, overflowing slides shrink to fit ----
+  let user=+(store.get('tt-scale')||1); if(!(user>=0.8&&user<=1.4)) user=1;
+  const BAR=116, TOP=58;
+  function baseZ(){ return Math.max(0.8, Math.min(1.6, Math.min(innerWidth/1360, innerHeight/800))); }
+  function fit(sl){ const inner=sl.querySelector('.slide-inner'); if(!inner) return; const z=baseZ()*user; inner.style.setProperty('--z',z);
+    if(mode!=='slide') return; const avail=innerHeight-TOP-BAR; const hgt=inner.getBoundingClientRect().height;
+    let zz=z, hh=hgt; for(let k=0;k<4&&hh>avail;k++){ zz=Math.max(z*0.6, zz*avail/hh*0.99); inner.style.setProperty('--z',zz); hh=inner.getBoundingClientRect().height; } }
+  function fitAll(){ slides.forEach(fit); $('#zVal').textContent=Math.round(user*100)+'%'; }
+  function setScale(v){ user=Math.round(Math.max(0.8,Math.min(1.4,v))*10)/10; store.set('tt-scale',user); fitAll(); }
+  App.fitAll=fitAll; App.setScale=setScale;
+  $('#zIn').onclick=()=>setScale(user+0.1); $('#zOut').onclick=()=>setScale(user-0.1); $('#zVal').onclick=()=>setScale(1);
+  document.addEventListener('keydown',e=>{ if(e.target.matches('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey) return;
+    if(e.key==='='||e.key==='+'){ e.preventDefault(); setScale(user+0.1); } else if(e.key==='-'||e.key==='_'){ e.preventDefault(); setScale(user-0.1); } else if(e.key==='0'){ setScale(1); } });
+  let rz=null; window.addEventListener('resize',()=>{ clearTimeout(rz); rz=setTimeout(fitAll,120); });
+  document.addEventListener('toggle',e=>{ const sl=e.target.closest&&e.target.closest('.slide'); if(sl) fit(sl); },true);
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(fitAll);
   // init everything
   glossTip(); initHero(); initPlay(); initWhy(); initIO(); initArch(); initFSM(); initVGAScan(); initCollision(); initRotation(); initLineClear(); initDebounce(); initSeven(); initScore(); initClosing();
   const start=slides.findIndex(s=>s.id===location.hash.slice(1)); cur=Math.max(0,start);
-  setLang(App.lang); setMode(mode); show(start>=0?start:0,false);
+  setLang(App.lang); setMode(mode); show(start>=0?start:0,false); fitAll();
   if(mode==='scroll'&&start>0) setTimeout(()=>slides[start].scrollIntoView(),50);
 })();
 
