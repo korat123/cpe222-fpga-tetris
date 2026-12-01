@@ -21,6 +21,7 @@
 `define S_CLEAR     3'd4
 `define S_GAME_OVER 3'd5
 `define S_BOMB      3'd6
+`define S_START_MENU 3'd7           // Reset enters the menu; rotate/start press begins play.
 // button bit order in btn_raw (board buttons)
 `define BTN_L 0
 `define BTN_R 1
@@ -36,17 +37,21 @@
 `define KEY_FREEZE    5
 // timing
 `define CLKS_PER_SECOND      100000000
-`define DEMO_CLKS_PER_SECOND 25000000   // PROPOSED — see issue #43 (SW2: 1 s ticks run 4x faster)
-// power-ups (proposal)
-`define LINES_PER_CHARGE 5
-`define BOMB_SIZE        3              // 3x3 area around the active piece anchor
-`define FREEZE_LEN_S     5
-`define MAX_CHARGES      9              // PROPOSED — see issue #43
-// chaos events (proposal)
-`define CHAOS_PERIOD_S   30
-`define CHAOS_LEN_S      5
+`define DEMO_CLKS_PER_SECOND 25000000   // SW2 makes each game-second tick take 0.25 real seconds.
+// Power-ups.
+`define LINES_PER_CHARGE 5              // Award one charge for each five lines cleared.
+`define BOMB_SIZE        3              // Bomb removes a 3x3 area centered on the 4x4 piece-box center.
+`define FREEZE_LEN_S     5              // Freeze stops automatic fall for five game-seconds.
+`define MAX_CHARGES      5              // Cap stored bomb/freeze charges at five.
+`define BOMB_SCORE_PER_CELL 1            // Bomb adds one score point for every occupied cell removed.
+// Chaos events.
+`define CHAOS_PERIOD_S   30             // Start a chaos event every 30 game-seconds while playing.
+`define CHAOS_LEN_S      5              // Each chaos effect remains active for five game-seconds.
 `define CHAOS_REVERSE    1'b0           // rand bit value that selects reversed left/right
 `define CHAOS_FAST       1'b1           // rand bit value that selects double falling speed
-// difficulty
-`define LINES_PER_LEVEL  10             // PROPOSED — see issue #43
+// Difficulty: level rises once per ten cleared lines; speed values are timer rate units.
+`define LINES_PER_LEVEL  10             // Lines needed for each level increase (level starts at 1).
+`define FALL_SPEED_PER_LEVEL 3          // Add three fall-rate units for each level above level 1.
+`define SOFT_DROP_SPEED  6              // Soft drop uses six fall-rate units in addition to level speed.
+`define COMBO_BONUS_PER_COMBO 50        // Add 50 points times the updated combo count per clearing piece.
 `endif
