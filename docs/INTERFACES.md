@@ -17,11 +17,22 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 - **Pause (SW15)** is a level from `button_control`. It gates game enables only (`tick_fall`, `tick_second`,
   so also the chaos and freeze timers) — never `clk`, `tick_pixel` or VGA. See ARCHITECTURE.md.
 
-## PROPOSED — see issue #43
-Not decided by the proposal yet; ports exist, behaviour may change:
-`DEMO_CLKS_PER_SECOND` (demo timer speed), `LINES_PER_LEVEL` and fall speeds, `MAX_CHARGES`,
-combo bonus formula, bomb anchor + bomb scoring, LED mapping, how a game starts after reset,
-power-up use during chaos.
+## Gameplay rules (decided)
+- Reset enters `S_START_MENU`; press rotate/start (BTNU or host rotate) to begin. The first piece
+  appears only after that press. The existing `rotate` input is interpreted as start while in the menu.
+- A clearing piece advances the combo and adds `50 × combo` points to its normal line-clear score.
+  A locked piece that clears no line resets combo to zero.
+- Level is `1 + floor(total_lines / 10)`, capped at 15. `FALL_SPEED_PER_LEVEL=3` adds three
+  timer-rate units per level above level 1; `SOFT_DROP_SPEED=6` uses six additional rate units.
+- SW2 demo mode makes `tick_second` run four times faster (one tick per 25,000,000 clocks).
+- LED15 reports host link. LED[3:0] show charge count, LED4 freeze active, LED5 chaos active;
+  LED[14:6] are reserved low.
+- Bomb center is the center of the active piece's 4×4 bounding box (`piece_x+2`, `piece_y+2`);
+  its 3×3 footprint is clipped at board edges. After bomb writes, run line clear again, including
+  when the explosion completes or empties a row. Award one score point per occupied cell removed.
+  Charge storage is capped at five.
+- Bomb and freeze can be requested during chaos. If freeze and double-speed chaos overlap, freeze
+  suppresses automatic fall until freeze expires; chaos state/timer continues normally.
 
 ## `timers` — `rtl/common/timers.v` — owner: Teerawit
 
@@ -34,7 +45,7 @@ power-up use during chaos.
 | input | 1 | `freeze_active` | level: from powerup_controller -> no tick_fall |
 | input | 1 | `chaos_fast` | level: from chaos_controller -> tick_fall twice as often |
 | input | 1 | `pause` | level: SW15 paused -> no tick_fall, no tick_second |
-| input | 1 | `demo_mode` | level: SW2 -> tick_second every DEMO_CLKS_PER_SECOND (PROPOSED — see issue #43) |
+| input | 1 | `demo_mode` | level: SW2 -> tick_second every DEMO_CLKS_PER_SECOND (25,000,000 clocks in demo mode) |
 | output | 1 | `tick_pixel` | 1-cycle pulse every 4 clocks (25 MHz); never gated |
 | output | 1 | `tick_fall` | 1-cycle pulse: one gravity step |
 | output | 1 | `tick_second` | 1-cycle pulse every game second; off while paused |
@@ -59,7 +70,7 @@ power-up use during chaos.
 | input | 1 | `link_ok` | from host_input: 1 = laptop connected; host_keys are ignored while 0 |
 | output | 1 | `move_left` | 1-cycle pulse per press + auto-repeat; none while L and R both held |
 | output | 1 | `move_right` | 1-cycle pulse per press + auto-repeat; none while L and R both held |
-| output | 1 | `rotate` | 1-cycle pulse per press, no repeat |
+| output | 1 | `rotate` | 1-cycle pulse per press, no repeat; starts from `S_START_MENU`, rotates while playing |
 | output | 1 | `soft_drop` | level: board BTND OR host SOFT_DROP, debounced |
 | output | 1 | `use_bomb` | 1-cycle pulse: host BOMB, or BTNC with SW1 = 0 (SW1 read at the moment BTNC is pressed) |
 | output | 1 | `use_freeze` | 1-cycle pulse: host FREEZE, or BTNC with SW1 = 1 |
@@ -224,7 +235,7 @@ power-up use during chaos.
 | input | 1 | `use_bomb` | 1-cycle pulse from button_control |
 | input | 1 | `use_freeze` | 1-cycle pulse from button_control |
 | input | 1 | `bomb_done` | 1-cycle pulse from game_fsm: bomb finished |
-| output | [3:0] | `charges` | 0-MAX_CHARGES (PROPOSED — see issue #43); +1 per LINES_PER_CHARGE lines |
+| output | [3:0] | `charges` | 0-MAX_CHARGES (5); +1 per LINES_PER_CHARGE (5) lines |
 | output | 1 | `bomb_req` | level: held until bomb_done |
 | output | 1 | `freeze_active` | level: FREEZE_LEN_S seconds |
 | output | [2:0] | `freeze_remaining` | seconds left (UI) |
@@ -238,7 +249,7 @@ power-up use during chaos.
 | input | 1 | `rst` | sync, active-high |
 | input | 1 | `move_left` | 1-cycle pulse from button_control |
 | input | 1 | `move_right` | 1-cycle pulse from button_control |
-| input | 1 | `rotate` | 1-cycle pulse from button_control |
+| input | 1 | `rotate` | 1-cycle pulse from button_control; starts game in `S_START_MENU`, rotates active piece otherwise |
 | input | 1 | `pause` | level: in FALL ignore actions and hold the piece |
 | input | 1 | `chaos_reverse` | level: swap move_left/move_right |
 | input | 1 | `tick_fall` | 1-cycle pulse from timers |
@@ -248,8 +259,8 @@ power-up use during chaos.
 | input | 1 | `clear_shift_req` | 1-cycle pulse from line_clear |
 | input | [4:0] | `clear_shift_row` | row to remove, valid with clear_shift_req |
 | input | 1 | `clear_done` | 1-cycle pulse from line_clear |
-| output | [2:0] | `game_state` | S_RESET S_SPAWN S_FALL S_LOCK S_CLEAR S_GAME_OVER S_BOMB |
-| output | 1 | `playing` | level: game running (not RESET / GAME_OVER) |
+| output | [2:0] | `game_state` | S_RESET S_START_MENU S_SPAWN S_FALL S_LOCK S_CLEAR S_GAME_OVER S_BOMB |
+| output | 1 | `playing` | level: game has started (not RESET / START_MENU / GAME_OVER) |
 | output | [2:0] | `piece_type` |  |
 | output | [2:0] | `next_type` |  |
 | output | [1:0] | `piece_rot` |  |
@@ -300,9 +311,9 @@ directly or through at most one register, so the board shows the shift within `S
 | input | 1 | `clear_done` | 1-cycle pulse from line_clear |
 | input | [2:0] | `lines_cleared` | 0-4, valid with clear_done |
 | input | 1 | `piece_locked` | 1-cycle pulse from game_fsm; a lock with no clear resets combo |
-| output | [23:0] | `score_bcd` | 6 BCD digits: +100/300/500/800 + combo bonus (formula PROPOSED — see issue #43) |
+| output | [23:0] | `score_bcd` | 6 BCD digits: +100/300/500/800 per lines cleared + 50×updated combo per clearing piece; bomb adds 1 per removed cell |
 | output | [7:0] | `lines` | total cleared lines |
-| output | [3:0] | `level` | 1 + lines/LINES_PER_LEVEL, max 15 (PROPOSED — see issue #43) |
+| output | [3:0] | `level` | 1 + total_lines/LINES_PER_LEVEL (10), max 15 |
 | output | [3:0] | `combo` | consecutive clearing pieces |
 
 ## `tetris_top` — `rtl/top/tetris_top.v` — owner: Pholawath
@@ -320,7 +331,7 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | input | 1 | `BTND` | soft drop (backup input) |
 | input | [15:0] | `SW` | SW0 reset · SW1 power-up select · SW2 demo timer · SW15 pause |
 | input | 1 | `UART_TXD_IN` | UART laptop → FPGA (115200 8N1), idle 1 |
-| output | [15:0] | `LED` | power-up / chaos status, LED15 = host link (PROPOSED — see issue #43) |
+| output | [15:0] | `LED` | LED15 host link; LED[3:0] charge count; LED4 freeze active; LED5 chaos active; LED[14:6] reserved low |
 | output | 1 | `CA` | 7-seg segment a, active-low |
 | output | 1 | `CB` | segment b |
 | output | 1 | `CC` | segment c |

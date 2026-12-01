@@ -1,7 +1,7 @@
 # Architecture — CHAOTETRIS
 
 Ports: [INTERFACES.md](INTERFACES.md) · input path: [input-controller.md](input-controller.md).
-Values marked PROPOSED are open in issue #43.
+Gameplay values and rules are recorded in [INTERFACES.md](INTERFACES.md).
 
 ## Clock, reset, enables
 - **Clock:** one 100 MHz `clk`. `timers` makes 1-cycle enables: `tick_pixel` (every 4 clocks → 25 MHz VGA,
@@ -63,14 +63,15 @@ powerup_controller → game_fsm (bomb_req), timers (freeze_active), vga_renderer
 ```
 
 ## Game FSM
-`S_RESET → S_SPAWN → S_FALL → S_LOCK → S_CLEAR → S_SPAWN …` · blocked spawn → `S_GAME_OVER` ·
-`S_FALL → S_BOMB → S_FALL` when a bomb is served. How a game starts after reset is PROPOSED (#43).
+`S_RESET → S_START_MENU → S_SPAWN → S_FALL → S_LOCK → S_CLEAR → S_SPAWN …` · blocked spawn → `S_GAME_OVER` ·
+`S_FALL → S_BOMB → S_FALL` when a bomb is served. Rotate/start begins play from the menu.
 
 ## Who changes the board
 - **Only `game_fsm` writes `board_memory`.** Lock = write the 4 piece cells; bomb = write 0 into the
-  3×3 locked cells around the active piece anchor, one cell per clock, skipping cells outside the board
+  3×3 locked cells centered at the center of the active piece's 4×4 box, one cell per clock, skipping cells outside the board
   (the active piece is never part of `board`, so it is never removed); row clear = `board_shift_en`.
 - `line_clear` only finds full rows and sends `shift_req`; `game_fsm` forwards it as `board_shift_en`.
+  After bomb removal completes, request a line-clear pass so newly completed or emptied rows are handled.
 - `powerup_controller` and `chaos_controller` only send requests/status (`bomb_req`, `freeze_active`,
   `chaos_reverse`, `chaos_fast`). Chaos "reversed controls" is done in `game_fsm` by swapping
   `move_left` / `move_right`; the input layer does not know the game state.
@@ -83,6 +84,7 @@ powerup_controller → game_fsm (bomb_req), timers (freeze_active), vga_renderer
    `bomb_req` stays high until `bomb_done`.
 5. Movement: `rotate`, `move_left` / `move_right` (swapped while `chaos_reverse`), then `tick_fall`.
 Freeze never blocks movement, rotation or soft drop; it only stops automatic falling (`tick_fall` off).
+When freeze overlaps double-speed chaos, freeze takes priority for automatic fall; chaos continues counting down.
 
 ## Pause (decided)
 - SW15 = pause (ON paused, OFF running). `button_control` synchronizes + debounces it → `pause_level`.
@@ -97,6 +99,7 @@ Freeze never blocks movement, rotation or soft drop; it only stops automatic fal
 ## Display
 - VGA: board, active + next piece, score, level, combo, charges, selected power-up (SW1), chaos countdown,
   active effect + its timer, PAUSED and GAME OVER overlays.
-- 7-segment: score. LEDs: power-up / chaos status, LED15 = host link (mapping PROPOSED, #43).
+- 7-segment: score. LEDs: LED15 = host link, LED[3:0] = charges, LED4 = freeze active,
+  LED5 = chaos active, LED[14:6] reserved low.
 
 For the report: redraw this diagram as `docs/diagrams/architecture.drawio` + `.svg` and link it here.
