@@ -1,0 +1,1591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CHAOTETRIS Slides</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>:root{
+  --bg:#0a1020; --bg2:#0e1630; --panel:#121b36; --panel2:#17223f; --line:#26345a; --line2:#33456f;
+  --text:#f2f5ff; --muted:#c6d0e8; --dim:#a7b4d6;
+  --cI:#22d3ee; --cO:#facc15; --cT:#a855f7; --cS:#22c55e; --cZ:#ef4444; --cJ:#3b82f6; --cL:#f97316;
+  --ok:#34d399; --bad:#f87171; --warn:#fbbf24; --accent:#22d3ee;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+  --sans:'IBM Plex Sans Thai','Space Grotesk',system-ui,sans-serif;
+  --head:'Space Grotesk','IBM Plex Sans Thai',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{overflow-x:hidden;margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:16px;line-height:1.55}
+body{background:radial-gradient(1200px 700px at 85% -10%,#16244a 0,transparent 60%),radial-gradient(900px 600px at -10% 110%,#1a1840 0,transparent 55%),var(--bg);background-attachment:fixed;min-height:100vh}
+body.lang-th .en{display:none!important} body.lang-en .th{display:none!important}
+a{color:var(--accent)}
+code,.mono{font-family:var(--mono);font-size:.92em}
+h1,h2,h3{font-family:var(--head);margin:0 0 .4em;line-height:1.2}
+h2{font-size:clamp(1.6rem,2.6vw,2.4rem);letter-spacing:-.01em}
+h3{font-size:1.15rem}
+p{margin:.3em 0 .8em}
+button{font:inherit;color:inherit;cursor:pointer}
+.kicker{font-family:var(--mono);font-size:.86rem;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:.4rem}
+.sub{color:var(--muted);max-width:68ch}
+.muted{color:var(--muted)} .dim{color:var(--dim)}
+.proposed{display:inline-block;font-family:var(--mono);font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;border:1px dashed var(--warn);color:var(--warn);border-radius:6px;padding:1px 7px;vertical-align:middle;margin-left:.4em}
+.tag{display:inline-block;font-family:var(--mono);font-size:.8rem;padding:2px 8px;border-radius:99px;border:1px solid var(--line2);color:var(--muted)}
+.tag.core{border-color:var(--ok);color:var(--ok)} .tag.opt{border-color:var(--dim);color:var(--dim)}
+
+/* ---------- layout / modes ---------- */
+main{padding-bottom:90px}
+.slide{position:relative;padding:56px max(24px,5vw) 40px;min-height:100vh;border-bottom:1px solid var(--line)}
+.slide-inner{max-width:min(1280px,calc(92vw / var(--z,1)));margin:0 auto;zoom:var(--z,1)}
+body.mode-slide{overflow:hidden}
+body.mode-slide main{height:100vh;height:100dvh;overflow:hidden;position:relative}
+body.mode-slide .slide{position:absolute;inset:0;overflow-y:auto;opacity:0;pointer-events:none;transform:translateX(30px);transition:opacity .35s,transform .35s;border:0;padding-bottom:110px}
+body.mode-slide .slide.active{opacity:1;pointer-events:auto;transform:none}
+body.mode-slide .slide.before{transform:translateX(-30px)}
+body.mode-slide{font-size:17px}
+
+/* ---------- top bar ---------- */
+.bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;display:flex;gap:6px;align-items:center;background:rgba(14,22,48,.92);backdrop-filter:blur(10px);border:1px solid var(--line2);border-radius:14px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.bar button{background:transparent;border:1px solid transparent;border-radius:9px;padding:6px 11px;font-size:.88rem;color:var(--text);white-space:nowrap}
+.bar button:hover{background:var(--panel2)}
+.bar .seg{display:flex;border:1px solid var(--line2);border-radius:9px;overflow:hidden}
+.bar .seg button{border-radius:0}
+.bar .seg button.on{background:var(--accent);color:#04121a;font-weight:600}
+.bar .count{font-family:var(--mono);font-size:.8rem;color:var(--muted);min-width:56px;text-align:center}
+.bar .sep{width:1px;height:22px;background:var(--line2);margin:0 2px}
+.progress{position:fixed;top:0;left:0;height:3px;background:linear-gradient(90deg,var(--cI),var(--cT),var(--cL));z-index:60;transition:width .3s}
+.toc{position:fixed;bottom:72px;left:50%;transform:translateX(-50%);z-index:55;background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:10px;display:none;grid-template-columns:repeat(2,minmax(220px,1fr));gap:4px;max-height:70vh;overflow:auto;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.toc.open{display:grid}
+.toc button{text-align:left;background:transparent;border:0;border-radius:8px;padding:7px 10px;font-size:.88rem}
+.toc button:hover,.toc button.cur{background:var(--panel2)}
+.toc b{font-family:var(--mono);color:var(--dim);font-weight:400;margin-right:8px;font-size:.78rem}
+.keyhint{position:fixed;right:16px;bottom:24px;font-family:var(--mono);font-size:.7rem;color:var(--dim);z-index:40}
+@media (max-width:760px){.keyhint{display:none}.bar{bottom:8px;max-width:calc(100vw - 16px);overflow-x:auto}.bar .hide-sm{display:none}.toc{grid-template-columns:1fr;width:calc(100vw - 20px)}}
+
+/* ---------- cards / grid ---------- */
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))} .g3{grid-template-columns:repeat(3,minmax(0,1fr))} .g4{grid-template-columns:repeat(4,minmax(0,1fr))} .g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:980px){.g3,.g4,.g5{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.g2,.g3,.g4,.g5{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h3{margin-bottom:.3em}
+.card.click{cursor:pointer;transition:border-color .2s,transform .2s}
+.card.click:hover{border-color:var(--line2);transform:translateY(-2px)}
+.card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.num{font-family:var(--mono);color:var(--dim);font-size:.8rem}
+.btn{background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:7px 13px;font-size:.88rem;transition:background .15s}
+.btn:hover{background:var(--line)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#04121a;font-weight:600}
+.btn.on{background:var(--accent);color:#04121a;border-color:var(--accent)}
+.btn:disabled{opacity:.6;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.callout{border-left:3px solid var(--accent);background:rgba(34,211,238,.06);padding:10px 14px;border-radius:0 10px 10px 0;margin:10px 0}
+.callout.warn{border-color:var(--warn);background:rgba(251,191,36,.07)}
+.split{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px;align-items:start}
+@media (max-width:980px){.split{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.info h3{color:var(--accent)}
+table.t{border-collapse:collapse;width:100%;font-size:.9rem}
+table.t th,table.t td{border-bottom:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+table.t th{color:var(--muted);font-weight:500;font-size:.8rem;text-transform:uppercase;letter-spacing:.05em}
+table.t tr.hl td{background:rgba(34,211,238,.1)}
+table.t tr.click{cursor:pointer} table.t tr.click:hover td{background:var(--panel2)}
+pre.code{font-family:var(--mono);font-size:.8rem;background:#070c19;border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;margin:8px 0;line-height:1.5;color:#e2e9fb}
+pre.code .k{color:#c084fc} pre.code .c{color:#9fb0d6} pre.code .n{color:var(--cO)}
+input[type=range]{accent-color:var(--accent);width:100%}
+label.sl{display:block;font-size:.85rem;color:var(--muted);margin:8px 0 2px}
+label.sl b{color:var(--text);font-family:var(--mono)}
+
+/* ---------- glossary ---------- */
+.g{border-bottom:1px dotted var(--accent);cursor:help;text-decoration:none}
+#gtip{position:fixed;z-index:100;max-width:320px;background:#0b1430;border:1px solid var(--accent);border-radius:10px;padding:10px 12px;font-size:.85rem;pointer-events:none;opacity:0;transition:opacity .12s;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#gtip.show{opacity:1}
+#gtip b{color:var(--accent);font-family:var(--mono)}
+
+/* ---------- title ---------- */
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:center;min-height:calc((100vh - 190px) / var(--z,1))}
+@media (max-width:900px){.hero{grid-template-columns:1fr}}
+.hero h1{font-size:clamp(3rem,8vw,6.5rem);letter-spacing:-.03em;line-height:.95}
+.hero h1 span.on{color:var(--accent)}
+.members{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.members span{border:1px solid var(--line2);border-radius:99px;padding:4px 12px;font-size:.88rem}
+#heroRain{width:100%;aspect-ratio:1/1;max-height:70vh}
+
+/* ---------- play ---------- */
+.play{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.85fr) minmax(330px,1fr);gap:18px;align-items:start}
+@media (max-width:1250px){.play{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}.play>div:nth-child(3){grid-column:1/-1}}
+@media (max-width:760px){.play{grid-template-columns:1fr}}
+.monitor{background:#05070d;border:10px solid #1b2238;border-radius:12px;box-shadow:0 0 0 1px #2a3456,0 20px 40px rgba(0,0,0,.5);position:relative}
+.monitor canvas{display:block;width:100%;height:auto;image-rendering:pixelated;border-radius:2px}
+.monitor .lbl{position:absolute;bottom:-26px;left:0;font-family:var(--mono);font-size:.7rem;color:var(--dim)}
+.cable{height:30px;margin:0 auto;width:60%;border-left:3px solid #2a3456;border-right:3px solid transparent;position:relative}
+.cable span{position:absolute;left:8px;top:6px;font-family:var(--mono);font-size:.68rem;color:var(--dim)}
+.touch{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.touch button{background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:10px 0;font-size:1rem;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.touch button small{display:block;font-family:var(--mono);font-size:.72rem;color:var(--muted)}
+.touch button.dn{background:var(--accent);color:#04121a}
+.xray{font-size:.85rem}
+.xray h4{font-family:var(--mono);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:12px 0 6px;font-weight:500}
+.xray h4:first-child{margin-top:0}
+.fsmstrip{display:flex;gap:3px;flex-wrap:wrap}
+.fsmstrip span{font-family:var(--mono);font-size:.68rem;padding:4px 6px;border-radius:6px;border:1px solid var(--line2);color:var(--muted)}
+.fsmstrip span.on{background:var(--accent);color:#04121a;border-color:var(--accent);font-weight:700}
+.hist{font-family:var(--mono);font-size:.7rem;color:var(--dim);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.memwrap{display:flex;gap:12px;align-items:flex-start}
+.mem{display:grid;grid-template-columns:20px repeat(10,17px);gap:1px;font-family:var(--mono);font-size:10px;line-height:14px}
+.mem i{font-style:normal;text-align:center;border-radius:2px;background:#0a1124;color:#7f8db5}
+.mem i.r{background:transparent;color:var(--dim);text-align:right;padding-right:3px}
+.mem i.b1{background:#1f3b5c;color:#cfe3ff}
+.mem i.p{background:var(--cO);color:#000;font-weight:700}
+.mem i.ft{outline:1px solid var(--ok)} .mem i.fb{outline:1px solid var(--bad);background:#5a1d24;color:#fff}
+.mem i.full{background:#3b5a2a;color:#e8ffd8}
+.regs{font-family:var(--mono);font-size:.74rem;display:grid;grid-template-columns:auto auto;gap:2px 10px}
+.regs b{color:var(--muted);font-weight:400}
+.chk{font-family:var(--mono);font-size:.74rem;background:#0a1124;border-radius:8px;padding:8px;min-height:84px}
+.chk .ok{color:var(--ok)} .chk .bad{color:var(--bad)}
+.tbar{height:8px;background:#0a1124;border-radius:4px;overflow:hidden}
+.tbar i{display:block;height:100%;background:var(--cO);width:0}
+
+/* ---------- svg diagrams ---------- */
+svg text{font-family:var(--sans)}
+svg .mono{font-family:var(--mono)}
+.mod rect{fill:var(--panel2);stroke:var(--line2);stroke-width:1.5;transition:fill .2s,stroke .2s}
+.mod{cursor:pointer}
+.mod:hover rect{stroke:var(--accent)}
+.mod.on rect{fill:#123447;stroke:var(--accent);stroke-width:2.5}
+.mod.dimm{opacity:.45}
+.mod text{fill:var(--text);font-size:15px}
+.mod text.f{font-family:var(--mono);font-size:15px;font-weight:700}
+.mod text.s{fill:var(--muted);font-size:13px}
+.wire{fill:none;stroke:#3a4a75;stroke-width:2;opacity:.75}
+.wire.on{opacity:1}
+.wire.on{stroke:var(--accent);stroke-width:3;stroke-dasharray:8 6;animation:flow .6s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-14}}
+.wl{fill:var(--cO);font-family:var(--mono);font-size:13px;paint-order:stroke;stroke:#0a1020;stroke-width:4px}
+.st circle{fill:var(--panel2);stroke:var(--line2);stroke-width:2;transition:all .25s}
+.st text{fill:var(--text);font-family:var(--mono);font-size:13.5px;font-weight:600}
+.st.on circle{fill:var(--accent);stroke:#fff}
+.st.on text{fill:#04121a}
+.tr path{fill:none;stroke:#4a5b88;stroke-width:2;cursor:pointer}
+.tr .hit{stroke:transparent;stroke-width:16}
+.tr text{fill:var(--muted);font-size:13px;font-family:var(--mono);cursor:pointer}
+.tr:hover path:not(.hit){stroke:var(--cO)}
+.tr.on path:not(.hit){stroke:var(--cO);stroke-width:3}
+.tr.on text{fill:var(--cO)}
+.part{cursor:pointer}
+.part:hover>.hl,.part.on>.hl{stroke:var(--accent);stroke-width:3;fill:rgba(34,211,238,.12)}
+.hl{fill:transparent;stroke:transparent}
+
+/* deep */
+.minib{display:inline-grid;gap:2px;background:#060b18;padding:6px;border-radius:8px;border:1px solid var(--line)}
+.minib i{width:24px;height:24px;border-radius:3px;background:#0f1830;display:block}
+.minib.small i{width:18px;height:18px}
+.minib i.c{cursor:pointer}
+.wave text{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+#wave .wave text{font-size:17px}
+.gate path{fill:#17223f;stroke:#4a5b88;stroke-width:2}
+.gate.on path{fill:#3a2a12;stroke:var(--cO)}
+.sig{stroke:#3a4a75;stroke-width:2.5;fill:none}
+.sig.on{stroke:var(--cO)}
+.rotgrid{display:grid;grid-template-columns:auto repeat(4,1fr);gap:8px;align-items:center}
+.rotgrid .cell{background:#0a1124;border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;justify-content:center;cursor:pointer}
+.rotgrid .cell.on{border-color:var(--accent)}
+.flip{perspective:900px;height:150px;cursor:pointer}
+.flip .in{position:relative;width:100%;height:100%;transition:transform .5s;transform-style:preserve-3d}
+.flip.on .in{transform:rotateY(180deg)}
+.flip .f,.flip .b{position:absolute;inset:0;backface-visibility:hidden;border-radius:14px;padding:16px;border:1px solid var(--line);display:flex;flex-direction:column;justify-content:center}
+.flip .f{background:linear-gradient(180deg,#2a1520,#1a1222)}
+.flip .b{background:linear-gradient(180deg,#0f2a26,#0e1d22);transform:rotateY(180deg)}
+.qa details{border:1px solid var(--line);border-radius:12px;background:var(--panel);margin-bottom:8px}
+.qa summary{padding:12px 16px;cursor:pointer;font-weight:500;list-style:none}
+.qa summary::before{content:'Q';font-family:var(--mono);color:var(--accent);margin-right:10px}
+.qa details[open] summary{border-bottom:1px solid var(--line)}
+.qa .a{padding:12px 16px}
+.timeline{display:grid;grid-template-columns:repeat(3,1fr);position:relative;margin-top:20px}
+.timeline:before{content:'';position:absolute;left:8%;right:8%;top:11px;height:2px;background:var(--line2)}
+.timeline div{text-align:center;position:relative}
+.timeline div:before{content:'';display:block;width:20px;height:20px;border-radius:50%;background:var(--panel2);border:2px solid var(--accent);margin:0 auto 8px}
+.timeline div.now:before{background:var(--accent)}
+.glo dt{font-family:var(--mono);color:var(--accent);margin-top:10px}
+.glo dd{margin:2px 0 0 0;color:var(--muted)}
+.seg7 polygon{transition:fill .15s}
+.flash{animation:fl .5s}
+@keyframes fl{0%{box-shadow:0 0 0 0 var(--accent)}100%{box-shadow:0 0 0 12px transparent}}
+
+.split.wide{grid-template-columns:minmax(0,1.8fr) minmax(0,1fr)}
+@media (max-width:980px){.split.wide{grid-template-columns:1fr}}
+@media (max-width:640px){.slide{padding:40px 16px 30px}body.mode-slide .slide{padding-bottom:100px}.hero h1{font-size:3.2rem}#heroRain{max-height:40vh}.minib i{width:20px!important;height:20px!important}.rotgrid .cell{padding:3px}}
+@media print{
+  @page{size:A4 landscape;margin:8mm}
+  html,body{overflow:visible!important;background:#0a1020!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body.mode-slide main,main{height:auto!important;overflow:visible!important;padding:0}
+  .slide,body.mode-slide .slide{position:relative!important;inset:auto!important;opacity:1!important;transform:none!important;
+    pointer-events:auto;min-height:0;height:auto;overflow:visible!important;page-break-after:always;break-after:page;border:0;padding:24px 28px;zoom:var(--pz,1)}
+  .bar,.toc,.keyhint,.progress,#gtip,.touch,#stepHint,.row:has(>.btn),input[type=range],label.sl{display:none!important}
+  .hero{min-height:0}
+  .flip .in{transform:none!important} .flip .b{position:relative;transform:none;margin-top:8px} .flip{height:auto}
+  .flip .f,.flip .b{position:relative;inset:auto}
+  .qa details{break-inside:avoid}
+}
+body.pm .slide{position:relative!important;inset:auto!important;opacity:1!important;transform:none!important;width:1062px;
+  min-height:0!important;height:auto!important;overflow:visible!important;padding:24px 28px!important;zoom:1!important}
+body.pm .hero{min-height:0}
+body.pm .flip{height:auto} body.pm .flip .in{transform:none!important} body.pm .flip .f,body.pm .flip .b{position:relative;inset:auto;transform:none} body.pm .flip .b{margin-top:8px}
+body.pm .toc,body.pm .keyhint,body.pm #stepHint{display:none!important}
+body.pm .bar,body.pm .touch,body.pm .row:has(>.btn),body.pm input[type=range],body.pm label.sl{display:none!important}
+
+/* ---------- architecture (lanes) ---------- */
+.arch-inner{max-width:calc(95vw / var(--z,1))!important}
+.arch-ctl{margin:.4em 0}
+.arch-ctl .btn{font-size:1rem;padding:.45em .9em}
+.arch-tabs{display:inline-flex;margin-left:auto;border:1px solid var(--line2);border-radius:9px;overflow:hidden}
+.arch-tabs button{background:transparent;border:0;padding:.45em .9em;font-size:1rem}
+.arch-tabs button.on{background:var(--accent);color:#04121a;font-weight:600}
+#traceCap{min-height:2.8em;font-size:1.05rem;margin:.3em 0}
+.arch-wrap{position:relative}
+#archSvg svg{display:block;width:100%;height:calc((100vh - 184px) / var(--z,1) - 196px);min-height:340px}
+body.mode-scroll #archSvg svg{height:auto}
+#archInfo{position:absolute;top:0;right:0;width:min(36%,620px);max-height:100%;overflow:auto;display:none;
+  box-shadow:0 18px 40px rgba(0,0,0,.55);border-color:var(--accent);z-index:5}
+#archInfo.open{display:block}
+#archInfo .x{float:right;background:transparent;border:1px solid var(--line2);border-radius:8px;padding:2px 9px}
+.lane rect{fill:rgba(255,255,255,.018);stroke:#22305a;stroke-dasharray:4 6}
+.lane text{fill:#8fa0c8;font-family:var(--mono);font-size:15px;letter-spacing:.14em}
+.mod text{font-size:21px} .mod text.f{font-size:21px} .mod text.s{font-size:16px}
+.wire{stroke:#41538a;stroke-width:2;opacity:.28;stroke-linejoin:round}
+.wire.on{opacity:1;stroke-width:3.5}
+.wl{font-size:16px;stroke-width:5px}
+.arch-note{font-size:.95rem;margin-left:auto;display:inline-flex;align-items:center;gap:.4em}
+.dot{display:inline-block;width:.7em;height:.7em;border-radius:50%} .dot.ok{background:var(--ok)} .dot.wip{background:var(--warn)}
+
+/* ---------- UI scale controls + layout fixes ---------- */
+.bar .zval{min-width:58px;font-family:var(--mono);font-size:.8rem}
+.bar button{min-height:34px}
+#qa{columns:2 420px;column-gap:16px;max-width:none!important}
+#qa details{break-inside:avoid;display:inline-block;width:100%}
+#glossary{columns:4 250px!important;column-gap:34px!important}
+#glossary dt{break-after:avoid} #glossary dd{break-inside:avoid}
+@media print{ .slide-inner{zoom:1!important;max-width:none!important} #archSvg svg{height:auto!important}
+  .play{grid-template-columns:minmax(0,1.5fr) minmax(0,.85fr) minmax(300px,1fr)!important} .play>div:nth-child(3){grid-column:auto!important} }
+body.pm .slide-inner{zoom:1!important;max-width:none!important} body.pm #archSvg svg{height:auto!important}
+</style>
+</head>
+<body class="lang-en mode-slide">
+<div class="progress"></div>
+<main>
+
+<!-- 01 TITLE -->
+<section class="slide" id="title"><div class="slide-inner hero">
+  <div>
+    <div class="kicker">CPE222 · Digital Electronics &amp; Logic Design · Final Project</div>
+    <h1>CHAO<br><span class="on">TETRIS</span></h1>
+    <p class="sub" style="font-size:1.15rem"><span class="th">เกมตัวต่อตกแนว arcade ที่มี power-up และเหตุการณ์ CHAOS เขียนด้วย Verilog ล้วนบนบอร์ด Nexys A7-100T — ไม่มี CPU ไม่มีซอฟต์แวร์ ทุกอย่างเป็นวงจรดิจิทัล</span><span class="en">An arcade falling-block game with power-ups and chaos events, written entirely in Verilog on the Nexys A7-100T — no CPU, no software, every part is digital logic.</span></p>
+    <div class="members"><span>Korat</span><span>Nassasi</span><span>Teerawit</span><span>Pornnapat</span><span>Pholawath</span></div>
+    <p class="muted" style="margin-top:16px;font-size:.9rem">PingPeem Fanclub Official TH · <span class="proposed">final presentation · work in progress</span></p>
+    <div class="row" style="margin-top:20px"><button class="btn pri" data-goto="play">▶ <span class="th">ลองเล่นบนบอร์ดจำลอง</span><span class="en">Play on the virtual board</span></button><button class="btn" data-goto="why"><span class="th">เริ่มอธิบาย →</span><span class="en">Start the walkthrough →</span></button></div>
+    <p class="dim" style="font-size:.78rem;margin-top:22px"><span class="th">ใช้ ← → หรือปุ่มด้านล่างเพื่อเปลี่ยนหน้า · คำที่มีเส้นประใต้ ชี้/แตะเพื่อดูความหมาย</span><span class="en">Use ← → or the bar below to navigate · hover/tap dotted words for definitions</span> — <abbr class="g" data-k="fpga">FPGA</abbr>, <abbr class="g" data-k="hdl">Verilog</abbr></p>
+  </div>
+  <canvas id="heroRain"></canvas>
+</div></section>
+
+<!-- 02 WHY -->
+<section class="slide" id="why"><div class="slide-inner">
+  <div class="kicker">01 · Why Tetris?</div>
+  <h2><span class="th">เกมเล็ก ๆ ที่ใช้ทุกอย่างในวิชานี้</span><span class="en">A small game that exercises the whole course</span></h2>
+  <div class="grid g3" style="margin:18px 0">
+    <div class="card"><div class="num">CORE GOAL</div><h3><span class="th">ทำเกมที่ตอบสนองไว ด้วย Verilog ล้วน</span><span class="en">A responsive game, all in Verilog</span></h3><p class="muted"><span class="th">ตั้งแต่จังหวะรับปุ่ม ไปจนถึงทุกพิกเซลบนจอ VGA</span><span class="en">From button timing to every VGA pixel</span></p></div>
+    <div class="card"><div class="num">WHY IT FITS CPE222</div><h3><span class="th">ครบทุกหัวข้อในระบบเดียว</span><span class="en">Every topic in one system</span></h3><p class="muted"><span class="th">FSM, memory, combinational logic, counter และ I/O จริง มารวมกันในงานที่สาธิตได้</span><span class="en">FSM, memory, combinational logic, counters and real I/O in one demo</span></p></div>
+    <div class="card"><div class="num">OUR ADDITIONS</div><h3><span class="th">Power-ups + CHAOS</span><span class="en">Power-ups + CHAOS</span></h3><p class="muted"><span class="th">ชาร์จ BOMB / FREEZE จากการลบแถว, เหตุการณ์ CHAOS ทุก 30 วินาที, โบนัส COMBO และเล่นด้วยคีย์บอร์ดผ่าน UART</span><span class="en">BOMB / FREEZE charges earned by clearing lines, a CHAOS event every 30 s, a COMBO bonus, and keyboard play over UART</span></p></div>
+  </div>
+  <h3><span class="th">🔎 คลิกหัวข้อในวิชา เพื่อดูว่าโมดูลไหนใช้ความรู้นั้น</span><span class="en">🔎 Click a course concept to see which modules use it</span></h3>
+  <div class="split" style="margin-top:10px">
+    <div id="concepts" class="grid g2"></div>
+    <div id="conceptMods" class="grid g2"></div>
+  </div>
+</div></section>
+
+<!-- 03 FEATURES -->
+<section class="slide" id="features"><div class="slide-inner">
+  <div class="kicker">02 · Game features &amp; expected demo</div>
+  <h2><span class="th">ฟีเจอร์ของเกม — คลิกเพื่อดูว่าทำงานอย่างไร</span><span class="en">Game features — click to see how each works</span></h2>
+  <div class="grid g4" style="margin:18px 0">
+    <div class="card click" data-goto="collision"><div class="num">01</div><h3>MOVE &amp; ROTATE</h3><p class="muted"><span class="th">BTNL / BTNR เลื่อน, BTNU หมุน (SRS ไม่มี wall kick) ตรวจชนก่อนทุกครั้ง</span><span class="en">BTNL / BTNR move, BTNU rotates (SRS, no wall kicks); collision is checked first</span></p></div>
+    <div class="card click" data-goto="fsm"><div class="num">02</div><h3>FALL &amp; SOFT DROP</h3><p class="muted"><span class="th">ตกเองตาม tick_fall, BTND กดค้างให้ตกเร็ว</span><span class="en">Falls on tick_fall; hold BTND to drop faster</span></p></div>
+    <div class="card click" data-goto="linecl"><div class="num">03</div><h3>LOCK &amp; CLEAR</h3><p class="muted"><span class="th">ชนพื้นแล้วล็อก แถวเต็มหายไป 1–4 แถวต่อครั้ง</span><span class="en">Locks on landing; 1–4 full rows disappear at once</span></p></div>
+    <div class="card click" data-goto="score"><div class="num">04</div><h3>SCORE · LEVEL · COMBO</h3><p class="muted"><span class="th">100/300/500/800 + 50×combo, เลเวลขึ้นทุก 10 แถว (สูงสุด 15)</span><span class="en">100/300/500/800 + 50×combo; level up every 10 lines (max 15)</span></p></div>
+    <div class="card click" data-goto="arch"><div class="num">05</div><h3>BOMB</h3><p class="muted"><span class="th">ลบบล็อกที่ล็อกแล้วในพื้นที่ 3×3 รอบตัวต่อ ใช้ 1 charge (+1 charge ทุก 5 แถว สูงสุด 5)</span><span class="en">Clears locked cells in a 3×3 area around the piece; costs 1 charge (+1 per 5 lines, max 5)</span></p></div>
+    <div class="card click" data-goto="arch"><div class="num">06</div><h3>FREEZE</h3><p class="muted"><span class="th">หยุดการตกอัตโนมัติ 5 วินาที แต่ยังเลื่อน/หมุนได้ · SW1 เลือก BOMB หรือ FREEZE ให้ BTNC</span><span class="en">No auto-fall for 5 s, movement still works · SW1 picks BOMB or FREEZE for BTNC</span></p></div>
+    <div class="card click" data-goto="arch"><div class="num">07</div><h3>CHAOS</h3><p class="muted"><span class="th">ทุก 30 วินาที นาน 5 วินาที: สลับซ้าย/ขวา หรือตกเร็ว 2 เท่า (สุ่มด้วย LFSR)</span><span class="en">Every 30 s for 5 s: reversed left/right or double speed (picked by an LFSR)</span></p></div>
+    <div class="card click" data-goto="io"><div class="num">08</div><h3>KEYBOARD / PAD</h3><p class="muted"><span class="th">เล่นด้วยคีย์บอร์ดหรือจอยผ่าน bridge.py → UART · ปุ่มบนบอร์ดเป็นสำรอง · LED15 = เชื่อมต่ออยู่</span><span class="en">Play with a keyboard or controller via bridge.py → UART · board buttons are the backup · LED15 = link up</span></p></div>
+  </div>
+  <div class="panel"><div class="kicker"><span class="th">สิ่งที่กรรมการจะเห็นวันเดโม</span><span class="en">What examiners will see on demo day</span></div>
+    <div class="row" style="font-family:var(--mono);font-size:.9rem;gap:10px">
+      <span class="tag">reset</span>→<span class="tag">start menu: rotate to start</span>→<span class="tag">move · rotate · drop</span>→<span class="tag">clear lines + combo</span>→<span class="tag">BOMB / FREEZE</span>→<span class="tag">CHAOS (SW2 demo timer)</span>→<span class="tag">pause SW15</span>→<span class="tag">game over · SW0</span></div></div>
+</div></section>
+
+<!-- 04 PLAY -->
+<section class="slide" id="play"><div class="slide-inner">
+  <div class="kicker">03 · Virtual Nexys A7</div>
+  <h2><span class="th">ลองเล่นบนบอร์ดจำลอง</span><span class="en">Play on the virtual board</span> <span class="proposed">JS model · core rules only (no power-ups / chaos)</span></h2>
+  <p class="sub"><span class="th">กด BTNU (↑) ที่หน้าเมนูเพื่อเริ่ม · ลูกศรเลื่อน/หมุน/ตก · Space = SW15 pause · R = SW0 reset · เปิด X-ray เพื่อดูข้างในวงจร</span><span class="en">Press BTNU (↑) on the start menu to begin · arrows move/rotate/drop · Space = SW15 pause · R = SW0 reset · open X-ray to look inside</span></p>
+  <div class="play" style="margin-top:12px">
+    <div>
+      <div class="monitor"><canvas id="vgaCanvas" width="640" height="480"></canvas></div>
+      <div class="mono dim" id="pix" style="font-size:.74rem;margin-top:6px;min-height:1.2em"><span class="th">เลื่อนเมาส์บนจอเพื่อดูการแปลงพิกเซล → ช่อง</span><span class="en">hover the screen to see pixel → cell mapping</span></div>
+    </div>
+    <div>
+      <div class="touch" style="margin-top:0">
+        <button data-b="BTNL">◀<small>BTNL</small></button><button data-b="BTNU">⟳<small>BTNU</small></button><button data-b="BTNR">▶<small>BTNR</small></button><button data-b="BTND">▼<small>BTND</small></button><button data-b="SW15">⏯<small>SW15</small></button><button data-b="SW0">↺<small>SW0</small></button>
+      </div>
+      <div id="playBoard" style="margin-top:12px"></div>
+      <p class="dim" style="font-size:.75rem"><span class="th">7-seg = คะแนน · LED[3:0] = charge · LED4 = freeze · LED5 = chaos · LED15 = laptop เชื่อมต่อ (ในโมเดลนี้ไม่มี power-up จึงดับ)</span><span class="en">7-seg = score · LED[3:0] = charges · LED4 = freeze · LED5 = chaos · LED15 = host link (off here: no power-ups in this model)</span></p>
+    </div>
+    <div>
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn on" id="xrayBtn">🩻 X-ray</button>
+        <button class="btn" id="runBtn"><span class="th">⏸ หยุด clock (Step mode)</span><span class="en">⏸ Stop clock (Step mode)</span></button>
+        <button class="btn pri" id="stepBtn" disabled><span class="th">Step ⏭</span><span class="en">Step ⏭</span></button>
+        <button class="btn" id="demoFill" title="preset"><span class="th">⚡ ตั้งฉากเคลียร์แถว</span><span class="en">⚡ Line-clear setup</span></button>
+      </div>
+      <div class="callout" id="stepHint" style="display:none;font-size:.85rem"><span class="th">Step mode: clock หยุด — กด <b>Step</b> เพื่อเดิน FSM ทีละ 1 transition (SPAWN → FALL → tick → … → LOCK → CLEAR) ปุ่ม ←→⟳ ยังกดได้ในสถานะ FALL</span><span class="en">Step mode: the clock is stopped — press <b>Step</b> to advance the FSM one transition at a time. ←→⟳ still work while in FALL.</span></div>
+      <div class="panel xray" id="xray">
+        <h4>game_fsm · state</h4>
+        <div class="fsmstrip" id="xFsm"></div>
+        <div class="hist" id="xHist"></div>
+        <h4><abbr class="g" data-k="boardmem">board_memory</abbr> <span class="th">(1 = บล็อกที่ล็อกแล้ว, P = ตัวต่อที่ตกอยู่ใน register)</span><span class="en">(1 = locked block, P = falling piece held in registers)</span></h4>
+        <div class="memwrap">
+          <div class="mem" id="xMem"></div>
+          <div style="flex:1;min-width:0">
+            <div class="regs" id="xRegs"></div>
+            <h4><abbr class="g" data-k="collision">collision.v</abbr> <span class="th">ล่าสุด</span><span class="en">last test</span></h4>
+            <div class="chk" id="xChk"></div>
+          </div>
+        </div>
+        <h4><abbr class="g" data-k="ce">fall_tick</abbr></h4>
+        <div class="tbar"><i id="xTbar"></i></div>
+        <div class="mono dim" style="font-size:.72rem;margin-top:4px" id="xTtxt"></div>
+      </div>
+      <p class="dim" style="font-size:.75rem;margin-top:8px"><span class="th">ขณะเล่นเกม ลูกศรใช้ควบคุมเกม — ใช้ PageUp/PageDown หรือแถบด้านล่างเพื่อเปลี่ยนหน้า (หรือกด Space = SW15 pause)</span><span class="en">While playing, arrows control the game — use PageUp/PageDown or the bar to change slides (or pause with Space = SW15)</span></p>
+    </div>
+  </div>
+</div></section>
+
+<!-- 05 VGA -->
+<section class="slide" id="vga"><div class="slide-inner">
+  <div class="kicker">04 · VGA display</div>
+  <h2><span class="th">จอ VGA วาดภาพอย่างไร — ทีละพิกเซล</span><span class="en">How VGA draws — one pixel at a time</span></h2>
+  <p class="sub"><span class="th"><abbr class="g" data-k="vga">VGA</abbr> ไม่ได้ส่ง "รูป" แต่ส่งสีของพิกเซลทีละจุด กวาดจากซ้ายไปขวา บนลงล่าง 60 ครั้งต่อวินาที ที่ <abbr class="g" data-k="pixclk">25 MHz</abbr> วงจรของเราจึงต้องตอบให้ได้ทุก 40 ns ว่า "พิกเซลนี้สีอะไร" ปรับความเร็วด้านล่างเพื่อดูลำแสงกวาด</span><span class="en"><abbr class="g" data-k="vga">VGA</abbr> does not send a picture; it sends one pixel colour at a time, left→right, top→bottom, 60 times a second at <abbr class="g" data-k="pixclk">25 MHz</abbr>. Our circuit must answer "what colour is this pixel?" every 40 ns. Slow it down below to watch the beam.</span></p>
+  <div class="split" style="margin-top:14px">
+    <div>
+      <div class="monitor"><canvas id="scan" width="640" height="480"></canvas></div>
+      <label class="sl" style="margin-top:14px"><span class="th">ความเร็วลำแสง (ช้า ↔ ความเร็วจริง)</span><span class="en">Beam speed (slow ↔ real time)</span></label>
+      <input type="range" id="scanSpeed" min="0" max="100" value="38">
+      <div class="row" style="margin-top:6px"><button class="btn" id="scanPause">⏸ Pause</button><button class="btn" id="scanLine"><span class="th">+1 บรรทัด</span><span class="en">+1 line</span></button></div>
+    </div>
+    <div>
+      <div class="panel mono" id="scanRead" style="font-size:.82rem"></div>
+      <div id="wave" style="margin-top:10px"></div>
+      <div class="panel" style="margin-top:10px;font-size:.88rem"><div class="kicker"><span class="th">ชี้เมาส์บนจอ: พิกเซล → ช่องในสนาม</span><span class="en">Hover the screen: pixel → board cell</span></div><div id="scanMap" class="mono" style="font-size:.82rem">—</div></div>
+      <div class="callout" style="font-size:.86rem"><span class="th"><b>800 × 525</b> clock ต่อเฟรม (รวมช่วงมองไม่เห็น) × 60 Hz ≈ 25 MHz · <code>vga_sync</code> คือ counter 2 ตัว · <code>vga_renderer</code> ไม่มี frame buffer — คำนวณสีสดทุกพิกเซล</span><span class="en"><b>800 × 525</b> clocks per frame (incl. blanking) × 60 Hz ≈ 25 MHz · <code>vga_sync</code> is two counters · <code>vga_renderer</code> has no frame buffer — it computes each pixel live</span></div>
+      <div class="callout" style="font-size:.86rem;border-color:var(--ok)"><span class="th">✔ ทดสอบบนบอร์ดจริงแล้ว (2 ธ.ค.): vga_sync + ขา VGA ใน XDC แสดงภาพ 640×480@60 แถบสี 8 สีบนจอจริง</span><span class="en">✔ Verified on the real board (Dec 2): vga_sync + our XDC VGA pins show 640×480@60 colour bars on a real monitor</span></div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 06 IO -->
+<section class="slide" id="io"><div class="slide-inner">
+  <div class="kicker">05 · Nexys A7 inputs &amp; outputs</div>
+  <h2><span class="th">ใช้อะไรบนบอร์ดบ้าง — คลิกชิ้นส่วนหรือแถวในตาราง</span><span class="en">Board resources — click a part or a table row</span></h2>
+  <div class="split" style="margin-top:14px">
+    <div id="ioBoard"></div>
+    <table class="t" id="ioTable"><thead><tr><th>Resource</th><th>I/O</th><th><span class="th">ใช้ทำอะไร</span><span class="en">Used for</span></th></tr></thead><tbody></tbody></table>
+  </div>
+  <p class="dim" style="font-size:.78rem"><span class="th">ภาพบอร์ดเป็นแบบย่อเพื่ออธิบายตำแหน่ง ไม่ใช่ภาพจริงทุกรายละเอียด · I/O ของ Nexys A7 เป็น 3.3 V</span><span class="en">Board drawing is simplified for explanation · Nexys A7 I/O is 3.3 V</span></p>
+</div></section>
+
+<!-- 07 ARCH -->
+<section class="slide" id="arch"><div class="slide-inner arch-inner">
+  <div class="kicker">06 · Hardware module architecture</div>
+  <h2><span class="th">สถาปัตยกรรมโมดูล — คลิกโมดูล หรือดูสัญญาณไหลทีละขั้น</span><span class="en">Module architecture — click a module or follow the signal</span></h2>
+  <div class="row arch-ctl">
+    <button class="btn pri" id="trPress">▶ <span class="th">ตามรอย: กด ← บนคีย์บอร์ด</span><span class="en">Trace: one ← key on the laptop</span></button>
+    <button class="btn pri" id="trLock">▶ <span class="th">ตามรอย: ตกถึงพื้น → ลบแถว</span><span class="en">Trace: land → lock → clear</span></button>
+    <button class="btn" id="trPrev" title="Previous step">◀</button><button class="btn" id="trNext" title="Next step">▶</button><button class="btn" id="trAuto">Auto</button><button class="btn" id="trClear" title="Clear">✕</button>
+    <span class="seg arch-tabs" id="archTabs"></span>
+    <span class="dim arch-note"><span class="dot ok"></span> done <span class="dot wip"></span> in progress · <span class="th">clock เดียว 100 MHz + enable · ports ตาม INTERFACES.md</span><span class="en">one 100 MHz clock + enables · ports per INTERFACES.md</span></span>
+  </div>
+  <div class="callout" id="traceCap"></div>
+  <div class="arch-wrap">
+    <div id="archSvg"></div>
+    <div class="panel info" id="archInfo"></div>
+  </div>
+</div></section>
+
+<!-- 08 FSM -->
+<section class="slide" id="fsm"><div class="slide-inner">
+  <div class="kicker">07 · FSM &amp; game logic</div>
+  <h2><span class="th">สมองของเกม: <abbr class="g" data-k="fsm">FSM</abbr> 8 สถานะ</span><span class="en">The brain: an 8-state <abbr class="g" data-k="fsm">FSM</abbr></span></h2>
+  <p class="sub"><span class="th">กดปุ่ม ⚡ เพื่อป้อนเหตุการณ์และดูว่า FSM ไปสถานะไหน หรือคลิกลูกศรเพื่ออ่านเงื่อนไข · เปิด "Live" เพื่อดูสถานะจากเกมจริง</span><span class="en">Fire ⚡ events to drive the FSM, or click an arrow to read its condition · turn on "Live" to mirror the real game</span></p>
+  <div class="split" style="margin-top:12px">
+    <div id="fsmSvg"></div>
+    <div>
+      <div class="row" id="fsmBtns"></div>
+      <label class="row" style="margin:12px 0;font-size:.9rem"><input type="checkbox" id="fsmLive"> Live — <span class="th">แสดงสถานะจากเกมในหน้าลองเล่น</span><span class="en">mirror the Play slide</span></label>
+      <div class="panel info" id="fsmInfo" style="min-height:120px"></div>
+      <div class="callout" style="font-size:.86rem"><span class="th">หลักสำคัญ: <b>ทดสอบก่อน แล้วค่อยขยับ</b> ทุกการเคลื่อนที่ส่งตำแหน่งทดสอบไปที่ collision.v ก่อนเสมอ</span><span class="en">Key rule: <b>test first, then move</b> — every move sends a test position to collision.v first</span></div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 09 COLLISION -->
+<section class="slide" id="collision"><div class="slide-inner">
+  <div class="kicker">08 · Deep-dive · collision.v</div>
+  <h2><span class="th">การตรวจชน = วงจร OR ธรรมดา</span><span class="en">Collision detection is just OR gates</span></h2>
+  <p class="sub"><span class="th">ตัวต่อทุกตัวมี 4 ช่องเสมอ แต่ละช่องถามแค่ 2 คำถาม: <b>หลุดขอบไหม (oob)</b> และ <b>ทับบล็อกไหม (occ)</b> ถ้าช่องไหนตอบใช่ → collide = 1 · คลิกบนสนามเพื่อวางตัวต่อ หรือใช้ปุ่มเลื่อน</span><span class="en">Every piece has exactly 4 cells. Each asks two questions: <b>out of bounds (oob)?</b> and <b>occupied (occ)?</b> Any yes → collide = 1 · click the board to place the piece or use the buttons</span></p>
+  <div class="split" style="margin-top:14px">
+    <div>
+      <div id="colCirc"></div>
+      <div class="callout" id="colRes"></div>
+      <pre class="code"><span class="c">// one cell (×4), all combinational</span>
+oob[i] = (cx[i] &lt; 0) | (cx[i] &gt; 9) | (cy[i] &gt; 19);
+occ[i] = occupied[cy[i]*10 + cx[i]];
+collide = |(oob | occ);   <span class="c">// OR-reduce of 8 bits</span></pre>
+    </div>
+    <div>
+      <div class="minib" id="colBoard"></div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="colL">◀</button><button class="btn" id="colR">▶</button><button class="btn" id="colU">▲</button><button class="btn" id="colD">▼</button><button class="btn" id="colRot">⟳</button><button class="btn" id="colPiece"><span class="th">เปลี่ยนชนิด</span><span class="en">Change piece</span></button></div>
+      <p class="dim" style="font-size:.8rem;margin-top:8px"><span class="th">ช่องสีแดง = ตำแหน่งที่ทับบล็อกเดิม · ที่นี่เราให้วางทับได้เพื่อดูวงจร ในเกมจริง FSM จะไม่ขยับไป</span><span class="en">Red cell = overlapping an existing block · here you can place it anyway to see the circuit; in the game the FSM would not move</span></p>
+    </div>
+  </div>
+</div></section>
+
+<!-- 10 ROTATION -->
+<section class="slide" id="rotation"><div class="slide-inner">
+  <div class="kicker">09 · Deep-dive · tetromino.v</div>
+  <h2><span class="th">7 ชนิด × 4 การหมุน = <abbr class="g" data-k="rom">ROM</abbr> 28 แถว</span><span class="en">7 types × 4 rotations = a 28-entry <abbr class="g" data-k="rom">ROM</abbr></span></h2>
+  <div class="split" style="margin-top:14px">
+    <div>
+      <div class="rotgrid" id="rotGrid"></div>
+      <div class="panel mono" id="rotCells" style="margin-top:10px;font-size:.82rem"></div>
+      <p class="dim" style="font-size:.8rem"><span class="th">แต่ละแถวใน ROM เก็บ offset (dx,dy) ของ 4 ช่อง = 16 บิต ไม่ต้องคำนวณการหมุนด้วยคณิตศาสตร์ตอนเล่น</span><span class="en">Each ROM entry stores the 4 (dx,dy) offsets = 16 bits; no rotation maths at run time</span></p>
+    </div>
+    <div>
+      <h3><span class="th">หมุนติดกำแพง → ยกเลิกการหมุน</span><span class="en">Rotating into a wall → rotation cancelled</span></h3>
+      <div class="minib" id="rotBoard"></div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="rbL">◀</button><button class="btn" id="rbR">▶</button><button class="btn pri" id="rbRot">⟳ BTNU</button><button class="btn" id="rbI"><span class="th">ฉาก: I ชิดกำแพง</span><span class="en">Scene: I at wall</span></button><button class="btn" id="rbT"><span class="th">ใช้ชิ้นที่เลือกในตาราง</span><span class="en">Use selected piece</span></button></div>
+      <div class="callout" id="rotRes" style="min-height:2.6em"></div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 11 LINE CLEAR -->
+<section class="slide" id="linecl"><div class="slide-inner">
+  <div class="kicker">10 · Deep-dive · line_clear.v</div>
+  <h2><span class="th">ลบแถวเต็มทีละขั้น</span><span class="en">Clearing full rows, step by step</span></h2>
+  <p class="sub"><span class="th">แถวเต็ม = AND ของ 10 บิตในแถว · สแกนจากล่างขึ้นบน ถ้าเต็มให้เลื่อนทุกแถวด้านบนลง แล้วตรวจแถวเดิมซ้ำ (เพราะแถวที่เลื่อนลงมาอาจเต็มด้วย) · คลิกช่องเพื่อแก้ลวดลายเองได้</span><span class="en">Row full = AND of its 10 bits · scan bottom-up; if full, shift every row above down and re-check the same row (the row that dropped in may be full too) · click cells to edit</span></p>
+  <div class="split" style="margin-top:14px">
+    <div><div class="minib" id="lcBoard"></div></div>
+    <div>
+      <div class="row"><button class="btn pri" id="lcStep">Step ⏭</button><button class="btn" id="lcAuto">Auto</button><button class="btn" id="lcReset"><span class="th">รีเซ็ตแบบ A</span><span class="en">Reset A</span></button><button class="btn" id="lcP2"><span class="th">แบบ B (3 แถว)</span><span class="en">Pattern B (3 rows)</span></button></div>
+      <div class="panel mono" id="lcBits" style="margin-top:12px;font-size:.88rem;min-height:2.4em"></div>
+      <div class="callout" id="lcMsg"></div>
+      <p class="dim" style="font-size:.8rem"><span class="th">ทำงานหลาย clock (แถวละไม่กี่ clock) เพื่อให้ timing ผ่านง่าย — ทั้งหมดเสร็จในไม่ถึง 1 µs ซึ่งเร็วกว่าที่ตามองเห็นมาก</span><span class="en">Runs over several clocks (a few per row) to ease timing — still finishes in under 1 µs</span></p>
+    </div>
+  </div>
+</div></section>
+
+<!-- 12 DEBOUNCE -->
+<section class="slide" id="debounce"><div class="slide-inner">
+  <div class="kicker">11 · Deep-dive · button_control.v</div>
+  <h2><span class="th">ปุ่มกดจริง "เด้ง" — <abbr class="g" data-k="debounce">debounce</abbr> ช่วยอย่างไร</span><span class="en">Real buttons bounce — how <abbr class="g" data-k="debounce">debounce</abbr> helps</span></h2>
+  <p class="sub"><span class="th">สัญญาณผ่าน <abbr class="g" data-k="sync">synchronizer</abbr> → debounce (ต้องนิ่งนาน W ms ถึงยอมเปลี่ยนค่า) → <abbr class="g" data-k="onepulse">one-pulse</abbr> · ลองลด W ให้สั้นกว่าช่วงเด้งแล้วดูว่าเกิดอะไร</span><span class="en">Signal goes through a <abbr class="g" data-k="sync">synchronizer</abbr> → debounce (must stay stable for W ms) → <abbr class="g" data-k="onepulse">one-pulse</abbr> · try making W shorter than the bounce</span></p>
+  <div id="dbWave" class="panel" style="margin-top:12px"></div>
+  <div class="grid g3" style="margin-top:10px">
+    <div><label class="sl"><span class="th">หน้าต่าง debounce W</span><span class="en">Debounce window W</span> <b id="dbWv"></b></label><input type="range" id="dbW" min="0.2" max="12" step="0.2" value="5"></div>
+    <div><label class="sl"><span class="th">ระยะเวลาที่ปุ่มเด้ง</span><span class="en">Bounce duration</span> <b id="dbBv"></b></label><input type="range" id="dbB" min="0.5" max="8" step="0.5" value="3"></div>
+    <div style="display:flex;align-items:end"><button class="btn pri" id="dbPress">🔘 <span class="th">กดปุ่มอีกครั้ง (สุ่มการเด้งใหม่)</span><span class="en">Press again (new bounce)</span></button></div>
+  </div>
+  <div class="callout" id="dbRes"></div>
+</div></section>
+
+<!-- 13 7SEG -->
+<section class="slide" id="seven"><div class="slide-inner">
+  <div class="kicker">12 · Deep-dive · seven_segment.v</div>
+  <h2><span class="th">แสดงคะแนนบน <abbr class="g" data-k="sevenseg">7-segment</abbr></span><span class="en">Showing the score on the <abbr class="g" data-k="sevenseg">7-segment</abbr></span></h2>
+  <div class="split" style="margin-top:14px">
+    <div>
+      <h3><span class="th">① Decoder: เลข <abbr class="g" data-k="bcd">BCD</abbr> → segment a–g</span><span class="en">① Decoder: <abbr class="g" data-k="bcd">BCD</abbr> digit → segments a–g</span></h3>
+      <div class="row" style="align-items:flex-start;gap:20px"><div id="segBig"></div><div><div class="row" id="segPad" style="max-width:260px"></div><p class="dim" style="font-size:.8rem;margin-top:10px"><span class="th">บน Nexys A7 segment เป็น active-low (0 = ติด) คอลัมน์ขวาสุดคือค่าที่ส่งจริงไปที่ขา</span><span class="en">On the Nexys A7 segments are active-low (0 = on); the last column is the real pin value</span></p></div></div>
+      <table class="t" id="segTable" style="margin-top:10px;font-size:.8rem"><thead><tr><th>d</th><th>BCD</th><th>a</th><th>b</th><th>c</th><th>d</th><th>e</th><th>f</th><th>g</th><th>seg[6:0] pin</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div>
+      <h3><span class="th">② Multiplex: 8 หลัก เปิดทีละหลัก</span><span class="en">② Multiplexing: 8 digits, one at a time</span></h3>
+      <div class="panel" id="segMux"></div>
+      <label class="sl"><span class="th">ความเร็วการสแกน</span><span class="en">Scan rate</span> <b id="segRateV"></b></label><input type="range" id="segRate" min="0" max="75" value="12">
+      <div class="callout" id="segMuxTxt"></div>
+      <p class="dim" style="font-size:.8rem"><span class="th">ตัวเลขที่แสดงคือคะแนนจากเกมในหน้า "ลองเล่น"</span><span class="en">The number shown is the score from the Play slide</span></p>
+    </div>
+  </div>
+</div></section>
+
+<!-- 14 SCORE -->
+<section class="slide" id="score"><div class="slide-inner">
+  <div class="kicker">13 · score_combo.v + timers.v</div>
+  <h2><span class="th">คะแนน COMBO เลเวล และความเร็ว</span><span class="en">Score, combo, level and speed</span></h2>
+  <div class="split" style="margin-top:14px">
+    <div>
+      <table class="t" id="spTable"><thead><tr><th><span class="th">แถวที่ลบพร้อมกัน</span><span class="en">Lines at once</span></th><th><span class="th">คะแนน</span><span class="en">Points</span></th><th></th></tr></thead><tbody>
+        <tr><td>1</td><td class="mono">+100</td><td><button class="btn" id="sp1">+1</button></td></tr>
+        <tr><td>2</td><td class="mono">+300</td><td><button class="btn" id="sp2">+2</button></td></tr>
+        <tr><td>3</td><td class="mono">+500</td><td><button class="btn" id="sp3">+3</button></td></tr>
+        <tr><td>4 (Tetris!)</td><td class="mono">+800</td><td><button class="btn" id="sp4">+4</button></td></tr></tbody></table>
+      <label class="sl"><span class="th">จำนวนแถวรวม (ลากเพื่อดูเลเวล)</span><span class="en">Total lines (drag to see level)</span></label><input type="range" id="spLines" min="0" max="110" value="0">
+      <div class="callout mono" id="spState" style="font-size:.85rem"></div>
+      <button class="btn" id="spReset">↺ reset</button>
+    </div>
+    <div>
+      <div class="panel" id="spChart"></div>
+      <p class="muted" style="font-size:.88rem;margin-top:10px"><span class="th">เลเวล = 1 + ⌊lines / 10⌋ สูงสุด 15 · COMBO: ชิ้นที่ลบแถวติดกันได้ +50 × combo, ชิ้นที่ล็อกโดยไม่ลบแถว → combo = 0 · timers เร่ง tick_fall ตามเลเวล, CHAOS ×2, FREEZE หยุด · กราฟเป็นค่าตัวอย่าง [TBD: ค่าจริงจาก timers]</span><span class="en">Level = 1 + ⌊lines / 10⌋, max 15 · COMBO: each consecutive clearing piece adds 50 × combo; a lock with no clear resets it · timers speeds up tick_fall per level, CHAOS doubles it, FREEZE stops it · chart values are illustrative [TBD: real rates from timers]</span></p>
+    </div>
+  </div>
+</div></section>
+
+<!-- 15 VERIFY -->
+<section class="slide" id="verify-slide"><div class="slide-inner">
+  <div class="kicker">14 · Verification — what is proven so far</div>
+  <h2><span class="th">พิสูจน์ทีละชั้น ก่อนรวมระบบ</span><span class="en">Prove each layer before integration</span></h2>
+  <div class="grid g5" id="verify" style="margin-top:16px"></div>
+  <div class="panel info" id="verifyInfo" style="margin-top:14px"></div>
+  <p class="muted" style="font-size:.88rem;margin-top:10px"><span class="th">เครื่องมือ: Icarus Verilog <abbr class="g" data-k="testbench">testbench</abbr> + Verilator lint ใน GitHub CI ทุก PR → Vivado 2024.2 → บอร์ดผ่าน USB-JTAG</span><span class="en">Tools: Icarus Verilog <abbr class="g" data-k="testbench">testbenches</abbr> + Verilator lint in GitHub CI on every PR → Vivado 2024.2 → board over USB-JTAG</span></p>
+</div></section>
+
+<!-- 16 RISKS -->
+<section class="slide" id="risks"><div class="slide-inner">
+  <div class="kicker">15 · Risks, solutions &amp; enhancements</div>
+  <h2><span class="th">ความเสี่ยงและวิธีรับมือ — คลิกการ์ดเพื่อพลิก</span><span class="en">Risks and mitigations — click a card to flip</span></h2>
+  <div class="grid g3" id="risks-grid" style="margin-top:16px"><div id="riskCards" style="display:contents"></div></div>
+  <div class="panel" style="margin-top:18px"><div class="kicker"><span class="th">ส่วนเสริมหลังแกนหลักเสร็จ (OPTIONAL)</span><span class="en">Enhancements after the core is done (OPTIONAL)</span></div><div class="row" id="enh"></div></div>
+</div></section>
+
+<!-- 17 TEAM -->
+<section class="slide" id="team-slide"><div class="slide-inner">
+  <div class="kicker">16 · Work split &amp; schedule</div>
+  <h2><span class="th">5 คน 1 ระบบ — คลิกชื่อโมดูลเพื่อดูในแผนภาพ</span><span class="en">Five owners, one system — click a module to open it</span></h2>
+  <div class="grid g5" id="team" style="margin-top:16px"></div>
+  <p class="muted" style="font-size:.88rem;margin-top:10px"><span class="th">เจ้าของงานตาม README · ผลงานจริงของแต่ละคนดูได้จาก commit และ docs/CONTRIBUTIONS.md [แต่ละคนเติมเอง]</span><span class="en">Owners as in the README · actual contributions are in the git history and docs/CONTRIBUTIONS.md [each member fills in their own]</span></p>
+  <div class="timeline">
+    <div><b>NOV 30</b><br><span class="muted">Final proposal</span></div>
+    <div class="now"><b>DEC 2</b><br><span class="muted">Board bring-up ✔</span></div>
+    <div><b>DEC 11</b><br><span class="muted">Demo + submission</span></div>
+  </div>
+  <div class="grid g4" style="margin-top:24px">
+    <div class="card"><h3>GitHub</h3><p class="muted"><span class="th">repository + README</span><span class="en">repository + README</span></p></div>
+    <div class="card"><h3>Slides</h3><p class="muted">PDF</p></div>
+    <div class="card"><h3><span class="th">รายงาน</span><span class="en">Report</span></h3><p class="muted"><span class="th">รายงานฉบับสมบูรณ์</span><span class="en">final report</span></p></div>
+    <div class="card"><h3>≤ 7 min</h3><p class="muted"><span class="th">สาธิตบนฮาร์ดแวร์</span><span class="en">hardware demo</span></p></div>
+  </div>
+</div></section>
+
+<!-- 18 REFS -->
+<section class="slide" id="refs"><div class="slide-inner">
+  <div class="kicker">17 · References &amp; what is ours</div>
+  <h2><span class="th">อ้างอิง และสิ่งที่ออกแบบเอง</span><span class="en">References and what we design ourselves</span></h2>
+  <div class="split" style="margin-top:16px">
+    <div class="panel"><h3><span class="th">อ้างอิง</span><span class="en">References</span></h3>
+      <ul><li><b>Tetris in C#</b> — <span class="th">แนวคิดกฎของเกม (ซอฟต์แวร์ ไม่ใช่โค้ดฮาร์ดแวร์)</span><span class="en">game-rule ideas (software, not hardware code)</span></li><li><b>FPGA Tetreex</b> — <span class="th">ตัวอย่าง Tetris บน FPGA</span><span class="en">an FPGA Tetris example</span></li><li>AMD Vivado documentation — <span class="th">simulation, synthesis, programming</span><span class="en">simulation, synthesis, programming</span></li><li>Digilent Nexys A7 Reference Manual — <span class="th">ขา I/O, VGA, clock</span><span class="en">board I/O, VGA, clocking</span></li></ul>
+      <p class="dim" style="font-size:.82rem"><span class="th">ต้องอธิบายทุกแหล่งได้ และงานต้องแตกต่างอย่างมีนัยสำคัญ</span><span class="en">We must be able to explain every source, and our work must differ meaningfully</span></p></div>
+    <div class="panel"><h3><span class="th">สิ่งที่เราออกแบบเอง</span><span class="en">Our own design</span></h3>
+      <div class="grid g2" style="gap:8px">
+        <span class="tag core">game_fsm (8 states)</span><span class="tag core">collision engine</span><span class="tag core">SRS rotation ROM</span><span class="tag core">line_clear engine</span><span class="tag core">BOMB / FREEZE power-ups</span><span class="tag core">CHAOS events</span><span class="tag core">COMBO scoring</span><span class="tag core">UART keyboard bridge</span><span class="tag core">VGA gameplay UI</span><span class="tag core">7-seg score</span></div>
+      <p class="muted" style="margin-top:12px;font-size:.9rem"><span class="th">สถาปัตยกรรม Verilog แบบโมดูลาร์ของเราเอง ทุกโมดูลมี interface ชัดเจนและทดสอบแยกได้</span><span class="en">Our own modular Verilog architecture — every module has a clear interface and can be tested alone</span></p></div>
+  </div>
+</div></section>
+
+<!-- 19 QA -->
+<section class="slide" id="qa-slide"><div class="slide-inner">
+  <div class="kicker">18 · Q&amp;A</div>
+  <h2><span class="th">คำถามที่น่าจะโดนถาม — กดเพื่อดูคำตอบและภาพประกอบ</span><span class="en">Likely questions — open for the answer and the visual</span></h2>
+  <div class="qa" id="qa" style="margin-top:14px;max-width:900px"></div>
+</div></section>
+
+<!-- 20 GLOSSARY -->
+<section class="slide" id="glossary-slide"><div class="slide-inner">
+  <div class="kicker">19 · Glossary</div>
+  <h2>THANK YOU · Q&amp;A</h2>
+  <p class="muted">CHAOTETRIS — Korat · Nassasi · Teerawit · Pornnapat · Pholawath</p>
+  <h3 style="margin-top:18px"><span class="th">คำศัพท์</span><span class="en">Glossary</span></h3>
+  <dl class="glo" id="glossary" style="display:block"></dl>
+</div></section>
+
+</main>
+
+<div class="toc"></div>
+<nav class="bar">
+  <button id="prev" title="Previous (←)">◀</button><span class="count" id="count">1 / 1</span><button id="next" title="Next (→)">▶</button>
+  <span class="sep"></span><button id="tocBtn">☰ <span class="hide-sm"><span class="th">สารบัญ</span><span class="en">Contents</span></span></button>
+  <span class="sep"></span><div class="seg"><button data-mode="slide">Slide</button><button data-mode="scroll">Scroll</button></div>
+  <div class="seg"><button data-lang="th">ไทย</button><button data-lang="en">EN</button></div>
+  <div class="seg"><button id="zOut" title="Smaller text (-)">A−</button><button id="zVal" class="zval" title="Reset size (0)">100%</button><button id="zIn" title="Larger text (=)">A+</button></div>
+  <button id="fsBtn" class="hide-sm" title="Fullscreen (F11)">⛶</button>
+</nav>
+<div class="keyhint">← → slides · − / = size · 0 reset</div>
+<script>
+// ===== shared helpers, i18n, tetromino ROM =====
+const App = { lang: 'en', listeners: [] };
+function L(o){ return typeof o === 'string' ? o : (o[App.lang] ?? o.en); }
+function onLang(fn){ App.listeners.push(fn); }
+function $(s, r=document){ return r.querySelector(s); }
+function $$(s, r=document){ return [...r.querySelectorAll(s)]; }
+function h(tag, attrs={}, html=''){ const e=document.createElement(tag); for(const k in attrs){ if(k==='class') e.className=attrs[k]; else e.setAttribute(k,attrs[k]); } if(html) e.innerHTML=html; return e; }
+const SVGNS='http://www.w3.org/2000/svg';
+function s(tag, attrs={}, parent){ const e=document.createElementNS(SVGNS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); if(parent) parent.appendChild(e); return e; }
+function bi(th,en){ return `<span class="th">${th}</span><span class="en">${en}</span>`; }
+
+// Piece order matches hardware piece_type encoding 1..7
+const PIECES = ['', 'I','O','T','S','Z','J','L'];
+const COLORS = ['#0f1830','#22d3ee','#facc15','#a855f7','#22c55e','#ef4444','#3b82f6','#f97316'];
+const BASE = {
+  I:[[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+  O:[[1,1],[1,1]],
+  T:[[0,1,0],[1,1,1],[0,0,0]],
+  S:[[0,1,1],[1,1,0],[0,0,0]],
+  Z:[[1,1,0],[0,1,1],[0,0,0]],
+  J:[[1,0,0],[1,1,1],[0,0,0]],
+  L:[[0,0,1],[1,1,1],[0,0,0]],
+};
+function rotCW(m){ const n=m.length; return m.map((r,y)=>r.map((_,x)=>m[n-1-x][y])); }
+// ROM[type][rot] = list of 4 [dx,dy] cell offsets  (this is what tetromino.v would store)
+const ROM = [null];
+for(let t=1;t<=7;t++){ let m=BASE[PIECES[t]]; const rots=[]; for(let r=0;r<4;r++){ const cells=[]; m.forEach((row,y)=>row.forEach((v,x)=>{ if(v) cells.push([x,y]); })); rots.push(cells); m=rotCW(m);} ROM.push(rots); }
+
+// draw a small piece preview as HTML grid
+function pieceGrid(t, r=0, size=14, cls='minib small'){
+  const cells = ROM[t][r]; const n = PIECES[t]==='I'?4:PIECES[t]==='O'?2:3;
+  const g=h('div',{class:cls}); g.style.gridTemplateColumns=`repeat(${n},${size}px)`;
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++){ const i=h('i'); i.style.width=i.style.height=size+'px'; if(cells.some(c=>c[0]===x&&c[1]===y)) i.style.background=COLORS[t]; g.appendChild(i); }
+  return g;
+}
+
+// ===== glossary =====
+const GLOSS = {
+  fpga:{t:'FPGA',th:'ชิปที่ "ต่อวงจรใหม่ได้" เราเขียน Verilog แล้ว Vivado แปลงเป็นวงจรจริงบนชิป ไม่ได้รันเป็นโปรแกรมแบบ CPU',en:'A chip whose logic can be re-wired. Verilog is synthesized by Vivado into real circuits on the chip — it does not run like a CPU program.'},
+  hdl:{t:'HDL / Verilog',th:'ภาษาบรรยายฮาร์ดแวร์ ใช้อธิบายวงจร ทุกบรรทัดกลายเป็น gate/flip-flop ที่ทำงานพร้อมกัน',en:'Hardware Description Language — each statement becomes gates/flip-flops that all work in parallel.'},
+  fsm:{t:'FSM',th:'Finite State Machine — วงจรที่อยู่ได้ทีละ "สถานะ" และเปลี่ยนสถานะตามเงื่อนไขทุก clock edge',en:'Finite State Machine — circuit that is in one state at a time and moves between states on clock edges according to conditions.'},
+  vga:{t:'VGA',th:'มาตรฐานส่งภาพแบบอนาล็อก ส่งสี RGB ทีละพิกเซล พร้อมสัญญาณ HSYNC/VSYNC บอกจังหวะขึ้นบรรทัด/เฟรมใหม่',en:'Analog video standard: RGB is sent one pixel at a time, with HSYNC/VSYNC marking new lines/frames.'},
+  hsync:{t:'HSYNC',th:'สัญญาณบอกจอว่า "จบบรรทัดแล้ว ขึ้นบรรทัดใหม่" เกิด 1 ครั้งต่อ 800 pixel clock',en:'Tells the monitor "line finished, start a new line". Once every 800 pixel clocks.'},
+  vsync:{t:'VSYNC',th:'สัญญาณบอกจอว่า "จบเฟรมแล้ว กลับไปมุมซ้ายบน" เกิด 1 ครั้งต่อ 525 บรรทัด (~60 ครั้ง/วินาที)',en:'Tells the monitor "frame finished, return to top-left". Once every 525 lines (~60 times/s).'},
+  pixclk:{t:'Pixel clock',th:'จังหวะส่ง 1 พิกเซล สำหรับ 640×480@60Hz ใช้ ~25 MHz (ได้จาก 100 MHz ÷ 4)',en:'Rate at which one pixel is sent; ~25 MHz for 640×480@60Hz (100 MHz ÷ 4).'},
+  ce:{t:'Clock enable',th:'พัลส์ที่สูง 1 clock ทุก ๆ N clock ใช้แทนการสร้าง clock ใหม่ ทำให้ทุกโมดูลยังใช้ clock 100 MHz เดียวกัน (ปลอดภัยเรื่อง timing)',en:'A pulse high for 1 clock every N clocks. Used instead of making new clocks, so every module shares the 100 MHz clock (safer timing).'},
+  debounce:{t:'Debounce',th:'การกรองสัญญาณปุ่มที่ "เด้ง" หลายครั้งตอนกด ให้เหลือการเปลี่ยนค่าครั้งเดียว',en:'Filtering the multiple "bounces" of a mechanical button into a single clean transition.'},
+  sync:{t:'Synchronizer',th:'flip-flop 2 ตัวต่อกัน ใช้รับสัญญาณภายนอก (ปุ่ม) เข้าระบบ clock เพื่อป้องกัน metastability',en:'Two flip-flops in series that bring an external signal (button) into the clock domain, avoiding metastability.'},
+  onepulse:{t:'One-pulse',th:'วงจรตรวจขอบขาขึ้น ให้พัลส์ยาว 1 clock ต่อการกด 1 ครั้ง',en:'Rising-edge detector that outputs a single 1-clock pulse per press.'},
+  collision:{t:'Collision',th:'การตรวจว่าตำแหน่งใหม่ของตัวต่อ ทับบล็อกเดิมหรือหลุดขอบสนามหรือไม่ ต้องเช็คก่อนขยับทุกครั้ง',en:'Checking whether the piece\'s new position overlaps existing blocks or leaves the board — done before every move.'},
+  tetromino:{t:'Tetromino',th:'ตัวต่อที่ประกอบด้วย 4 ช่อง มี 7 แบบ: I O T S Z J L',en:'A shape made of 4 squares; 7 kinds: I O T S Z J L.'},
+  rom:{t:'ROM / lookup table',th:'ตารางค่าคงที่ในวงจร เช่น เก็บตำแหน่ง 4 ช่องของตัวต่อแต่ละแบบในแต่ละการหมุน',en:'Constant table in hardware, e.g. the 4 cell offsets of each piece in each rotation.'},
+  boardmem:{t:'board_memory',th:'หน่วยความจำ 10×20 เก็บว่าช่องไหนมีบล็อกที่ "ล็อกแล้ว" (ตัวต่อที่กำลังตกยังไม่ได้อยู่ในนี้)',en:'10×20 storage of which cells hold locked blocks (the falling piece is not in here yet).'},
+  lfsr:{t:'LFSR',th:'Linear-Feedback Shift Register — วงจร shift register + XOR ที่ให้ลำดับเลขสุ่มเทียม ใช้เลือกตัวต่อถัดไป',en:'Linear-Feedback Shift Register — shift register + XOR producing pseudo-random numbers, used to choose the next piece.'},
+  sevenseg:{t:'7-segment',th:'ตัวเลข 7 ขีด (a–g) บอร์ดมี 8 หลัก ใช้การสแกน (multiplex) เปิดทีละหลักเร็ว ๆ จนตาเห็นติดพร้อมกัน',en:'Seven-bar digit (a–g). The board has 8 digits driven by fast multiplexing — one digit at a time.'},
+  testbench:{t:'Testbench',th:'โค้ด Verilog สำหรับจำลอง ป้อนอินพุตทดสอบและตรวจเอาต์พุต ใน Vivado ก่อนลงบอร์ดจริง',en:'Simulation-only Verilog that drives test inputs and checks outputs in Vivado before using the board.'},
+  timing:{t:'Timing closure',th:'การทำให้ logic ระหว่าง flip-flop สั้นพอที่จะเสร็จภายใน 1 clock (10 ns ที่ 100 MHz)',en:'Making sure logic between flip-flops finishes within one clock period (10 ns at 100 MHz).'},
+  bcd:{t:'BCD',th:'Binary-Coded Decimal — เก็บเลขฐานสิบทีละหลักหลักละ 4 บิต ทำให้ส่งไป 7-seg ได้ง่าย',en:'Binary-Coded Decimal — each decimal digit in 4 bits, easy to send to the 7-segment display.'},
+  uart:{t:'UART',th:'การสื่อสารอนุกรมแบบไม่มีสาย clock ส่งทีละบิต (start, 8 data, stop) ที่ 115200 bit/s ใช้รับปุ่มจาก laptop',en:'Serial link without a clock wire: start bit, 8 data bits, stop bit at 115200 bit/s — carries the laptop keys.'},
+  rtl:{t:'RTL',th:'Register-Transfer Level — การออกแบบในรูป register + logic ระหว่าง register',en:'Register-Transfer Level — designing as registers and the logic between them.'},
+};
+function glossTip(){
+  const tip=h('div',{id:'gtip'}); document.body.appendChild(tip);
+  const show=(e)=>{ const t=e.target.closest('.g'); if(!t) return; const g=GLOSS[t.dataset.k]; if(!g) return;
+    tip.innerHTML=`<b>${g.t}</b><br>${L(g)}`; tip.classList.add('show');
+    const r=t.getBoundingClientRect(); let x=r.left, y=r.bottom+8; if(x+330>innerWidth) x=innerWidth-340; if(y+120>innerHeight) y=r.top-tip.offsetHeight-8;
+    tip.style.left=Math.max(8,x)+'px'; tip.style.top=y+'px'; };
+  document.addEventListener('mouseover',show); document.addEventListener('click',e=>{ if(e.target.closest('.g')) show(e); else tip.classList.remove('show'); });
+  document.addEventListener('mouseout',e=>{ if(e.target.closest('.g')) tip.classList.remove('show'); });
+}
+
+// ===== Behavioural model of the proposed hardware (JS stand-in for the Verilog) =====
+const W=10, H=20;
+const STATES=['START_MENU','SPAWN','FALL','LOCK','CLEAR','GAME_OVER'];
+const SPEED_MS=[1000,850,700,580,470,380,300,230,170,120,100]; // level 1..11+
+const LINE_PTS=[0,100,300,500,800];
+function speedFor(level){ return SPEED_MS[Math.min(level-1,SPEED_MS.length-1)]; }
+
+class TetrisCore{
+  constructor(){ this.lfsr=0xACE1; this.listeners=[]; this.hardReset(); }
+  on(fn){ this.listeners.push(fn); }
+  emit(){ this.listeners.forEach(f=>f(this)); }
+  rand(){ // 16-bit Fibonacci LFSR (taps 16,14,13,11), pick 1..7, skip 0
+    let v; do{ for(let i=0;i<3;i++){ const b=((this.lfsr>>0)^(this.lfsr>>2)^(this.lfsr>>3)^(this.lfsr>>5))&1; this.lfsr=(this.lfsr>>1)|(b<<15);} v=this.lfsr&7; }while(v===0);
+    return v;
+  }
+  hardReset(){
+    this.board=Array.from({length:H},()=>Array(W).fill(0));
+    this.piece=null; this.next=this.rand(); this.score=0; this.lines=0; this.level=1; this.combo=0;
+    this.state='START_MENU'; this.hist=['START_MENU']; this.paused=false; this.fallAcc=0; this.stateAcc=0;
+    this.check=null; this.fullRows=[]; this.soft=false; this.lastCleared=0;
+  }
+  go(st){ this.state=st; this.stateAcc=0; this.hist.push(st); if(this.hist.length>12) this.hist.shift(); }
+  cells(p){ return ROM[p.t][p.r].map(([dx,dy])=>[p.x+dx,p.y+dy]); }
+  test(p, action){ // collision.v: returns per-cell detail
+    const det=this.cells(p).map(([x,y])=>{ const oob = x<0||x>=W||y>=H; const occ = !oob && y>=0 && this.board[y][x]!==0; return {x,y,oob,occ}; });
+    const ok = det.every(d=>!d.oob && !d.occ);
+    this.check={action, det, ok, pos:{...p}}; return ok;
+  }
+  interval(){ return this.soft?50:speedFor(this.level); }
+  // ---- button inputs (already debounced one-pulses) ----
+  btn(name){
+    if(name==='SW0'){ this.hardReset(); this.emit(); return; }
+    if(name==='SW15'){ if(this.state!=='START_MENU'&&this.state!=='GAME_OVER') this.paused=!this.paused; this.emit(); return; }
+    if(name==='BTNU' && this.state==='START_MENU'){ this.go('SPAWN'); this.emit(); return; }
+    if(name==='BTNC') return; // power-ups are not modelled here
+    if(this.state!=='FALL'||this.paused||!this.piece) return;
+    const p={...this.piece};
+    if(name==='BTNL') p.x--; else if(name==='BTNR') p.x++; else if(name==='BTNU') p.r=(p.r+1)%4; else if(name==='BTND'){ p.y++; }
+    const label={BTNL:'LEFT',BTNR:'RIGHT',BTNU:'ROTATE',BTND:'DOWN'}[name];
+    if(this.test(p,label)) this.piece=p; else if(name==='BTND'){ this.go('LOCK'); }
+    this.emit();
+  }
+  // ---- one FSM transition / event (used by Step mode and by the timer) ----
+  advance(){
+    switch(this.state){
+      case 'SPAWN': {
+        const t=this.next; this.next=this.rand();
+        const p={t,r:0,x:3,y:0};
+        if(this.test(p,'SPAWN')){ this.piece=p; this.go('FALL'); } else { this.piece=p; this.go('GAME_OVER'); }
+        break; }
+      case 'FALL': {
+        if(this.paused) break;
+        const p={...this.piece,y:this.piece.y+1};
+        if(this.test(p,'FALL TICK')) this.piece=p; else this.go('LOCK');
+        this.fallAcc=0; break; }
+      case 'LOCK': {
+        this.cells(this.piece).forEach(([x,y])=>{ if(y>=0) this.board[y][x]=this.piece.t; });
+        this.piece=null;
+        this.fullRows=[]; for(let y=0;y<H;y++) if(this.board[y].every(v=>v)) this.fullRows.push(y);
+        this.go('CLEAR'); break; }
+      case 'CLEAR': {
+        const n=this.fullRows.length;
+        if(n){ this.board=this.board.filter((_,y)=>!this.fullRows.includes(y)); while(this.board.length<H) this.board.unshift(Array(W).fill(0));
+          this.combo++; this.score+=LINE_PTS[n]+50*this.combo; this.lines+=n; this.level=Math.min(15,1+Math.floor(this.lines/10)); }
+        else this.combo=0;
+        this.lastCleared=n; this.fullRows=[]; this.go('SPAWN'); break; }
+    }
+    this.emit();
+  }
+  tick(dt){ // real-time mode
+    if(this.paused) return;
+    this.stateAcc+=dt;
+    if(this.state==='FALL'){ this.fallAcc+=dt; if(this.fallAcc>=this.interval()) this.advance(); else if(this.soft||true) this.emitSoft(); }
+    else if(this.state==='SPAWN'||this.state==='LOCK') { if(this.stateAcc>40) this.advance(); }
+    else if(this.state==='CLEAR'){ if(this.stateAcc>(this.fullRows.length?320:40)) this.advance(); }
+  }
+  emitSoft(){ if(this.onTimer) this.onTimer(this); }
+}
+
+// ===== VGA frame renderer (what vga_renderer.v would output) =====
+const VGA={X0:220,Y0:50,CELL:20};
+function drawVGA(ctx, g, opts={}){
+  const {X0,Y0,CELL}=VGA; ctx.fillStyle='#0b1226'; ctx.fillRect(0,0,640,480);
+  ctx.fillStyle='#22d3ee'; ctx.font='bold 26px "Space Grotesk",sans-serif'; ctx.textAlign='center'; ctx.fillText('CHAOTETRIS',320,36);
+  ctx.textAlign='left'; ctx.fillStyle='#c6d0e8'; ctx.font='15px "JetBrains Mono",monospace';
+  ctx.fillText('SCORE',40,90); ctx.fillText('LEVEL',40,170); ctx.fillText('LINES',40,230); ctx.fillText('COMBO',40,290);
+  ctx.fillStyle='#e8eeff'; ctx.font='bold 22px "JetBrains Mono",monospace';
+  ctx.fillText(String(g.score).padStart(6,'0'),40,118); ctx.fillText(String(g.level).padStart(2,'0'),40,198); ctx.fillText(String(g.lines).padStart(3,'0'),40,258); ctx.fillText('x'+g.combo,40,318);
+  // board frame
+  ctx.strokeStyle='#33456f'; ctx.lineWidth=2; ctx.strokeRect(X0-2,Y0-2,W*CELL+4,H*CELL+4);
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    let v=g.board[y][x]; const full=g.fullRows.includes(y);
+    ctx.fillStyle = v? (full && (Math.floor(performance.now()/80)%2)? '#ffffff' : COLORS[v]) : '#0f1830';
+    ctx.fillRect(X0+x*CELL+1,Y0+y*CELL+1,CELL-2,CELL-2);
+  }
+  if(g.piece){ ctx.fillStyle=COLORS[g.piece.t]; g.cells(g.piece).forEach(([x,y])=>{ if(y>=0) ctx.fillRect(X0+x*CELL+1,Y0+y*CELL+1,CELL-2,CELL-2); }); }
+  // next
+  ctx.fillStyle='#c6d0e8'; ctx.font='15px "JetBrains Mono",monospace'; ctx.fillText('NEXT PIECE',460,90);
+  ctx.strokeStyle='#33456f'; ctx.strokeRect(460,100,100,80);
+  ROM[g.next][0].forEach(([dx,dy])=>{ ctx.fillStyle=COLORS[g.next]; const ox=PIECES[g.next]==='I'?470:PIECES[g.next]==='O'?490:480; ctx.fillRect(ox+dx*20+1,115+dy*20+1,18,18); });
+  ctx.fillStyle='#c6d0e8'; ctx.font='14px "JetBrains Mono",monospace';
+  ['BTNL/R : MOVE','BTNU   : ROTATE/START','BTND   : SOFT DROP','BTNC   : POWER-UP','SW15   : PAUSE','SW0    : RESET'].forEach((t,i)=>ctx.fillText(t,440,250+i*22));
+  const banner=(t,sub)=>{ ctx.fillStyle='rgba(5,8,20,.82)'; ctx.fillRect(X0-10,200,W*CELL+20,90); ctx.fillStyle='#facc15'; ctx.font='bold 20px "Space Grotesk",sans-serif'; ctx.textAlign='center'; ctx.fillText(t,320,240); ctx.fillStyle='#c6d0e8'; ctx.font='12px "JetBrains Mono",monospace'; ctx.fillText(sub,320,268); ctx.textAlign='left'; };
+  if(g.state==='START_MENU') banner('PRESS BTNU','to start');
+  else if(g.state==='GAME_OVER') banner('GAME OVER','SW0 to reset');
+  else if(g.paused) banner('PAUSED','SW15 off to resume');
+  if(opts.cursor){ const {x,y}=opts.cursor; ctx.strokeStyle='#fff'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(x-8,y); ctx.lineTo(x+8,y); ctx.moveTo(x,y-8); ctx.lineTo(x,y+8); ctx.stroke(); }
+}
+
+// ===== Stylised Nexys A7 board (SVG) =====
+function makeBoard(host, opts={}){
+  const svg=s('svg',{viewBox:'0 0 560 360',width:'100%'}); host.appendChild(svg);
+  const parts={};
+  const part=(id,draw)=>{ const g=s('g',{class:'part','data-part':id},svg); draw(g); parts[id]=g; return g; };
+  s('rect',{x:4,y:4,width:552,height:352,rx:14,fill:'#1d2a2a',stroke:'#2e4444','stroke-width':2},svg);
+  [[16,16],[536,16],[16,336],[536,336]].forEach(([x,y])=>s('circle',{cx:x,cy:y,r:6,fill:'#0b1010',stroke:'#3d5555'},svg));
+  s('text',{x:24,y:340,fill:'#bdd3d3','font-size':26,class:'mono'},svg).textContent='NEXYS A7-100T  (stylised)';
+  // VGA port
+  part('vga',g=>{ s('rect',{class:'hl',x:228,y:2,width:104,height:44,rx:6},g); s('path',{d:'M240 8 h80 l-8 26 h-64z',fill:'#2b5fa8',stroke:'#7fa7e0'},g); for(let i=0;i<5;i++) s('circle',{cx:254+i*13,cy:17,r:2,fill:'#0b1830'},g); s('text',{x:280,y:44,'text-anchor':'middle',fill:'#d6e6e6','font-size':23,class:'mono'},g).textContent='VGA'; });
+  // USB / power
+  part('usb',g=>{ s('rect',{class:'hl',x:6,y:60,width:60,height:50,rx:6},g); s('rect',{x:8,y:72,width:28,height:22,fill:'#9aa',rx:2},g); s('text',{x:40,y:88,fill:'#d6e6e6','font-size':22,class:'mono'},g).textContent='USB'; });
+  // FPGA
+  part('fpga',g=>{ s('rect',{class:'hl',x:200,y:70,width:160,height:130,rx:8},g); s('rect',{x:215,y:80,width:130,height:110,rx:4,fill:'#111',stroke:'#444'},g); s('text',{x:280,y:128,'text-anchor':'middle',fill:'#ddd','font-size':30,'font-weight':700},g).textContent='ARTIX-7'; s('text',{x:280,y:146,'text-anchor':'middle',fill:'#888','font-size':23,class:'mono'},g).textContent='XC7A100T'; s('text',{x:280,y:172,'text-anchor':'middle',fill:'#22d3ee','font-size':22,class:'mono'},g).textContent='tetris_top.bit'; });
+  // clock
+  part('clk',g=>{ s('rect',{class:'hl',x:370,y:96,width:62,height:44,rx:6},g); s('rect',{x:374,y:104,width:54,height:22,rx:3,fill:'#c9c9c9'},g); s('text',{x:401,y:119,'text-anchor':'middle',fill:'#222','font-size':18,class:'mono'},g).textContent='100MHz'; });
+  // 7-seg 8 digits
+  const segPolys=[];
+  part('seg',g=>{ s('rect',{class:'hl',x:30,y:200,width:250,height:64,rx:6},g); s('rect',{x:36,y:206,width:238,height:52,rx:4,fill:'#0a0a0a'},g);
+    for(let d=0;d<8;d++){ const ox=44+d*29, oy=212; const P=[];
+      const seg=(pts)=>{ const p=s('polygon',{points:pts.map(([x,y])=>`${ox+x},${oy+y}`).join(' '),fill:'#2a1010'},g); P.push(p); };
+      seg([[4,0],[18,0],[16,3],[6,3]]); // a
+      seg([[19,1],[19,18],[16,16],[16,4]]); // b
+      seg([[19,22],[19,39],[16,36],[16,24]]); // c
+      seg([[4,40],[18,40],[16,37],[6,37]]); // d
+      seg([[3,22],[3,39],[6,36],[6,24]]); // e
+      seg([[3,1],[3,18],[6,16],[6,4]]); // f
+      seg([[5,20],[8,18],[14,18],[17,20],[14,22],[8,22]]); // g
+      segPolys.push(P); }
+    s('text',{x:155,y:276,'text-anchor':'middle',fill:'#d6e6e6','font-size':22,class:'mono'},g).textContent='7-SEGMENT ×8';
+  });
+  // LEDs 16
+  const leds=[];
+  part('leds',g=>{ s('rect',{class:'hl',x:290,y:250,width:250,height:30,rx:6},g); for(let i=0;i<16;i++){ leds.push(s('rect',{x:526-i*15,y:256,width:8,height:12,rx:2,fill:'#203020'},g)); } s('text',{x:294,y:248,fill:'#d6e6e6','font-size':22,class:'mono'},g).textContent='LED15 … LED0'; });
+  // switches 16
+  part('sw',g=>{ s('rect',{class:'hl',x:290,y:284,width:250,height:44,rx:6},g); for(let i=0;i<16;i++){ const x=524-i*15; s('rect',{x,y:292,width:11,height:24,rx:2,fill:'#ddd'},g); s('rect',{x:x+2,y:i===0?305:294,width:7,height:9,fill:i===0?'#facc15':'#555'},g);} s('text',{x:526,y:325,'text-anchor':'middle',fill:'#facc15','font-size':18,class:'mono'},g).textContent='SW0'; });
+  // buttons
+  const btnPos={BTNU:[470,170],BTNL:[434,206],BTNC:[470,206],BTNR:[506,206],BTND:[470,242]};
+  const btnEls={};
+  part('btns',g=>{ s('rect',{class:'hl',x:412,y:150,width:118,height:116,rx:8},g); });
+  Object.entries(btnPos).forEach(([n,[x,y]])=>{ const g=s('g',{class:'part','data-part':n.toLowerCase(),style:'cursor:pointer'},svg); parts[n.toLowerCase()]=g;
+    s('rect',{class:'hl',x:x-17,y:y-17,width:34,height:34,rx:8},g); s('rect',{x:x-12,y:y-12,width:24,height:24,rx:4,fill:'#444',stroke:'#777'},g);
+    const c=s('circle',{cx:x,cy:y,r:8,fill:'#bbb'},g); btnEls[n]=c;
+    s('text',{x:x,y:y+3,'text-anchor':'middle',fill:'#222','font-size':18,'font-weight':700,class:'mono','pointer-events':'none'},g).textContent=n[3]; });
+  s('text',{x:471,y:146,'text-anchor':'middle',fill:'#d6e6e6','font-size':22,class:'mono'},svg).textContent='BTN U/L/C/R/D';
+  const api={svg,parts,btnEls,
+    setSeg(digits){ // digits: array of 8 values 0-9 or null (left->right)
+      const map=[[1,1,1,1,1,1,0],[0,1,1,0,0,0,0],[1,1,0,1,1,0,1],[1,1,1,1,0,0,1],[0,1,1,0,0,1,1],[1,0,1,1,0,1,1],[1,0,1,1,1,1,1],[1,1,1,0,0,0,0],[1,1,1,1,1,1,1],[1,1,1,1,0,1,1]];
+      digits.forEach((d,i)=>segPolys[i].forEach((p,k)=>p.setAttribute('fill', d!=null && map[d][k]?'#ff3b3b':'#2a1010')));
+    },
+    setLeds(mask){ leds.forEach((l,i)=>l.setAttribute('fill',(mask>>i)&1?'#4ade80':'#203020')); },
+    press(n,down){ if(btnEls[n]) btnEls[n].setAttribute('fill',down?'#22d3ee':'#bbb'); },
+    select(id){ Object.values(parts).forEach(p=>p.classList.remove('on')); if(parts[id]) parts[id].classList.add('on'); },
+  };
+  return api;
+}
+function scoreDigits(n){ const str=String(n).padStart(8,' '); return [...str].map(c=>c===' '?null:+c); }
+
+// ===== Play slide wiring =====
+function initPlay(){
+  const g=new TetrisCore(); g.autoAdvance=false; App.game=g;
+  const cv=$('#vgaCanvas'); const ctx=cv.getContext('2d');
+  const board=makeBoard($('#playBoard'));
+  let running=true; // clock running (false => step mode)
+  const xr=$('#xray');
+  const fsm=$('#xFsm'); STATES.forEach(st=>fsm.appendChild(h('span',{'data-s':st},st)));
+  const mem=$('#xMem');
+  for(let y=0;y<H;y++){ mem.appendChild(h('i',{class:'r'},y)); for(let x=0;x<W;x++) mem.appendChild(h('i',{'data-x':x,'data-y':y},'0')); }
+  const memCells=$$('i[data-x]',mem);
+  function renderX(){
+    $$('span',fsm).forEach(e=>e.classList.toggle('on',e.dataset.s===g.state));
+    $('#xHist').textContent='history: '+g.hist.join(' → ');
+    const pc=g.piece?g.cells(g.piece):[]; const chk=g.check;
+    memCells.forEach(c=>{ const x=+c.dataset.x,y=+c.dataset.y; const v=g.board[y][x]; const isP=pc.some(([px,py])=>px===x&&py===y);
+      c.className = isP?'p':(g.fullRows.includes(y)?'full':(v?'b1':'')); c.textContent=isP?'P':(v?'1':'0');
+      if(chk && !isP && chk.det.some(d=>d.x===x&&d.y===y)) c.classList.add(chk.ok?'ft':'fb'); });
+    const P=g.piece;
+    $('#xRegs').innerHTML=`<b>state</b><span>${g.state}${g.paused?' (paused)':''}</span><b>piece_type</b><span>${P?PIECES[P.t]+' ('+P.t+')':'-'}</span><b>rotation</b><span>${P?P.r:'-'}</span><b>piece_x, y</b><span>${P?P.x+', '+P.y:'-'}</span><b>next_type</b><span>${PIECES[g.next]}</span><b>score</b><span>${g.score}</span><b>lines / level</b><span>${g.lines} / ${g.level}</span><b>lfsr</b><span>0x${g.lfsr.toString(16).toUpperCase().padStart(4,'0')}</span>`;
+    if(chk){ $('#xChk').innerHTML=`<div>${L({th:'ทดสอบ',en:'test'})}: <b>${chk.action}</b> → (x=${chk.pos.x}, y=${chk.pos.y}, r=${chk.pos.r})</div>`+chk.det.map((d,i)=>`<div>c${i} (${d.x},${d.y}) oob=${d.oob?1:0} occ=${d.occ?1:0}</div>`).join('')+`<div class="${chk.ok?'ok':'bad'}">collide = ${chk.ok?0:1} → ${chk.ok?L({th:'ขยับได้ ✔',en:'move accepted ✔'}):L({th:'ไม่ขยับ ✘',en:'move rejected ✘'})}</div>`; }
+    else $('#xChk').innerHTML=`<span class="dim">${L({th:'ยังไม่มีการทดสอบ — เริ่มเกมแล้วกดปุ่ม',en:'no test yet — start and press a button'})}</span>`;
+    board.setSeg(scoreDigits(g.score));
+    board.setLeds(0); // charges / freeze / chaos / link are not modelled
+    $('#stepBtn').disabled = running;
+    renderTimer();
+  }
+  function renderTimer(){ const iv=g.interval(); const pct=g.state==='FALL'?Math.min(100,g.fallAcc/iv*100):0; $('#xTbar').style.width=pct+'%';
+    $('#xTtxt').innerHTML=`${L({th:'ตกทุก',en:'fall every'})} <b>${iv} ms</b> = <code>${(iv*100000).toLocaleString()}</code> clocks @100MHz${g.soft?' (BTND held)':''} · ${L({th:'ค่าโดยประมาณ ความเร็วจริงมาจาก timers',en:'illustrative; real rates come from timers'})}`; }
+  g.on(renderX); g.onTimer=renderTimer; onLang(renderX);
+  let last=performance.now();
+  function loop(t){ const dt=t-last; last=t; if(running) g.tick(Math.min(dt,100)); drawVGA(ctx,g); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+  // inputs
+  const press=(n,down)=>{ board.press(n,down); const tb=$(`.touch [data-b="${n}"]`); if(tb) tb.classList.toggle('dn',down);
+    if(n==='BTND') g.soft=down && running;
+    if(down){ g.btn(n); } };
+  Object.keys(board.btnEls).forEach(n=>{ const el=board.parts[n.toLowerCase()];
+    el.addEventListener('pointerdown',e=>{e.preventDefault(); press(n,true);}); el.addEventListener('pointerup',()=>press(n,false)); el.addEventListener('pointerleave',()=>press(n,false)); });
+  board.parts.sw.addEventListener('click',()=>press('SW0',true));
+  $$('.touch button').forEach(b=>{ const n=b.dataset.b;
+    b.addEventListener('pointerdown',e=>{e.preventDefault(); if(n==='STEP'){ if(!running) g.advance(); return;} press(n,true);});
+    b.addEventListener('pointerup',()=>n!=='STEP'&&press(n,false)); b.addEventListener('pointercancel',()=>press(n,false)); b.addEventListener('pointerleave',()=>n!=='STEP'&&press(n,false)); });
+  const KEYS={ArrowLeft:'BTNL',ArrowRight:'BTNR',ArrowUp:'BTNU',ArrowDown:'BTND',' ':'SW15',Enter:'SW15',r:'SW0',R:'SW0'};
+  App.gameKey=(e,down)=>{ const n=KEYS[e.key]; if(!n) return false;
+    const playing = g.state!=='START_MENU' && g.state!=='GAME_OVER' && !g.paused;
+    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key) && !playing && !(e.key==='ArrowUp' && g.state==='START_MENU')) return false;
+    e.preventDefault(); if(down && e.repeat && n!=='BTNL'&&n!=='BTNR'&&n!=='BTND') return true; press(n,down); return true; };
+  // clock controls
+  $('#runBtn').addEventListener('click',()=>{ running=!running; $('#runBtn').innerHTML=running?bi('⏸ หยุด clock (Step mode)','⏸ Stop clock (Step mode)'):bi('▶ เดิน clock ต่อ','▶ Run clock'); $('#runBtn').classList.toggle('on',!running); $('#stepHint').style.display=running?'none':'block'; renderX(); });
+  $('#stepBtn').addEventListener('click',()=>{ if(g.state==='START_MENU'){ g.btn('BTNU'); } else g.advance(); });
+  $('#xrayBtn').addEventListener('click',()=>{ const on=xr.style.display==='none'; xr.style.display=on?'block':'none'; $('#xrayBtn').classList.toggle('on',on); });
+  $('#demoFill').addEventListener('click',()=>{ // preset to show a line clear quickly
+    g.hardReset(); for(let y=16;y<20;y++) for(let x=0;x<W;x++) g.board[y][x]= x===3||x===4? 0 : 1+((x+y)%7); g.next=2; g.go('SPAWN'); g.advance(); g.emit(); });
+  // cursor → cell (for VGA explain)
+  cv.addEventListener('mousemove',e=>{ const r=cv.getBoundingClientRect(); const x=Math.floor((e.clientX-r.left)/r.width*640), y=Math.floor((e.clientY-r.top)/r.height*480);
+    const col=Math.floor((x-VGA.X0)/VGA.CELL), row=Math.floor((y-VGA.Y0)/VGA.CELL); const inb=col>=0&&col<W&&row>=0&&row<H;
+    $('#pix').innerHTML=`pixel (x=${x}, y=${y}) → ${inb?`cell (col=${col}, row=${row}) = board[${row}][${col}]`:L({th:'นอกสนาม (วาด UI / พื้นหลัง)',en:'outside board (UI / background)'})}`; });
+  renderX();
+  return g;
+}
+
+// ===== Module data (ports from docs/INTERFACES.md) =====
+const MODS = {
+  btn_ext:{ext:1,x:20,y:20,label:'BTN L/R/U/D/C, SW',sub:{th:'ปุ่ม/สวิตช์บนบอร์ด',en:'board buttons / switches'}},
+  laptop_ext:{ext:1,x:20,y:100,label:'Laptop: bridge.py',sub:{th:'คีย์บอร์ด / จอย',en:'keyboard / controller'}},
+  clk_ext:{ext:1,x:20,y:600,label:'100 MHz CLK',sub:{th:'ออสซิลเลเตอร์',en:'oscillator'}},
+  monitor:{ext:1,x:790,y:20,label:'VGA monitor',sub:{th:'640×480 @60Hz',en:'640×480 @60Hz'}},
+  sevseg_ext:{ext:1,x:790,y:600,label:'7-SEG / LEDs',sub:{th:'บนบอร์ด',en:'on board'}},
+  host_input:{x:20,y:180,f:'uart_rx + host_input',sub:{th:'UART → host_keys',en:'UART → host_keys'},owner:'Korat',status:'done',
+    d:{th:'uart_rx รับ byte 115200 8N1 (สุ่มกลางบิต) host_input ตรวจ header แล้วให้ host_keys ค้างไว้ ถ้าไม่มี byte ใหม่ภายใน 250 ms ปล่อยทุกปุ่มและ link_ok = 0',en:'uart_rx receives 115200 8N1 bytes (mid-bit sampling); host_input checks the header and holds host_keys. No valid byte for 250 ms → all keys released and link_ok = 0.'},
+    p:`<span class="k">module</span> host_input(
+  <span class="k">input</span> clk, rst,
+  <span class="k">input</span> [7:0] rx_data, rx_valid  <span class="c">// from uart_rx</span>,
+  <span class="k">output</span> [5:0] host_keys  <span class="c">// FREEZE,BOMB,DROP,ROT,R,L</span>,
+  <span class="k">output</span> link_ok  <span class="c">// LED15</span>
+);`},
+  button_control:{x:20,y:270,f:'button_control.v',sub:{th:'sync + debounce + repeat',en:'sync + debounce + repeat'},owner:'Korat',status:'done',
+    d:{th:'ที่เดียวที่ sync + debounce ปุ่มและสวิตช์ แล้ว OR กับ host_keys ให้พัลส์ move/rotate (เลื่อนซ้ำเมื่อกดค้าง), soft_drop และ use_bomb / use_freeze ตาม SW1',en:'The only place buttons and switches are synchronized and debounced, then OR-ed with host_keys: move/rotate pulses (auto-repeat on hold), soft_drop, and use_bomb / use_freeze chosen by SW1.'},
+    p:`<span class="k">module</span> button_control(
+  <span class="k">input</span> clk, rst,
+  <span class="k">input</span> [4:0] btn_raw  <span class="c">// {C,D,U,R,L}</span>,
+  <span class="k">input</span> sw_select, sw_pause, sw_demo,
+  <span class="k">input</span> [5:0] host_keys, link_ok,
+  <span class="k">output</span> move_left, move_right, rotate  <span class="c">// pulses</span>,
+  <span class="k">output</span> soft_drop, use_bomb, use_freeze,
+  <span class="k">output</span> pause_level, select_level, demo_level
+);`},
+  timers:{x:20,y:410,f:'timers.v',sub:{th:'tick_pixel / fall / second',en:'tick_pixel / fall / second'},owner:'Teerawit',status:'in progress',
+    d:{th:'นับ clock 100 MHz แล้วปล่อย enable: tick_pixel ทุก 4 clock (25 MHz), tick_fall ตามเลเวล (เร็วขึ้นเมื่อ soft drop หรือ chaos, หยุดเมื่อ freeze หรือ pause) และ tick_second',en:'Counts the 100 MHz clock and emits enables: tick_pixel every 4 clocks (25 MHz), tick_fall by level (faster on soft drop or chaos, stopped by freeze or pause) and tick_second.'},
+    p:`<span class="k">module</span> timers(
+  <span class="k">input</span> clk, rst,
+  <span class="k">input</span> [3:0] level, soft_drop,
+  <span class="k">input</span> freeze_active, chaos_fast, pause, demo_mode,
+  <span class="k">output</span> tick_pixel  <span class="c">// never gated</span>,
+  <span class="k">output</span> tick_fall, tick_second
+);`},
+  lfsr:{x:265,y:20,f:'lfsr.v',sub:{th:'16-bit LFSR',en:'16-bit LFSR'},owner:'Teerawit',status:'in progress',
+    d:{th:'shift register 16 บิต + XOR ให้เลขสุ่มเทียม ใช้เลือกชนิดตัวต่อถัดไปและชนิดของ CHAOS',en:'16-bit shift register + XOR feedback for pseudo-random numbers: next piece type and the chaos event type.'},
+    p:`<span class="k">module</span> lfsr(
+  <span class="k">input</span> clk, rst, step,
+  <span class="k">output</span> [2:0] new_type  <span class="c">// 1..7</span>,
+  <span class="k">output</span> [1:0] rand_bits  <span class="c">// to chaos</span>
+);`},
+  game_fsm:{x:265,y:150,w:220,h:70,f:'game_fsm.v',sub:{th:'the brain: MENU…GAME_OVER',en:'the brain: MENU…GAME_OVER'},owner:'Teerawit',status:'in progress',
+    d:{th:'FSM หลัก ถือ register ของตัวต่อที่ตก ตัดสินใจขยับจากผล collision เป็นโมดูลเดียวที่เขียน board_memory (lock, bomb, ลบแถว) สลับซ้าย/ขวาเมื่อ chaos_reverse',en:'Main FSM. Holds the falling-piece registers, moves only if collision allows, and is the ONLY writer of board_memory (lock, bomb, row removal). Swaps left/right while chaos_reverse.'},
+    p:`<span class="k">module</span> game_fsm(
+  <span class="k">input</span> clk, rst, move_left, move_right, rotate, pause,
+  <span class="k">input</span> tick_fall, collide, bomb_req, chaos_reverse,
+  <span class="k">input</span> clear_shift_req, clear_done, [2:0] new_type,
+  <span class="k">output</span> [2:0] game_state, piece_type, next_type,
+  <span class="k">output</span> test_x/y/rot  <span class="c">// to collision</span>,
+  <span class="k">output</span> board_we, board_shift_en  <span class="c">// only writer</span>,
+  <span class="k">output</span> start_clear, piece_locked, bomb_done, playing
+);`},
+  tetromino:{x:265,y:290,f:'tetromino.v',sub:{th:'SRS shape ROM',en:'SRS shape ROM'},owner:'Korat',status:'done',
+    d:{th:'ROM: (ชนิด, การหมุน) → ตำแหน่ง 4 ช่อง ตาม SRS 7 ชนิด × 4 การหมุน (ไม่มี wall kick)',en:'ROM: (type, rotation) → the 4 cell offsets, SRS layout, 7 types × 4 rotations (no wall kicks).'},
+    p:`<span class="k">module</span> tetromino(
+  <span class="k">input</span> [2:0] piece_type, [1:0] rot,
+  <span class="k">output</span> [15:0] cells  <span class="c">// 4 × {dx,dy}</span>
+);`},
+  chaos_controller:{x:265,y:400,f:'chaos_controller.v',sub:{th:'every 30 s for 5 s',en:'every 30 s for 5 s'},owner:'Teerawit',status:'in progress',
+    d:{th:'นับถอยหลัง 30 วินาทีเกม แล้วเปิด CHAOS 5 วินาที: สลับซ้าย/ขวา หรือตกเร็ว 2 เท่า เลือกด้วยบิตสุ่มจาก lfsr',en:'Counts 30 game-seconds, then turns on a 5 s CHAOS event: reversed left/right or double speed, chosen by a random bit from lfsr.'},
+    p:`<span class="k">module</span> chaos_controller(
+  <span class="k">input</span> clk, rst, tick_second, playing,
+  <span class="k">input</span> [1:0] rand_bits,
+  <span class="k">output</span> chaos_reverse, chaos_fast,
+  <span class="k">output</span> [4:0] chaos_countdown, [2:0] chaos_remaining  <span class="c">// UI</span>
+);`},
+  powerup_controller:{x:265,y:510,f:'powerup_controller.v',sub:{th:'charges, BOMB, FREEZE',en:'charges, BOMB, FREEZE'},owner:'Pornnapat',status:'in progress',
+    d:{th:'+1 charge ทุก 5 แถว (สูงสุด 5) ใช้ BOMB → ส่ง bomb_req ให้ game_fsm จนได้ bomb_done ใช้ FREEZE → freeze_active 5 วินาที',en:'+1 charge per 5 cleared lines (max 5). BOMB → bomb_req to game_fsm until bomb_done. FREEZE → freeze_active for 5 s.'},
+    p:`<span class="k">module</span> powerup_controller(
+  <span class="k">input</span> clk, rst, tick_second, playing, pause,
+  <span class="k">input</span> clear_done, [2:0] lines_cleared,
+  <span class="k">input</span> use_bomb, use_freeze, bomb_done,
+  <span class="k">output</span> [3:0] charges, bomb_req,
+  <span class="k">output</span> freeze_active, [2:0] freeze_remaining
+);`},
+  vga_sync:{x:520,y:20,f:'vga_sync.v',sub:{th:'HS/VS + pixel x,y',en:'HS/VS + pixel x,y'},owner:'Nassasi',status:'done',
+    d:{th:'counter 2 ตัว h 0–799 และ v 0–524 เดินทุก tick_pixel สร้าง HSYNC/VSYNC, video_on และพิกัดพิกเซล — ทดสอบบนจอจริงแล้ว',en:'Two counters, h 0–799 and v 0–524, advancing on tick_pixel: HSYNC/VSYNC, video_on and the pixel position — verified on a real monitor.'},
+    p:`<span class="k">module</span> vga_sync(
+  <span class="k">input</span> clk, rst, tick_pixel,
+  <span class="k">output</span> hsync, vsync, video_on,
+  <span class="k">output</span> [9:0] pixel_x, pixel_y
+);`},
+  collision:{x:520,y:290,f:'collision.v',sub:{th:'check before move',en:'check before move'},owner:'Korat',status:'done',
+    d:{th:'combinational: บวก offset 4 ช่องกับตำแหน่งทดสอบ ตรวจหลุดกำแพง/พื้น หรือทับบล็อกที่ล็อกแล้ว แล้ว OR รวมเป็น collide',en:'Combinational: adds the 4 offsets to the test position, checks walls/floor and locked-cell overlap, ORs them into collide.'},
+    p:`<span class="k">module</span> collision(
+  <span class="k">input</span> [4:0] test_x, test_y, [15:0] cells,
+  <span class="k">input</span> [599:0] board,
+  <span class="k">output</span> collide
+);`},
+  line_clear:{x:520,y:400,f:'line_clear.v',sub:{th:'find full rows',en:'find full rows'},owner:'Korat',status:'done',
+    d:{th:'สแกนจากล่างขึ้นบน แถวเต็ม → ส่ง shift_req ให้ game_fsm ลบแถว (ไม่เขียน board เอง) แล้วตรวจแถวเดิมซ้ำ นับ 0–4 แถว',en:'Scans bottom-up; a full row → shift_req to game_fsm (it never writes the board itself), then re-checks the same row. Counts 0–4 lines.'},
+    p:`<span class="k">module</span> line_clear(
+  <span class="k">input</span> clk, rst, start, [599:0] board,
+  <span class="k">output</span> busy, done,
+  <span class="k">output</span> shift_req, [4:0] shift_row  <span class="c">// to game_fsm</span>,
+  <span class="k">output</span> [2:0] lines_cleared
+);`},
+  score_combo:{x:520,y:510,f:'score_combo.v',sub:{th:'score · lines · level · combo',en:'score · lines · level · combo'},owner:'Pholawath',status:'in progress',
+    d:{th:'คะแนน BCD 6 หลัก: 100/300/500/800 + 50×combo, นับแถว, เลเวล = 1 + แถว/10 (สูงสุด 15) ส่งเลเวลให้ timers',en:'6-digit BCD score: 100/300/500/800 + 50×combo, total lines, level = 1 + lines/10 (max 15), sent to timers.'},
+    p:`<span class="k">module</span> score_combo(
+  <span class="k">input</span> clk, rst, clear_done, [2:0] lines_cleared, piece_locked,
+  <span class="k">output</span> [23:0] score_bcd,
+  <span class="k">output</span> [7:0] lines, [3:0] level, [3:0] combo
+);`},
+  seven_segment:{x:520,y:600,f:'seven_segment.v',sub:{th:'score → digits',en:'score → digits'},owner:'Pholawath',status:'done',
+    d:{th:'สแกนทีละหลัก (multiplex) และถอดรหัส BCD เป็น segment a–g (active-low) — ทดสอบบนบอร์ดแล้ว',en:'Multiplexes the digits and decodes BCD to segments a–g (active-low) — verified on the board.'},
+    p:`<span class="k">module</span> seven_segment(
+  <span class="k">input</span> clk, rst, [23:0] score_bcd,
+  <span class="k">output</span> [7:0] an, [6:0] seg  <span class="c">// active-low</span>
+);`},
+  vga_renderer:{x:790,y:150,f:'vga_renderer.v',sub:{th:'pixel → RGB + UI',en:'pixel → RGB + UI'},owner:'Nassasi',status:'in progress',
+    d:{th:'ไม่มี frame buffer: คำนวณสีสดทุกพิกเซล — กระดาน, ตัวต่อที่ตก, next, คะแนน/เลเวล/combo, charge, chaos countdown, PAUSED / GAME OVER',en:'No frame buffer: computes every pixel live — board, falling piece, next piece, score/level/combo, charges, chaos countdown, PAUSED / GAME OVER.'},
+    p:`<span class="k">module</span> vga_renderer(
+  <span class="k">input</span> [9:0] pixel_x, pixel_y, video_on,
+  <span class="k">input</span> [599:0] board, piece, next_type,
+  <span class="k">input</span> score_bcd, level, combo, charges,
+  <span class="k">input</span> chaos_*, freeze_*, game_state, paused,
+  <span class="k">output</span> [3:0] vga_r, vga_g, vga_b
+);`},
+  board_memory:{x:790,y:290,f:'board_memory.v',sub:{th:'10 × 20 cells',en:'10 × 20 cells'},owner:'Korat',status:'done',
+    d:{th:'เก็บ 200 ช่อง × 3 บิต (0 = ว่าง, 1–7 = ชนิด) เขียนได้จาก game_fsm เท่านั้น: เขียน 1 ช่อง หรือ shift ลบ 1 แถว ลำดับ rst > shift > write',en:'Stores 200 cells × 3 bits (0 = empty, 1–7 = type). Written only by game_fsm: one cell, or shift to remove a row. Priority rst > shift > write.'},
+    p:`<span class="k">module</span> board_memory(
+  <span class="k">input</span> clk, rst, we, [3:0] wx, [4:0] wy, [2:0] wdata,
+  <span class="k">input</span> shift_en, [4:0] shift_row,
+  <span class="k">output</span> [599:0] board  <span class="c">// to collision, line_clear, VGA</span>
+);`},
+};
+const WIRES=[
+  ['btn_ext','button_control','btn_raw, SW'],['laptop_ext','host_input','UART'],['host_input','button_control','host_keys'],['host_input','sevseg_ext','link_ok'],
+  ['clk_ext','timers','clk'],['button_control','game_fsm','move / rotate'],['button_control','powerup_controller','use_bomb / freeze'],['button_control','timers','pause, soft_drop'],
+  ['timers','game_fsm','tick_fall'],['timers','vga_sync','tick_pixel'],['timers','chaos_controller','tick_second'],['timers','powerup_controller','tick_second'],
+  ['lfsr','game_fsm','new_type'],['lfsr','chaos_controller','rand_bits'],['chaos_controller','game_fsm','chaos_reverse'],['chaos_controller','timers','chaos_fast'],
+  ['powerup_controller','game_fsm','bomb_req'],['powerup_controller','timers','freeze_active'],['game_fsm','tetromino','type, rot'],['tetromino','collision','cells'],
+  ['game_fsm','collision','test x/y'],['collision','game_fsm','collide'],['board_memory','collision','board'],['game_fsm','board_memory','we / shift_en'],
+  ['board_memory','line_clear','board'],['game_fsm','line_clear','start'],['line_clear','game_fsm','shift_req'],['line_clear','score_combo','lines_cleared'],
+  ['line_clear','powerup_controller','lines'],['score_combo','seven_segment','score_bcd'],['score_combo','timers','level'],['seven_segment','sevseg_ext','AN, SEG'],
+  ['vga_sync','vga_renderer','x, y'],['board_memory','vga_renderer','board'],['game_fsm','vga_renderer','piece, state'],['score_combo','vga_renderer','score'],
+  ['vga_renderer','monitor','RGB'],['vga_sync','monitor','HS, VS'],
+];
+const TRACES={
+  press:[
+    {w:[['laptop_ext','host_input']],m:['host_input'],th:'กด ← บน laptop — bridge.py ส่ง byte ทาง UART 115200, uart_rx รับ, host_input ตั้ง host_keys[LEFT]',en:'Press ← on the laptop — bridge.py sends a byte over UART at 115200; uart_rx receives it and host_input sets host_keys[LEFT]'},
+    {w:[['host_input','button_control']],m:['button_control'],th:'button_control OR กับ BTNL แล้วให้พัลส์ move_left 1 clock (ถ้ากดค้างจะเลื่อนซ้ำ)',en:'button_control ORs it with BTNL and emits a 1-clock move_left pulse (auto-repeats while held)'},
+    {w:[['button_control','game_fsm']],m:['game_fsm'],th:'game_fsm อยู่ใน FALL → ตั้ง test_x = piece_x − 1 (ถ้า chaos_reverse จะกลายเป็น +1)',en:'game_fsm is in FALL → sets test_x = piece_x − 1 (becomes +1 while chaos_reverse)'},
+    {w:[['game_fsm','tetromino'],['tetromino','collision'],['game_fsm','collision']],m:['tetromino','collision'],th:'tetromino ให้ offset 4 ช่อง → collision คำนวณ 4 ตำแหน่งที่จะไป',en:'tetromino gives the 4 offsets → collision computes the 4 target cells'},
+    {w:[['board_memory','collision']],m:['board_memory'],th:'collision อ่าน board: 4 ช่องว่างไหม อยู่ในกระดานไหม',en:'collision reads the board: are the 4 cells empty and inside?'},
+    {w:[['collision','game_fsm']],m:['game_fsm'],th:'collide = 0 → อัปเดต piece_x (collide = 1 → ไม่ขยับ)',en:'collide = 0 → piece_x updates (collide = 1 → no move)'},
+    {w:[['vga_sync','vga_renderer'],['game_fsm','vga_renderer'],['vga_renderer','monitor'],['vga_sync','monitor']],m:['vga_renderer','vga_sync','monitor'],th:'เฟรมถัดไปวาดตัวต่อที่ตำแหน่งใหม่ — เห็นผลภายใน 1 เฟรม (≤ 16.7 ms)',en:'The next frame draws the piece at its new place — visible within one frame (≤ 16.7 ms)'},
+  ],
+  lock:[
+    {w:[['timers','game_fsm']],m:['timers','game_fsm'],th:'timers ปล่อย tick_fall ตามเลเวล (chaos เร็วขึ้น 2 เท่า, freeze หยุด)',en:'timers fires tick_fall at the level speed (chaos doubles it, freeze stops it)'},
+    {w:[['game_fsm','collision'],['board_memory','collision'],['collision','game_fsm']],m:['collision'],th:'ทดสอบ y + 1 — ด้านล่างมีบล็อก → collide = 1 → FALL → LOCK',en:'Test y + 1 — a block below → collide = 1 → FALL → LOCK'},
+    {w:[['game_fsm','board_memory']],m:['board_memory'],th:'LOCK: game_fsm เขียน 4 ช่องลง board_memory',en:'LOCK: game_fsm writes the 4 cells into board_memory'},
+    {w:[['game_fsm','line_clear'],['board_memory','line_clear'],['line_clear','game_fsm'],['game_fsm','board_memory']],m:['line_clear'],th:'CLEAR: line_clear หาแถวเต็มแล้วส่ง shift_req ให้ game_fsm ลบแถว (line_clear ไม่เขียน board เอง)',en:'CLEAR: line_clear finds full rows and sends shift_req; game_fsm removes the row (line_clear never writes the board)'},
+    {w:[['line_clear','score_combo'],['line_clear','powerup_controller']],m:['score_combo','powerup_controller'],th:'score_combo บวกคะแนน + combo, powerup_controller นับแถวเพื่อให้ charge',en:'score_combo adds points + combo; powerup_controller counts lines toward a charge'},
+    {w:[['score_combo','seven_segment'],['seven_segment','sevseg_ext'],['score_combo','vga_renderer'],['score_combo','timers']],m:['seven_segment','sevseg_ext','vga_renderer','timers'],th:'คะแนนใหม่ขึ้น 7-seg และจอ เลเวลใหม่ทำให้ timers เร่ง tick_fall',en:'The new score shows on the 7-seg and the screen; a new level makes timers speed up tick_fall'},
+  ]
+};
+
+const ARCH_VIEWS=[
+  {id:'all',name:{th:'ทั้งระบบ',en:'Whole system'},lanes:['INPUT','TIMING & CONTROL','GAME CORE','OUTPUT'],
+   pos:{btn_ext:[0,0],laptop_ext:[0,1],host_input:[0,2],button_control:[0,3],clk_ext:[0,5],
+        timers:[1,0],lfsr:[1,1],chaos_controller:[1,2],powerup_controller:[1,3],
+        game_fsm:[2,0],tetromino:[2,1],collision:[2,2],board_memory:[2,3],line_clear:[2,4],score_combo:[2,5],
+        vga_sync:[3,0],vga_renderer:[3,1],monitor:[3,2],seven_segment:[3,4],sevseg_ext:[3,5]}},
+];
+function initArch(){
+  const host=$('#archSvg'), info=$('#archInfo');
+  const VW=1600, TOP=66, ROWH=104, BH=78;
+  let view=ARCH_VIEWS[0], cur=null, tr=null, ti=-1, timer=null, svg, mods={}, wires=[];
+  function boxOf(k){ const [c,r]=view.pos[k]; const lw=VW/view.lanes.length; const bw=Math.min(340,lw-56);
+    return {x:c*lw+(lw-bw)/2, y:TOP+r*ROWH, w:bw, h:k==='game_fsm'?BH+6:BH}; }
+  function draw(){
+    host.innerHTML=''; mods={}; wires=[];
+    const rows=Math.max(...Object.values(view.pos).map(p=>p[1]))+1, VH=TOP+rows*ROWH;
+    svg=s('svg',{viewBox:`0 0 ${VW} ${VH}`,preserveAspectRatio:'xMidYMin meet'}); host.appendChild(svg);
+    const defs=s('defs',{},svg); const mk=s('marker',{id:'ah',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:7,markerHeight:7,orient:'auto-start-reverse'},defs); s('path',{d:'M0 0L10 5L0 10z',fill:'#7a8bb8'},mk);
+    const lw=VW/view.lanes.length;
+    view.lanes.forEach((t,i)=>{ const g=s('g',{class:'lane'},svg); s('rect',{x:i*lw+10,y:6,width:lw-20,height:VH-12,rx:14},g); const tx=s('text',{x:i*lw+lw/2,y:36,'text-anchor':'middle'},g); tx.textContent=t; });
+    const wireG=s('g',{},svg), labG=s('g',{},svg), modG=s('g',{},svg);
+    // orthogonal routing: wires run in the gutters between lanes and in the gaps between rows,
+    // never across a box. Each wire gets its own small offset so parallel wires stay apart.
+    const used={}, labels=[]; const lane=k=>view.pos[k][0], row=k=>view.pos[k][1];
+    const slot=(key)=>{ used[key]=(used[key]||0)+1; const n=used[key]-1; return (n%2?1:-1)*Math.ceil(n/2)*7; };
+    const rr=(pts)=>pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+    WIRES.forEach(([a,b,l])=>{ if(!view.pos[a]||!view.pos[b]) return; const A=boxOf(a),B=boxOf(b); let pts, lx, ly;
+      const ay=A.y+A.h/2, by=B.y+B.h/2;
+      if(lane(a)===lane(b)){ // same lane: loop out on the right edge of the lane
+        const gx=A.x+A.w+16+slot('s'+lane(a)); const up=by<ay;
+        pts=[[A.x+A.w,ay+(up?-12:12)],[gx,ay+(up?-12:12)],[gx,by+(up?12:-12)],[B.x+B.w,by+(up?12:-12)]]; lx=gx+4; ly=(ay+by)/2; }
+      else { const right=lane(b)>lane(a); const lw=VW/view.lanes.length;
+        const g1=(right?(lane(a)+1):lane(a))*lw+slot('g'+(right?lane(a)+1:lane(a)));   // gutter next to A
+        const g2=(right?lane(b):(lane(b)+1))*lw+slot('g2'+(right?lane(b):lane(b)+1));   // gutter next to B
+        const x1=right?A.x+A.w:A.x, x2=right?B.x:B.x+B.w;
+        if(Math.abs(lane(b)-lane(a))===1){ pts=[[x1,ay],[g1,ay],[g1,by],[x2,by]]; lx=g1; ly=(ay+by)/2-6; }
+        else { const gapY=(row(b)<=row(a)?B.y-16:B.y-16)+slot('r'+row(b));                 // run in the gap above B's row
+          pts=[[x1,ay],[g1,ay],[g1,gapY],[g2,gapY],[g2,by],[x2,by]]; lx=(g1+g2)/2; ly=gapY-6; } }
+      const d=rr(pts);
+      const path=s('path',{d,class:'wire','marker-end':'url(#ah)'},wireG);
+      while(labels.some(q=>Math.abs(q[0]-lx)<90&&Math.abs(q[1]-ly)<20)) ly+=22; labels.push([lx,ly]);
+      const t=s('text',{x:lx,y:ly,class:'wl','text-anchor':'middle',style:'display:none'},labG); t.textContent=l;
+      wires.push({a,b,path,t}); });
+    Object.keys(view.pos).forEach(k=>{ const m=MODS[k], b=boxOf(k); const g=s('g',{class:'mod','data-m':k},modG); mods[k]=g;
+      s('rect',{x:b.x,y:b.y,width:b.w,height:b.h,rx:12,...(m.ext?{'stroke-dasharray':'6 5',fill:'#0d1428'}:{})},g);
+      s('text',{x:b.x+16,y:b.y+32,class:m.ext?'':'f'},g).textContent=m.f||m.label;
+      const t2=s('text',{x:b.x+16,y:b.y+58,class:'s'},g); t2.textContent=L(m.sub);
+      if(m.status){ s('circle',{cx:b.x+b.w-16,cy:b.y+16,r:6,fill:m.status==='done'?'var(--ok)':'var(--warn)'},g); }
+      g.addEventListener('click',e=>{ e.stopPropagation(); select(k); }); });
+    svg.addEventListener('click',()=>{ if(!tr){ cur=null; clearHL(); info.classList.remove('open'); } });
+  }
+  function clearHL(){ Object.values(mods).forEach(g=>g.classList.remove('on','dimm')); wires.forEach(w=>{w.path.classList.remove('on'); w.t.style.display='none';}); }
+  function select(k){ if(!view.pos[k]) setView(ARCH_VIEWS.find(v=>v.pos[k]).id); cur=k; clearHL(); const conn=new Set([k]);
+    wires.forEach(w=>{ if(w.a===k||w.b===k){ w.path.classList.add('on'); w.t.style.display=''; conn.add(w.a); conn.add(w.b);} });
+    Object.entries(mods).forEach(([kk,g])=>{ if(kk===k) g.classList.add('on'); else if(!conn.has(kk)) g.classList.add('dimm'); });
+    renderInfo(); }
+  function renderInfo(){ const k=cur; if(!k){ info.classList.remove('open'); return; } const m=MODS[k]; info.classList.add('open');
+    const close='<button class="x" title="Close">✕</button>';
+    if(m.ext){ info.innerHTML=`${close}<h3>${m.label}</h3><p>${L({th:'อุปกรณ์ภายนอก tetris_top (ฮาร์ดแวร์บนบอร์ด/จอ)',en:'Outside tetris_top (board / monitor hardware)'})}</p>`; }
+    else { const ins=WIRES.filter(w=>w[1]===k).map(w=>`<code>${w[2]}</code> ← ${MODS[w[0]].f||MODS[w[0]].label}`), outs=WIRES.filter(w=>w[0]===k).map(w=>`<code>${w[2]}</code> → ${MODS[w[1]].f||MODS[w[1]].label}`);
+      info.innerHTML=`${close}<h3 class="mono">${m.f}</h3><div class="row" style="margin-bottom:8px"><span class="tag">👤 ${L(m.owner)}</span><span class="tag ${m.status==='done'?'core':''}">${m.status}</span></div><p>${L(m.d)}</p>
+      <div class="grid g2" style="font-size:.85rem"><div><b class="muted">IN</b><br>${ins.join('<br>')||'-'}</div><div><b class="muted">OUT</b><br>${outs.join('<br>')||'-'}</div></div><pre class="code">${m.p}</pre>`; }
+    info.querySelector('.x').onclick=()=>{ cur=null; clearHL(); info.classList.remove('open'); }; }
+  onLang(()=>{ draw(); renderTabs(); if(tr&&ti>=0) showStep(); else if(cur) select(cur); });
+  function renderTabs(){ const t=$('#archTabs'); t.style.display=ARCH_VIEWS.length>1?'':'none'; t.innerHTML='';
+    ARCH_VIEWS.forEach(v=>{ const b=h('button',{},L(v.name)); b.classList.toggle('on',v===view); b.onclick=()=>{ setView(v.id); if(tr&&ti>=0) showStep(); }; t.appendChild(b); }); }
+  function setView(id){ const v=ARCH_VIEWS.find(x=>x.id===id); if(v===view) return; view=v; draw(); renderTabs(); }
+  function stepView(st){ const need=new Set(st.m); st.w.forEach(([a,b])=>{need.add(a);need.add(b);});
+    let best=view, score=-1; ARCH_VIEWS.forEach(v=>{ const n=[...need].filter(k=>v.pos[k]).length+(v===view?0.5:0); if(n>score){score=n;best=v;} }); return best; }
+  function showStep(){ const st=TRACES[tr][ti]; setView(stepView(st).id); cur=null; info.classList.remove('open'); clearHL(); Object.values(mods).forEach(g=>g.classList.add('dimm'));
+    st.w.forEach(([a,b])=>{ const w=wires.find(x=>x.a===a&&x.b===b); if(w){ w.path.classList.add('on'); w.t.style.display=''; mods[a].classList.remove('dimm'); mods[b].classList.remove('dimm');} });
+    st.m.forEach(k=>{ if(mods[k]){ mods[k].classList.remove('dimm'); mods[k].classList.add('on'); } });
+    $('#traceCap').innerHTML=`<b class="mono">${ti+1}/${TRACES[tr].length}</b> &nbsp;${L(st)}`; }
+  const capHint=()=>L({th:'<span class="muted">คลิกโมดูลเพื่อดูรายละเอียด หรือกด ▶ ตามรอย เพื่อดูสัญญาณวิ่งทีละขั้น</span>',en:'<span class="muted">Click a module for details, or press a ▶ Trace button to watch the signal move step by step</span>'});
+  draw(); renderTabs(); $('#traceCap').innerHTML=capHint(); onLang(()=>{ if(!tr) $('#traceCap').innerHTML=capHint(); });
+  const startTrace=(name)=>{ tr=name; ti=0; showStep(); };
+  $('#trPress').addEventListener('click',()=>startTrace('press'));
+  $('#trLock').addEventListener('click',()=>startTrace('lock'));
+  $('#trNext').addEventListener('click',()=>{ if(!tr) return startTrace('press'); ti=Math.min(ti+1,TRACES[tr].length-1); showStep(); });
+  $('#trPrev').addEventListener('click',()=>{ if(!tr) return; ti=Math.max(ti-1,0); showStep(); });
+  $('#trAuto').addEventListener('click',()=>{ if(timer){ clearInterval(timer); timer=null; $('#trAuto').classList.remove('on'); return; } if(!tr) startTrace('press'); $('#trAuto').classList.add('on'); timer=setInterval(()=>{ if(ti<TRACES[tr].length-1){ ti++; showStep(); } else { clearInterval(timer); timer=null; $('#trAuto').classList.remove('on'); } },2400); });
+  $('#trClear').addEventListener('click',()=>{ tr=null; ti=-1; clearHL(); $('#traceCap').innerHTML=capHint(); if(timer){clearInterval(timer);timer=null;} });
+  App.archSelect=select;
+}
+
+// ===== FSM sandbox =====
+const FSM_POS={RESET:[80,90],START_MENU:[80,300],SPAWN:[270,150],FALL:[500,150],BOMB:[710,70],LOCK:[710,260],CLEAR:[500,370],GAME_OVER:[270,370]};
+const FSM_TR=[
+  {id:'r_m',a:'RESET',b:'START_MENU',l:'after reset',th:'หลัง reset (CPU_RESETN หรือ SW0) ล้างกระดานและคะแนน แล้วรอที่หน้าเมนู',en:'After reset (CPU_RESETN or SW0) the board and score are cleared; wait on the start menu'},
+  {id:'m_s',a:'START_MENU',b:'SPAWN',l:'rotate',th:'กด BTNU หรือ ↑ (rotate) เพื่อเริ่ม — ตัวต่อแรกเกิดหลังกดเท่านั้น',en:'Press BTNU or ↑ (rotate) to start — the first piece appears only after this'},
+  {id:'s_f',a:'SPAWN',b:'FALL',l:'spawn ok',th:'ตำแหน่งเกิดว่าง → collide = 0 → เริ่มตก',en:'Spawn position is free → collide = 0 → start falling'},
+  {id:'s_g',a:'SPAWN',b:'GAME_OVER',l:'spawn blocked',th:'ตำแหน่งเกิดมีบล็อก (กองสูงถึงด้านบน) → เกมจบ',en:'Spawn position occupied (stack reached the top) → game over'},
+  {id:'f_f',a:'FALL',b:'FALL',l:'tick & !collide',th:'ทุก tick_fall ทดสอบ y+1 ไม่ชน → ลง 1 ช่อง (เลื่อน/หมุนก็ทำในสถานะนี้ ซ้าย/ขวาสลับเมื่อ chaos_reverse)',en:'On each tick_fall test y+1; no collision → move down (moves/rotations also happen here; left/right swap during chaos_reverse)'},
+  {id:'f_b',a:'FALL',b:'BOMB',l:'bomb_req',th:'มี bomb_req จาก powerup_controller → ไปลบบล็อกที่ล็อกแล้วในพื้นที่ 3×3',en:'bomb_req from powerup_controller → go clear locked cells in the 3×3 area'},
+  {id:'b_f',a:'BOMB',b:'FALL',l:'bomb_done',th:'เขียน 0 ทีละช่อง (ข้ามช่องนอกกระดาน) ส่ง bomb_done แล้วรันรอบ line clear (รายละเอียดคะแนน/combo กำลังตกลงใน #16)',en:'Writes 0 one cell per clock (skips cells outside), pulses bomb_done, then runs a line-clear pass (score/combo detail under discussion in #16)'},
+  {id:'f_l',a:'FALL',b:'LOCK',l:'tick & collide',th:'ทดสอบ y+1 แล้วชน → ลงต่อไม่ได้ → LOCK',en:'Testing y+1 collides → cannot go lower → LOCK'},
+  {id:'l_c',a:'LOCK',b:'CLEAR',l:'written',th:'เขียน 4 ช่องลง board_memory → start_clear',en:'4 cells written to board_memory → start_clear'},
+  {id:'c_s',a:'CLEAR',b:'SPAWN',l:'clear_done',th:'line_clear เสร็จ (0–4 แถว) คะแนน/combo อัปเดต → ตัวต่อถัดไป',en:'line_clear finished (0–4 rows), score/combo updated → next piece'},
+  {id:'g_r',a:'GAME_OVER',b:'RESET',l:'SW0',th:'สับ SW0 → reset เริ่มเกมใหม่',en:'Flip SW0 → reset for a new game'},
+];
+function initFSM(){
+  const host=$('#fsmSvg'); const svg=s('svg',{viewBox:'0 0 800 450',width:'100%'}); host.appendChild(svg);
+  const defs=s('defs',{},svg); const mk=s('marker',{id:'ah2',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:8,markerHeight:8,orient:'auto-start-reverse'},defs); s('path',{d:'M0 0L10 5L0 10z',fill:'#7a8bb8'},mk);
+  const R=44; const trs={}; const sts={};
+  FSM_TR.forEach(t=>{ const g=s('g',{class:'tr'},svg); trs[t.id]=g; const [ax,ay]=FSM_POS[t.a],[bx,by]=FSM_POS[t.b]; let d,lx,ly;
+    if(t.a===t.b){ d=`M${ax-22},${ay-38} C${ax-60},${ay-120} ${ax+60},${ay-120} ${ax+22},${ay-38}`; lx=ax; ly=ay-98; }
+    else { const ang=Math.atan2(by-ay,bx-ax); const sx=ax+R*Math.cos(ang), sy=ay+R*Math.sin(ang), ex=bx-(R+4)*Math.cos(ang), ey=by-(R+4)*Math.sin(ang); const mx=(sx+ex)/2-(ey-sy)*.12, my=(sy+ey)/2+(ex-sx)*.12; d=`M${sx},${sy} Q${mx},${my} ${ex},${ey}`; lx=mx; ly=my-6; }
+    s('path',{d,class:'hit'},g); s('path',{d,'marker-end':'url(#ah2)'},g); const tx=s('text',{x:lx,y:ly,'text-anchor':'middle'},g); tx.textContent=t.l;
+    g.addEventListener('click',()=>explain(t)); });
+  Object.entries(FSM_POS).forEach(([k,[x,y]])=>{ const g=s('g',{class:'st'},svg); sts[k]=g; s('circle',{cx:x,cy:y,r:R},g); const t=s('text',{x,y:y+4,'text-anchor':'middle'},g); t.textContent=k==='GAME_OVER'?'GAME_OVR':k==='START_MENU'?'MENU':k; });
+  s('text',{x:20,y:440,fill:'#a7b4d6','font-size':11,class:'mono'},svg).textContent='SW0 / CPU_RESETN → RESET from any state · SW15 pause holds the piece in FALL';
+  let state='RESET', live=false, lastTr=null;
+  function setState(st,trId){ state=st; Object.entries(sts).forEach(([k,g])=>g.classList.toggle('on',k===st)); Object.entries(trs).forEach(([k,g])=>g.classList.toggle('on',k===trId)); lastTr=trId; renderBtns(); }
+  function explain(t){ Object.entries(trs).forEach(([k,g])=>g.classList.toggle('on',k===t.id)); $('#fsmInfo').innerHTML=`<h3 class="mono">${t.a} → ${t.b}</h3><p><code>${t.l}</code></p><p>${L(t)}</p>`; lastTr=t.id; }
+  const EV={RESET:[['r_m',{th:'reset เสร็จ',en:'reset done'}]],START_MENU:[['m_s','rotate (BTNU)']],SPAWN:[['s_f',{th:'ตำแหน่งเกิดว่าง',en:'spawn cell free'}],['s_g',{th:'ตำแหน่งเกิดถูกบล็อก',en:'spawn blocked'}]],FALL:[['f_f',{th:'tick_fall, ไม่ชน',en:'tick_fall, no collision'}],['f_l',{th:'tick_fall, ชน',en:'tick_fall, collision'}],['f_b','bomb_req']],BOMB:[['b_f','bomb_done']],LOCK:[['l_c',{th:'เขียนเสร็จ',en:'write done'}]],CLEAR:[['c_s','clear_done']],GAME_OVER:[['g_r','SW0']]};
+  function renderBtns(){ const b=$('#fsmBtns'); b.innerHTML=''; if(live){ b.innerHTML=`<span class="muted">${L({th:'กำลังแสดงสถานะจากเกมในหน้า "ลองเล่น" — เล่นเกมแล้วกลับมาดูได้',en:'Mirroring the game on the "Play" slide — play there and watch here'})}</span>`; return; }
+    EV[state].forEach(([id,lab])=>{ const bt=h('button',{class:'btn'},'⚡ '+L(lab)); bt.onclick=()=>{ const t=FSM_TR.find(x=>x.id===id); setState(t.b,id); explain(t); }; b.appendChild(bt); });
+    const r=h('button',{class:'btn'},'↺ SW0'); r.onclick=()=>{ setState('RESET',null); $('#fsmInfo').innerHTML=bi('<p class="muted">SW0 → กลับ RESET จากทุกสถานะ</p>','<p class="muted">SW0 → back to RESET from any state</p>'); }; b.appendChild(r); }
+  $('#fsmLive').addEventListener('change',e=>{ live=e.target.checked; renderBtns(); if(live) setState(App.game.state,null); });
+  App.game.on(g=>{ if(live && g.state!==state){ const t=FSM_TR.find(x=>x.a===state&&x.b===g.state); setState(g.state,t?t.id:null); if(t) explain(t);} });
+  onLang(()=>{ renderBtns(); if(lastTr){ const t=FSM_TR.find(x=>x.id===lastTr); if(t) explain(t);} });
+  setState('RESET',null);
+  const hint=()=>{ if(!lastTr) $('#fsmInfo').innerHTML=bi('<p class="muted">เริ่มจาก RESET — กด ⚡ เพื่อไปหน้าเมนู แล้ว ⚡ rotate เพื่อเริ่มเกม จากนั้นเลือกเหตุการณ์ต่อไปเรื่อย ๆ</p>','<p class="muted">Starting in RESET — fire ⚡ to reach the menu, then ⚡ rotate to start, then keep choosing events.</p>'); };
+  hint();
+}
+
+// ===== I/O slide =====
+const IO=[
+  {p:'clk',r:'100 MHz clock',io:'IN',th:'จังหวะหลักของทั้งระบบ timers แบ่งเป็น tick_pixel (25 MHz), tick_fall และ tick_second',en:'Master timing; timers derives tick_pixel (25 MHz), tick_fall and tick_second as enables'},
+  {p:'btnl',r:'BTNL / BTNR',io:'IN',th:'เลื่อนซ้าย / ขวา (กดค้าง = เลื่อนซ้ำ) — ปุ่มสำรองของคีย์บอร์ด',en:'Move left / right (hold = auto-repeat) — backup for the keyboard'},
+  {p:'btnu',r:'BTNU',io:'IN',th:'หมุน (ชน → ยกเลิก) และเริ่มเกมจากหน้าเมนู',en:'Rotate (collision → cancelled); starts the game from the menu'},
+  {p:'btnd',r:'BTND',io:'IN',th:'Soft drop — กดค้างให้ตกเร็ว',en:'Soft drop — hold to fall faster'},
+  {p:'btnc',r:'BTNC',io:'IN',th:'ใช้ power-up ที่เลือกด้วย SW1 (0 = BOMB, 1 = FREEZE)',en:'Use the power-up selected by SW1 (0 = BOMB, 1 = FREEZE)'},
+  {p:'sw',r:'SW0 · SW1 · SW2 · SW15',io:'IN',th:'SW0 รีเซ็ต · SW1 เลือก power-up · SW2 demo timer (นาฬิกาเกมเร็ว 4 เท่า) · SW15 pause',en:'SW0 reset · SW1 power-up select · SW2 demo timer (game clock 4× faster) · SW15 pause'},
+  {p:'usb',r:'USB-UART (UART_TXD_IN)',io:'IN',th:'คีย์บอร์ด/จอยจาก laptop ผ่าน bridge.py 115200 8N1 และเป็นช่อง USB-JTAG สำหรับโปรแกรม .bit',en:'Keyboard / controller from the laptop via bridge.py at 115200 8N1; same USB port programs the .bit over JTAG'},
+  {p:'vga',r:'VGA RGB / HS / VS',io:'OUT',th:'ภาพ 640×480 @60Hz สี 12 บิต (R,G,B อย่างละ 4 บิต)',en:'640×480 @60Hz, 12-bit colour (4 bits each R,G,B)'},
+  {p:'seg',r:'7-segment',io:'OUT',th:'แสดงคะแนน 6 หลัก BCD (สแกนทีละหลัก)',en:'Shows the 6-digit BCD score (multiplexed)'},
+  {p:'leds',r:'LED0–15',io:'OUT',th:'LED[3:0] = จำนวน charge, LED4 = freeze, LED5 = chaos, LED15 = laptop เชื่อมต่อ',en:'LED[3:0] = charge count, LED4 = freeze, LED5 = chaos, LED15 = host link'},
+  {p:'fpga',r:'Artix-7 XC7A100T',io:'—',th:'ชิปที่วงจรทั้งหมดของเรา (tetris_top) ถูกสังเคราะห์ลงไป',en:'The chip our whole design (tetris_top) is synthesised into'},
+];
+function initIO(){
+  const b=makeBoard($('#ioBoard')); const tb=$('#ioTable tbody');
+  IO.forEach((r,i)=>{ const tr=h('tr',{class:'click','data-i':i}); tr.innerHTML=`<td class="mono">${r.r}</td><td><span class="tag">${r.io}</span></td><td>${bi(r.th,r.en)}</td>`; tr.onclick=()=>sel(i); tb.appendChild(tr); });
+  function sel(i){ const r=IO[i]; b.select(r.p); if(r.p==='btnl') b.parts.btnr.classList.add('on'); $$('tr',tb).forEach((t,j)=>t.classList.toggle('hl',j===i)); }
+  Object.entries(b.parts).forEach(([id,g])=>g.addEventListener('click',()=>{ const i=IO.findIndex(r=>r.p===id||(id==='btnr'&&r.p==='btnl')||(id==='btns'&&r.p==='btnc')); if(i>=0) sel(i); }));
+  b.setSeg([null,null,0,0,1,2,4,0]); b.setLeds((1<<15)|0b11);
+}
+
+// ===== Why: concept map =====
+const CONCEPTS=[
+  {k:'fsm',th:'Finite State Machine',en:'Finite State Machine',m:['game_fsm','line_clear']},
+  {k:'seq',th:'Register / Sequential logic',en:'Registers / sequential logic',m:['game_fsm','score_combo','vga_sync','button_control']},
+  {k:'mem',th:'หน่วยความจำ',en:'Memory',m:['board_memory','tetromino']},
+  {k:'comb',th:'Combinational logic',en:'Combinational logic',m:['collision','line_clear','vga_renderer']},
+  {k:'cnt',th:'Counter / Clock division',en:'Counters / clock division',m:['timers','vga_sync','seven_segment']},
+  {k:'io',th:'Input conditioning + UART',en:'Input conditioning + UART',m:['button_control','host_input']},
+  {k:'rand',th:'สุ่มด้วย LFSR',en:'Pseudo-random (LFSR)',m:['lfsr','chaos_controller']},
+  {k:'dec',th:'Decoder / Mux',en:'Decoders / multiplexers',m:['seven_segment','vga_renderer','tetromino']},
+];
+function initWhy(){
+  const c=$('#concepts'), m=$('#conceptMods');
+  const mods=Object.keys(MODS).filter(k=>!MODS[k].ext);
+  mods.forEach(k=>m.appendChild(h('div',{class:'card','data-m':k,style:'padding:10px 12px'},`<span class="mono" style="font-size:.85rem">${MODS[k].f}</span>`)));
+  CONCEPTS.forEach(cn=>{ const b=h('div',{class:'card click',style:'padding:12px 14px'},bi(cn.th,cn.en)); b.onclick=()=>{ $$('.card',c).forEach(x=>x.classList.remove('on')); b.classList.add('on'); $$('[data-m]',m).forEach(x=>x.classList.toggle('on',cn.m.includes(x.dataset.m))); }; c.appendChild(b); });
+}
+
+// ===== hero rain =====
+function initHero(){
+  const cv=$('#heroRain'); const ctx=cv.getContext('2d'); const N=12, S=34; cv.width=N*S; cv.height=N*S;
+  const g=new TetrisCore(); // reuse engine with a tiny auto-player on a 10x20 board, drawn cropped
+  const drops=[]; let t0=0;
+  function spawn(){ const t=1+Math.floor(Math.random()*7); drops.push({t,r:Math.floor(Math.random()*4),x:Math.floor(Math.random()*(N-3)),y:-4,v:.02+Math.random()*.03}); }
+  function loop(t){ ctx.clearRect(0,0,cv.width,cv.height);
+    for(let y=0;y<N;y++) for(let x=0;x<N;x++){ ctx.fillStyle='rgba(30,45,85,.25)'; ctx.fillRect(x*S+2,y*S+2,S-4,S-4); }
+    if(t-t0>650){ spawn(); t0=t; }
+    drops.forEach(d=>{ d.y+=d.v*16; ctx.fillStyle=COLORS[d.t]; ROM[d.t][d.r].forEach(([dx,dy])=>{ const yy=Math.floor(d.y)+dy; ctx.globalAlpha=.85; ctx.fillRect((d.x+dx)*S+2,yy*S+2,S-4,S-4); ctx.globalAlpha=1; }); });
+    while(drops.length && drops[0].y>N+2) drops.shift();
+    requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+}
+
+// ===== VGA scan deep-dive =====
+function initVGAScan(){
+  const cv=$('#scan'), ctx=cv.getContext('2d'); const off=document.createElement('canvas'); off.width=640; off.height=480; const octx=off.getContext('2d');
+  let h=0,v=0, speed=+$('#scanSpeed').value, paused=false, cursor=null;
+  const snap=()=>{ const g=App.game; if(g.state==='START_MENU'&&!g.board.some(r=>r.some(Boolean))){ const d=new TetrisCore(); for(let y=15;y<20;y++) for(let x=0;x<10;x++) if((x*7+y*3)%5) d.board[y][x]=1+((x+y)%7); d.piece={t:3,r:0,x:4,y:4}; d.state='FALL'; d.score=1240; d.lines=12; d.level=2; drawVGA(octx,d); } else drawVGA(octx,g); };
+  snap();
+  const pxPerFrame=()=>Math.round(3*Math.pow(140000,speed/100));
+  // waveforms
+  const wv=$('#wave'); const ws=s('svg',{viewBox:'0 0 820 250',width:'100%',class:'wave'}); wv.appendChild(ws);
+  const region=(y,label,arr,total)=>{ let x0=60; s('text',{x:0,y:y+22},ws).textContent=label; const sc=740/total;
+    arr.forEach(([n,len,col],j)=>{ s('rect',{x:x0,y,width:len*sc,height:34,fill:col,opacity:.25},ws); const narrow=len*sc<110; const t=s('text',{x:narrow?800:x0+len*sc/2,y:narrow?y+54+(j-1)*20:y+54,'text-anchor':narrow?'end':'middle','font-size':11,fill:col},ws); t.textContent=n; x0+=len*sc; });
+    const lo=arr.slice(0,2).reduce((a,b)=>a+b[1],0)*sc+60, hi=lo+arr[2][1]*sc; s('path',{d:`M60 ${y+4} H${lo} V${y+30} H${hi} V${y+4} H800`,stroke:'#22d3ee','stroke-width':2,fill:'none'},ws);
+    return {sc,m:s('line',{x1:60,x2:60,y1:y-4,y2:y+40,stroke:'#facc15','stroke-width':2},ws)}; };
+  const HS=region(10,'HSYNC',[['visible 640',640,'#22c55e'],['FP 16',16,'#facc15'],['sync 96',96,'#ef4444'],['BP 48',48,'#3b82f6']],800);
+  const VS=region(135,'VSYNC',[['visible 480',480,'#22c55e'],['FP 10',10,'#facc15'],['sync 2',2,'#ef4444'],['BP 33',33,'#3b82f6']],525);
+  const regionName=(c,vis,fp,sy)=> c<vis?'visible':c<vis+fp?'front porch':c<vis+fp+sy?'SYNC':'back porch';
+  function frame(){
+    if(!paused){ let n=pxPerFrame(); while(n>0){ const step=Math.min(n,800-h); h+=step; n-=step; if(h>=800){ h=0; v++; if(v>=525){ v=0; snap(); } } } }
+    ctx.fillStyle='#000'; ctx.fillRect(0,0,640,480);
+    const vy=Math.min(v,480); if(vy>0) ctx.drawImage(off,0,0,640,vy,0,0,640,vy);
+    if(v<480 && h>0) ctx.drawImage(off,0,v,Math.min(h,640),1,0,v,Math.min(h,640),1);
+    // old frame faded below the beam
+    ctx.globalAlpha=.18; if(v<480) ctx.drawImage(off,0,v+1,640,480-v-1,0,v+1,640,480-v-1); ctx.globalAlpha=1;
+    if(h<640&&v<480){ ctx.fillStyle='#fff'; ctx.shadowColor='#22d3ee'; ctx.shadowBlur=14; ctx.fillRect(h-2,v-2,5,5); ctx.shadowBlur=0; }
+    if(cursor){ ctx.strokeStyle='#facc15'; ctx.strokeRect(cursor.cx,cursor.cy,VGA.CELL,VGA.CELL); }
+    HS.m.setAttribute('x1',60+h*HS.sc); HS.m.setAttribute('x2',60+h*HS.sc); VS.m.setAttribute('x1',60+v*VS.sc); VS.m.setAttribute('x2',60+v*VS.sc);
+    const von=h<640&&v<480; const hsy=(h>=656&&h<752)?0:1, vsy=(v>=490&&v<492)?0:1;
+    $('#scanRead').innerHTML=`h_count=<b>${String(h).padStart(3,' ')}</b> v_count=<b>${String(v).padStart(3,' ')}</b> &nbsp;video_on=<b>${von?1:0}</b> hsync=<b>${hsy}</b> vsync=<b>${vsy}</b><br><span class="dim">H: ${regionName(h,640,16,96)} · V: ${regionName(v,480,10,2)}</span>`;
+    requestAnimationFrame(frame); }
+  requestAnimationFrame(frame);
+  $('#scanSpeed').addEventListener('input',e=>speed=+e.target.value);
+  $('#scanPause').addEventListener('click',()=>{ paused=!paused; $('#scanPause').classList.toggle('on',paused); });
+  $('#scanLine').addEventListener('click',()=>{ paused=true; $('#scanPause').classList.add('on'); h=0; v=(v+1)%525; });
+  cv.addEventListener('mousemove',e=>{ const r=cv.getBoundingClientRect(); const x=Math.floor((e.clientX-r.left)/r.width*640), y=Math.floor((e.clientY-r.top)/r.height*480);
+    const col=Math.floor((x-VGA.X0)/VGA.CELL), row=Math.floor((y-VGA.Y0)/VGA.CELL); const inb=col>=0&&col<10&&row>=0&&row<20;
+    cursor=inb?{cx:VGA.X0+col*VGA.CELL,cy:VGA.Y0+row*VGA.CELL}:null;
+    $('#scanMap').innerHTML=`pixel (x=<b>${x}</b>, y=<b>${y}</b>)<br>col = (x − 220) / 20 = <b>${inb?col:'–'}</b> &nbsp; row = (y − 50) / 20 = <b>${inb?row:'–'}</b><br>${inb?`→ ${L({th:'อ่าน',en:'read'})} <code>board[${row}][${col}]</code> ${L({th:'แล้วส่งสีของช่องนั้น',en:'and output that cell\'s colour'})}`:L({th:'→ นอกสนาม: renderer วาดพื้นหลัง/ตัวหนังสือแทน',en:'→ outside the board: renderer draws background / text instead'})}`; });
+  cv.addEventListener('mouseleave',()=>cursor=null);
+}
+
+// ===== Collision deep-dive =====
+function initCollision(){
+  const CW=10, CH=10; const bd=Array.from({length:CH},()=>Array(CW).fill(0));
+  [[9,0],[9,1],[9,2],[9,3],[9,5],[9,6],[9,7],[9,8],[9,9],[8,0],[8,1],[8,6],[8,7],[8,8],[7,7],[7,8],[6,8]].forEach(([y,x])=>bd[y][x]=1+((x+y)%7));
+  let P={t:3,r:0,x:3,y:4};
+  const grid=$('#colBoard'); grid.style.gridTemplateColumns=`repeat(${CW},26px)`;
+  for(let y=0;y<CH;y++) for(let x=0;x<CW;x++){ const i=h('i',{class:'c','data-x':x,'data-y':y}); i.style.width=i.style.height='26px'; i.onclick=()=>{ P.x=x-1; P.y=y-1; render(); }; grid.appendChild(i); }
+  const svg=s('svg',{viewBox:'0 0 600 300',width:'100%'}); $('#colCirc').appendChild(svg);
+  const orPath=(x,y,w,hh)=>`M${x} ${y} Q${x+w*.3} ${y+hh/2} ${x} ${y+hh} Q${x+w*.7} ${y+hh} ${x+w} ${y+hh/2} Q${x+w*.7} ${y} ${x} ${y}Z`;
+  const rows=[]; for(let i=0;i<4;i++){ const y0=18+i*68;
+    const lab=s('text',{x:4,y:y0+24,class:'mono','font-size':12,fill:'#c6d0e8'},svg);
+    const wOob=s('path',{d:`M150 ${y0+10} H230`,class:'sig'},svg), wOcc=s('path',{d:`M150 ${y0+30} H230`,class:'sig'},svg);
+    const tOob=s('text',{x:154,y:y0+6,class:'mono','font-size':10,fill:'#c6d0e8'},svg), tOcc=s('text',{x:154,y:y0+46,class:'mono','font-size':10,fill:'#c6d0e8'},svg);
+    const g=s('g',{class:'gate'},svg); s('path',{d:orPath(226,y0,50,40)},g); s('text',{x:244,y:y0+24,class:'mono','font-size':10,fill:'#c6d0e8'},g).textContent='OR';
+    const wo=s('path',{d:`M276 ${y0+20} C330 ${y0+20} 330 150 384 ${136+i*8}`,class:'sig'},svg);
+    rows.push({lab,wOob,wOcc,tOob,tOcc,g,wo}); }
+  const g4=s('g',{class:'gate'},svg); s('path',{d:orPath(380,120,70,60)},g4); s('text',{x:400,y:154,class:'mono','font-size':11,fill:'#c6d0e8'},g4).textContent='OR4';
+  const wout=s('path',{d:'M450 150 H530',class:'sig'},svg); const tout=s('text',{x:470,y:140,class:'mono','font-size':13,'font-weight':700},svg);
+  function render(){ const cells=ROM[P.t][P.r].map(([dx,dy])=>[P.x+dx,P.y+dy]);
+    const det=cells.map(([x,y])=>({x,y,oob:x<0||x>=CW||y>=CH||y<0,occ:x>=0&&x<CW&&y>=0&&y<CH&&bd[y][x]!==0}));
+    const col=det.some(d=>d.oob||d.occ);
+    $$('i',grid).forEach(c=>{ const x=+c.dataset.x,y=+c.dataset.y; const isP=cells.some(([a,b])=>a===x&&b===y); c.style.outline=''; c.style.background=bd[y][x]?COLORS[bd[y][x]]:'#0f1830'; c.style.opacity=bd[y][x]?.55:1;
+      if(isP){ c.style.opacity=1; if(bd[y][x]){ c.style.background='#f87171'; c.style.outline='2px solid #fff'; } else c.style.background=COLORS[P.t]; } });
+    det.forEach((d,i)=>{ const r=rows[i]; r.lab.textContent=`cell${i} (${d.x},${d.y})`; r.tOob.textContent=`oob=${d.oob?1:0}`; r.tOcc.textContent=`occ=${d.occ?1:0}`;
+      r.wOob.classList.toggle('on',d.oob); r.wOcc.classList.toggle('on',d.occ); r.g.classList.toggle('on',d.oob||d.occ); r.wo.classList.toggle('on',d.oob||d.occ); });
+    g4.classList.toggle('on',col); wout.classList.toggle('on',col); tout.textContent=`collide = ${col?1:0}`; tout.setAttribute('fill',col?'#f87171':'#34d399');
+    $('#colRes').innerHTML = col? L({th:'<b style="color:var(--bad)">ชน</b> → FSM จะ <b>ไม่</b> ขยับไปตำแหน่งนี้ (ถ้าเป็นการตกลง → LOCK)',en:'<b style="color:var(--bad)">Collision</b> → the FSM will <b>not</b> move here (if it was a fall → LOCK)'}) : L({th:'<b style="color:var(--ok)">ไม่ชน</b> → FSM อัปเดตตำแหน่งตัวต่อ',en:'<b style="color:var(--ok)">No collision</b> → the FSM updates the piece position'});
+  }
+  const bt=(id,fn)=>$(id).addEventListener('click',()=>{fn(); render();});
+  bt('#colL',()=>P.x--); bt('#colR',()=>P.x++); bt('#colU',()=>P.y--); bt('#colD',()=>P.y++); bt('#colRot',()=>P.r=(P.r+1)%4);
+  bt('#colPiece',()=>P.t=P.t%7+1);
+  onLang(render); render();
+}
+
+// ===== Rotation deep-dive =====
+function initRotation(){
+  const g=$('#rotGrid'); g.appendChild(h('div')); [0,1,2,3].forEach(r=>g.appendChild(h('div',{class:'mono dim',style:'text-align:center;font-size:.75rem'},`rot ${r} (${r*90}°)`)));
+  let sel={t:1,r:0};
+  for(let t=1;t<=7;t++){ g.appendChild(h('div',{class:'mono',style:`color:${COLORS[t]};font-weight:700`},PIECES[t]+` <span class="dim">(${t})</span>`));
+    for(let r=0;r<4;r++){ const c=h('div',{class:'cell','data-t':t,'data-r':r}); c.appendChild(pieceGrid(t,r,13)); c.onclick=()=>{ sel={t,r}; mark(); }; g.appendChild(c); } }
+  function mark(){ $$('.cell',g).forEach(c=>c.classList.toggle('on',+c.dataset.t===sel.t&&+c.dataset.r===sel.r));
+    $('#rotCells').innerHTML=`ROM[${PIECES[sel.t]}][${sel.r}] = { `+ROM[sel.t][sel.r].map(([x,y])=>`(${x},${y})`).join(', ')+' }'; }
+  mark();
+  // wall demo
+  const CW=10,CH=8; let P={t:1,r:1,x:7,y:2}; const bd=Array.from({length:CH},()=>Array(CW).fill(0)); [[7,0],[7,1],[7,2],[6,0],[7,8],[7,9],[6,9]].forEach(([y,x])=>bd[y][x]=6);
+  const gr=$('#rotBoard'); gr.style.gridTemplateColumns=`repeat(${CW},22px)`; for(let i=0;i<CW*CH;i++){ const c=h('i'); c.style.width=c.style.height='22px'; gr.appendChild(c); }
+  let ghost=null; const LL=o=>bi(o.th,o.en);
+  const ok=(p)=>ROM[p.t][p.r].every(([dx,dy])=>{ const x=p.x+dx,y=p.y+dy; return x>=0&&x<CW&&y>=0&&y<CH&&!bd[y][x]; });
+  function render(){ const cs=$$('i',gr); cs.forEach((c,i)=>{ const x=i%CW,y=Math.floor(i/CW); c.style.background=bd[y][x]?COLORS[bd[y][x]]:'#0f1830'; c.style.outline=''; });
+    ROM[P.t][P.r].forEach(([dx,dy])=>{ const x=P.x+dx,y=P.y+dy; if(x>=0&&x<CW&&y>=0&&y<CH) cs[y*CW+x].style.background=COLORS[P.t]; });
+    if(ghost) ROM[ghost.t][ghost.r].forEach(([dx,dy])=>{ const x=ghost.x+dx,y=ghost.y+dy; if(x>=0&&x<CW&&y>=0&&y<CH){ cs[y*CW+x].style.outline='2px dashed #f87171'; } }); }
+  const act=(fn,isRot)=>{ const p={...P}; fn(p); ghost=null;
+    if(ok(p)){ P=p; $('#rotRes').innerHTML=isRot?LL({th:'✔ หมุนได้ — ตำแหน่งใหม่ไม่ชน',en:'✔ Rotation accepted — new position is free'}):''; }
+    else { ghost=p; const oob=ROM[p.t][p.r].filter(([dx,dy])=>{const x=p.x+dx; return x<0||x>=CW;}).length;
+      $('#rotRes').innerHTML=`<span style="color:var(--bad)">✘ ${isRot?LL({th:'ยกเลิกการหมุน',en:'Rotation cancelled'}):LL({th:'ขยับไม่ได้',en:'Move rejected'})}</span> — ${oob?LL({th:`${oob} ช่องหลุดขอบสนาม (กรอบแดง)`,en:`${oob} cell(s) outside the board (red outline)`}):LL({th:'ทับบล็อกที่มีอยู่ (กรอบแดง)',en:'overlaps existing blocks (red outline)'})}. ${LL({th:'ตัวต่ออยู่ที่เดิม',en:'The piece stays where it was.'})}`; }
+    render(); };
+  $('#rbL').onclick=()=>act(p=>p.x--); $('#rbR').onclick=()=>act(p=>p.x++); $('#rbRot').onclick=()=>act(p=>p.r=(p.r+1)%4,true);
+  $('#rbI').onclick=()=>{ P={t:1,r:1,x:7,y:2}; ghost=null; $('#rotRes').innerHTML=LL({th:'I แนวตั้งชิดกำแพงขวา — ลองกด ⟳',en:'Vertical I against the right wall — try ⟳'}); render(); };
+  $('#rbT').onclick=()=>{ P={t:selT(),r:0,x:3,y:1}; ghost=null; $('#rotRes').innerHTML=''; render(); };
+  const selT=()=>sel.t;
+  render(); $('#rbI').click();
+}
+
+// ===== Line clear step =====
+function initLineClear(){
+  const CW=10,CH=8; let bd, row, cleared, phase, auto=null, lastShift=-1;
+  const presets=[
+    ()=>{ const b=Array.from({length:CH},()=>Array(CW).fill(0)); for(let x=0;x<CW;x++){ b[7][x]=1+(x%7); b[5][x]=1+((x+3)%7);} for(let x=0;x<CW;x++) if(x!==4) b[6][x]=4; [1,2,7].forEach(x=>b[4][x]=3); b[3][2]=2; return b; },
+    ()=>{ const b=Array.from({length:CH},()=>Array(CW).fill(0)); for(let y=4;y<8;y++) for(let x=0;x<CW;x++) b[y][x]=(y===4&&x>5)?0:1+((x+y)%7); b[3][1]=b[3][2]=5; return b; },
+  ];
+  const gr=$('#lcBoard'); gr.style.gridTemplateColumns=`repeat(${CW},24px)`;
+  const bits=$('#lcBits');
+  for(let i=0;i<CW*CH;i++){ const c=h('i',{class:'c'}); c.style.width=c.style.height='24px'; c.onclick=()=>{ const x=i%CW,y=Math.floor(i/CW); bd[y][x]=bd[y][x]?0:1+((x+y)%7); reset(false); }; gr.appendChild(c); }
+  function reset(newb=true,pi=0){ if(newb) bd=presets[pi](); row=CH-1; cleared=0; phase='scan'; lastShift=-1; render(); }
+  function step(){ if(row<0){ phase='done'; render(); return false; }
+    const full=bd[row].every(v=>v);
+    if(full){ bd.splice(row,1); bd.unshift(Array(CW).fill(0)); cleared++; lastShift=row; phase='shift'; }
+    else { lastShift=-1; row--; phase=row<0?'done':'scan'; }
+    render(); return phase!=='done'; }
+  function render(){ const cs=$$('i',gr); cs.forEach((c,i)=>{ const x=i%CW,y=Math.floor(i/CW); c.style.background=bd[y][x]?COLORS[bd[y][x]]:'#0f1830'; c.style.outline=y===row&&phase!=='done'?'2px solid #facc15':''; c.style.opacity=(y<=lastShift&&lastShift>=0)?.75:1; });
+    const r=row>=0?bd[row]:null;
+    bits.innerHTML = r? `row ${row}: <b>${r.map(v=>v?1:0).join('')}</b> → AND = <b style="color:${r.every(v=>v)?'var(--ok)':'var(--bad)'}">${r.every(v=>v)?1:0}</b>` : '';
+    const msg={scan:{th:`กำลังตรวจแถว ${row}`,en:`checking row ${row}`},shift:{th:`แถว ${lastShift} เต็ม → ลบแล้ว เลื่อนแถว 0–${lastShift-1} ลงมา 1 แถว และตรวจแถวเดิมซ้ำ`,en:`row ${lastShift} was full → removed, rows 0–${lastShift-1} shifted down; re-check the same row`},done:{th:'เสร็จ → ส่ง clear_done ให้ FSM ไป SPAWN',en:'done → raise clear_done, FSM goes to SPAWN'}}[phase];
+    $('#lcMsg').innerHTML=`${L(msg)}<br>lines_cleared = <b>${cleared}</b> → +<b>${LINE_PTS[Math.min(cleared,4)]}</b> ${L({th:'คะแนน',en:'points'})}`; }
+  $('#lcStep').onclick=()=>step();
+  $('#lcAuto').onclick=()=>{ if(auto){ clearInterval(auto); auto=null; $('#lcAuto').classList.remove('on'); return;} $('#lcAuto').classList.add('on'); auto=setInterval(()=>{ if(!step()){ clearInterval(auto); auto=null; $('#lcAuto').classList.remove('on'); } },700); };
+  $('#lcReset').onclick=()=>reset(true,0); $('#lcP2').onclick=()=>reset(true,1);
+  onLang(render); reset();
+}
+
+// ===== Debounce =====
+function initDebounce(){
+  const host=$('#dbWave'); const svg=s('svg',{viewBox:'0 0 820 300',width:'100%',class:'wave'}); host.appendChild(svg);
+  let raw=[];
+  const T=40, dt=0.05, N=T/dt;
+  function gen(){ const bounce=+$('#dbB').value; raw=new Array(N).fill(0); const press=5, rel=26;
+    for(let i=0;i<N;i++){ const t=i*dt; raw[i]= t>=press&&t<rel?1:0; }
+    const addB=(t0,val)=>{ let t=t0; while(t<t0+bounce){ const len=.1+Math.random()*.6; for(let k=Math.floor(t/dt);k<Math.min(N,Math.floor((t+len)/dt));k++) raw[k]=val; t+=len+.1+Math.random()*.7; } };
+    addB(press,0); addB(rel,1); draw(); }
+  function draw(){ svg.innerHTML=''; const W=+$('#dbW').value; $('#dbWv').textContent=W+' ms'; $('#dbBv').textContent=$('#dbB').value+' ms';
+    const sx=t=>70+t/T*740;
+    const deb=new Array(N).fill(0); let state=0,cnt=0; for(let i=0;i<N;i++){ if(raw[i]!==state){ cnt+=dt; if(cnt>=W){ state=raw[i]; cnt=0; } } else cnt=0; deb[i]=state; }
+    const edges=a=>{ const e=[]; for(let i=1;i<N;i++) if(a[i]&&!a[i-1]) e.push(i); return e; };
+    const eR=edges(raw), eD=edges(deb);
+    const trace=(a,y,label,col)=>{ s('text',{x:0,y:y+12},svg).textContent=label; let d=`M${sx(0)} ${y+(a[0]?0:24)}`; for(let i=1;i<N;i++) if(a[i]!==a[i-1]) d+=` H${sx(i*dt)} V${y+(a[i]?0:24)}`; d+=` H${sx(T)}`; s('path',{d,stroke:col,'stroke-width':2,fill:'none'},svg); };
+    trace(raw,20,'raw (sync)','#f87171'); trace(deb,90,'debounced','#34d399');
+    s('text',{x:0,y:172},svg).textContent='pulse (no db)'; eR.forEach(i=>s('rect',{x:sx(i*dt)-1.5,y:160,width:3,height:22,fill:'#f87171'},svg));
+    s('text',{x:0,y:232},svg).textContent='pulse (db)'; eD.forEach(i=>s('rect',{x:sx(i*dt)-1.5,y:220,width:3,height:22,fill:'#34d399'},svg));
+    for(let t=0;t<=T;t+=5){ s('line',{x1:sx(t),x2:sx(t),y1:250,y2:256,stroke:'#a7b4d6'},svg); s('text',{x:sx(t),y:272,'text-anchor':'middle'},svg).textContent=t+'ms'; }
+    $('#dbRes').innerHTML=`${L({th:'กดจริง 1 ครั้ง',en:'1 real press'})} → <span style="color:var(--bad)">${L({th:'ไม่ debounce',en:'no debounce'})}: <b>${eR.length}</b> ${L({th:'พัลส์ (ตัวต่อขยับ',en:'pulses (piece moves'})} ${eR.length} ${L({th:'ช่อง!)',en:'cells!)'})}</span> &nbsp;|&nbsp; <span style="color:var(--ok)">${L({th:'มี debounce',en:'with debounce'})}: <b>${eD.length}</b></span><br><span class="dim">${L({th:'ใน Verilog: counter นับถึง',en:'In Verilog: counter limit'})} ${W} ms × 100,000 = <code>${(W*100000).toLocaleString()}</code> clocks</span>`; }
+  $('#dbW').addEventListener('input',draw); $('#dbB').addEventListener('input',gen); $('#dbPress').onclick=gen; onLang(draw); gen();
+}
+
+// ===== 7-seg =====
+const SEGMAP=[[1,1,1,1,1,1,0],[0,1,1,0,0,0,0],[1,1,0,1,1,0,1],[1,1,1,1,0,0,1],[0,1,1,0,0,1,1],[1,0,1,1,0,1,1],[1,0,1,1,1,1,1],[1,1,1,0,0,0,0],[1,1,1,1,1,1,1],[1,1,1,1,0,1,1]];
+function initSeven(){
+  const big=s('svg',{viewBox:'0 0 140 230',width:'150'}); $('#segBig').appendChild(big);
+  const S=[['a','M30 15 L110 15 L98 30 L42 30Z',70,12],['b','M114 20 L114 108 L100 96 L100 32Z',124,64],['c','M114 122 L114 210 L100 198 L100 134Z',124,170],['d','M30 215 L110 215 L98 200 L42 200Z',70,228],['e','M26 122 L26 210 L40 198 L40 134Z',10,170],['f','M26 20 L26 108 L40 96 L40 32Z',10,64],['g','M30 115 L42 105 L98 105 L110 115 L98 125 L42 125Z',70,116]];
+  const segs=S.map(([n,d,tx,ty])=>{ const p=s('path',{d,fill:'#2a1010'},big); const t=s('text',{x:tx,y:ty,'text-anchor':'middle',fill:'#c6d0e8','font-size':12,class:'mono'},big); t.textContent=n; return p; });
+  const tb=$('#segTable tbody'); SEGMAP.forEach((m,d)=>{ const tr=h('tr',{class:'click'}); tr.innerHTML=`<td class="mono"><b>${d}</b></td><td class="mono">${d.toString(2).padStart(4,'0')}</td>${m.map(v=>`<td class="mono" style="color:${v?'#ff6b6b':'#8391b8'}">${v}</td>`).join('')}<td class="mono dim">${m.map(v=>v?0:1).reverse().join('')}</td>`; tr.onclick=()=>set(d); tb.appendChild(tr); });
+  const pad=$('#segPad'); for(let d=0;d<10;d++){ const b=h('button',{class:'btn mono'},String(d)); b.onclick=()=>set(d); pad.appendChild(b); }
+  function set(d){ SEGMAP[d].forEach((v,i)=>segs[i].setAttribute('fill',v?'#ff3b3b':'#2a1010')); $$('tr',tb).forEach((r,i)=>r.classList.toggle('hl',i===d)); }
+  set(8);
+  // multiplex
+  const mux=s('svg',{viewBox:'0 0 330 80',width:'100%'}); $('#segMux').appendChild(mux); const digs=[];
+  for(let k=0;k<8;k++){ const g=s('g',{},mux); const ox=8+k*40; const P=S.map(([,d])=>s('path',{d,fill:'#2a1010',transform:`translate(${ox},8) scale(.25)`},g)); digs.push(P); s('text',{x:ox+17,y:76,'text-anchor':'middle',fill:'#a7b4d6','font-size':8,class:'mono'},g).textContent='AN'+(7-k); }
+  let idx=0, acc=0, last=performance.now();
+  function loop(t){ const rate=Math.round(Math.pow(10,+$('#segRate').value/25)); $('#segRateV').textContent=rate+' Hz'; acc+=t-last; last=t;
+    const num=String(App.game.score||1240).padStart(8,' ');
+    const all=rate>=200; const period=1000/rate; while(acc>period){ acc-=period; idx=(idx+1)%8; }
+    digs.forEach((P,k)=>{ const ch=num[k]; const on=all||k===idx; P.forEach((p,i)=>p.setAttribute('fill', on&&ch!==' '&&SEGMAP[+ch][i]?'#ff3b3b':'#2a1010')); });
+    $('#segMuxTxt').innerHTML= all? L({th:'สแกนเร็วจน<b>ตาเห็นติดพร้อมกันทุกหลัก</b> (persistence of vision) — ใช้สาย segment ร่วมกันแค่ 7+8 เส้น แทน 56 เส้น',en:'Fast enough that <b>all digits look lit at once</b> (persistence of vision) — only 7+8 wires instead of 56'}) : L({th:`ตอนนี้เปิดทีละหลัก: AN${7-idx} — ลองเลื่อนให้เร็วขึ้น`,en:`One digit at a time: AN${7-idx} — slide faster`});
+    requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+}
+
+// ===== Score / level =====
+function initScore(){
+  let sb={score:0,lines:0,combo:0};
+  const chart=$('#spChart'); const svg=s('svg',{viewBox:'0 0 560 230',width:'100%'}); chart.appendChild(svg);
+  const bars=SPEED_MS.map((ms,i)=>{ const x=50+i*45, hh=ms/1000*170; const r=s('rect',{x,y:190-hh,width:32,height:hh,rx:4,fill:'#26345a'},svg); s('text',{x:x+16,y:206,'text-anchor':'middle',fill:'#c6d0e8','font-size':11,class:'mono'},svg).textContent='L'+(i+1)+(i===10?'+':''); s('text',{x:x+16,y:185-hh,'text-anchor':'middle',fill:'#c6d0e8','font-size':10,class:'mono'},svg).textContent=ms; return r; });
+  s('text',{x:556,y:14,'text-anchor':'end',fill:'#a7b4d6','font-size':11,class:'mono'},svg).textContent='ms / row';
+  function render(){ const lvl=Math.min(15,1+Math.floor(sb.lines/10)); const ms=speedFor(lvl); bars.forEach((b,i)=>b.setAttribute('fill',i===Math.min(lvl-1,10)?'#22d3ee':'#26345a'));
+    $('#spState').innerHTML=`score = <b>${sb.score}</b> &nbsp; lines = <b>${sb.lines}</b> &nbsp; combo = <b>${sb.combo}</b> &nbsp; level = min(15, 1 + ⌊${sb.lines}/10⌋) = <b>${lvl}</b><br>tick_fall ${L({th:'ประมาณทุก',en:'about every'})} <b>${ms} ms</b> <span class="dim">(${L({th:'ค่าตัวอย่าง',en:'illustrative'})})</span>`;
+    $('#spLines').value=sb.lines; }
+  [1,2,3,4].forEach(n=>$(`#sp${n}`).onclick=()=>{ sb.combo++; sb.score+=LINE_PTS[n]+50*sb.combo; sb.lines+=n; render(); $$('#spTable tr').forEach((r,i)=>r.classList.toggle('hl',i===n)); });
+  $('#spLines').addEventListener('input',e=>{ sb.lines=+e.target.value; render(); });
+  $('#spReset').onclick=()=>{ sb={score:0,lines:0,combo:0}; render(); };
+  onLang(render); render();
+}
+
+// ===== Verification, risks, team, QA, glossary =====
+const VERIFY=[
+  {t:'UNIT TESTBENCHES',th:'ทุกโมดูลมี testbench ที่ตรวจตัวเอง พิมพ์ TB_PASS / TB_FAIL',en:'Every module has a self-checking testbench printing TB_PASS / TB_FAIL',c:{th:['17 testbench รันใน CI ทุก PR','ที่ตรวจจริงแล้ว: tetromino, board_memory, collision, line_clear, uart_rx, host_input, button_control, seven_segment, vga_sync','ที่เหลือยังเป็น stub [TBD]'],en:['17 testbenches run in CI on every PR','Real checks today: tetromino, board_memory, collision, line_clear, uart_rx, host_input, button_control, seven_segment, vga_sync','The rest are still stubs [TBD]']}},
+  {t:'LINT + LAYOUT',th:'Verilator lint และตรวจตำแหน่งไฟล์ใน CI',en:'Verilator lint and a file-layout check in CI',c:{th:['ห้ามมี latch / clock จาก logic','ทุกไฟล์ default_nettype none','CI ต้องเขียวก่อน merge'],en:['No latches, no logic-generated clocks','default_nettype none in every file','CI must be green before merge']}},
+  {t:'TEST-FIRST FIXES',th:'บั๊กต้องมี test ที่ fail ก่อนแก้ และลองใส่บั๊กดูว่า test จับได้',en:'Every bug fix starts with a failing test; mutation checks prove tests catch bugs',c:{th:['collision: กำแพง พื้น บล็อก','line_clear: 1–4 แถว แถวไม่ติดกัน','button_control: debounce + auto-repeat + host keys'],en:['collision: walls, floor, blocks','line_clear: 1–4 rows, non-adjacent rows','button_control: debounce + auto-repeat + host keys']}},
+  {t:'BOARD BRING-UP',th:'2 ธ.ค.: bitstream ทดลองบนบอร์ดจริง ผ่านทุกข้อ',en:'Dec 2: experimental bitstream on the real board — every item passed',c:{th:['VGA 640×480 แถบสี 8 สี + กล่องเลื่อนได้','ปุ่ม/สวิตช์ → LED, 7-seg นับการกด','bridge.py → UART → LED15 ติด และดับเมื่อหยุดส่ง','Vivado timing ผ่าน WNS +3.5 ns'],en:['VGA 640×480 colour bars + a movable box','Buttons/switches → LEDs, 7-seg press counters','bridge.py → UART → LED15 on, off when the bridge stops','Vivado timing met, WNS +3.5 ns']}},
+  {t:'SYSTEM + DEMO',th:'testbench ระดับระบบและ checklist บนบอร์ด [TBD]',en:'System testbench and the board checklist [TBD]',c:{th:['สคริปต์กดปุ่มเล่น 1 รอบ แล้วตรวจ board + score (#27)','checklist บนบอร์ด P3/P4 (#28)','ซ้อมเดโม ≤ 7 นาที'],en:['Scripted button sequence plays one game, checks board + score (#27)','Board checklist for P3/P4 (#28)','Demo rehearsal ≤ 7 min']}},
+];
+const RISKS=[
+  {k:'core',th:['รวมระบบช้า (โมดูลหลักยังไม่เสร็จ)','ทำ board bring-up ไว้ก่อน (VGA, input, 7-seg ผ่านแล้ว) และล็อก port ใน INTERFACES.md'],en:['Late integration (core modules still in progress)','Board bring-up done early (VGA, input, 7-seg proven) and ports frozen in INTERFACES.md']},
+  {k:'core',th:['bridge / laptop มีปัญหาวันเดโม','ปุ่มบนบอร์ดใช้ได้พร้อมกันเสมอ เป็นทางสำรอง'],en:['Bridge / laptop fails on demo day','Board buttons always work in parallel as the backup']},
+  {k:'core',th:['ปุ่มเด้ง / สัญญาณไม่ sync','sync + debounce ที่ button_control ที่เดียว'],en:['Button bounce / unsynchronized inputs','Sync + debounce in button_control only']},
+  {k:'core',th:['Timing closure','clock เดียว + enable, line clear หลาย clock — bring-up ได้ WNS +3.5 ns'],en:['Timing closure','One clock + enables, multi-cycle line clear — bring-up met timing with WNS +3.5 ns']},
+  {k:'core',th:['กติกาไม่ชัด ทำให้แต่ละคนเดาต่างกัน','ตัดสินใน issue (#43, #16) แล้วบันทึกใน INTERFACES.md'],en:['Unclear rules make people guess differently','Decide in issues (#43, #16) and record them in INTERFACES.md']},
+  {k:'core',th:['เวลาไม่พอ (ช่วงสอบ)','feature freeze ที่ P4, ส่วนเสริมอยู่ใน rtl/features/ ปิดได้ด้วย parameter'],en:['Running out of time (exam period)','Feature freeze at P4; optional features live in rtl/features/ and switch off by a parameter']},
+];
+const ENH={th:['Ghost piece (เงาจุดตก)','Hold piece','แอนิเมชันลบแถว','CHAOS แบบแถวขยะ','เสียงประกอบ (PWM)','โหมด 2 ผู้เล่น'],en:['Ghost piece','Hold piece','Animated line clears','Garbage-row chaos event','Sound effects (PWM)','Two-player mode']};
+const TEAM=[
+  {n:'Korat Keaukob',th:'แกนเกม (tetromino, collision, line_clear, board_memory) + เส้นทาง input (uart_rx, host_input, button_control, bridge.py)',en:'Core board logic (tetromino, collision, line_clear, board_memory) + input path (uart_rx, host_input, button_control, bridge.py)',m:['tetromino','collision','line_clear','board_memory','host_input','button_control']},
+  {n:'Nassasi Treesuptavee',th:'VGA timing, หน้าจอเกม, overlay effect / pause',en:'VGA timing, game screen layout, effect / pause overlays',m:['vga_sync','vga_renderer']},
+  {n:'Teerawit Ekwonganan',th:'game_fsm, lfsr, chaos_controller, timers (รวม pause gating)',en:'game_fsm, lfsr, chaos_controller, timers (incl. pause gating)',m:['game_fsm','lfsr','chaos_controller','timers']},
+  {n:'Pornnapat Poonpolsub',th:'powerup_controller (charge, bomb/freeze), testbench และหลักฐานการตรวจ',en:'powerup_controller (charges, bomb/freeze), testbenches & verification evidence',m:['powerup_controller']},
+  {n:'Pholawath Channukool',th:'score_combo, seven_segment, tetris_top, constraints, README, report, วิดีโอเดโม',en:'score_combo, seven_segment, tetris_top, constraints, README, report, demo video',m:['score_combo','seven_segment']},
+];
+const QA=[
+  {go:'arch',th:['ทำไมไม่ใช้ CPU / MicroBlaze?','วิชานี้เน้นออกแบบวงจรดิจิทัล การทำเป็น RTL ล้วนทำให้เราออกแบบ FSM, memory และ timing เองทั้งหมด และทุกอย่างทำงานขนานกันจริง'],en:['Why not a CPU / MicroBlaze?','The course is about digital logic design. Pure RTL means we design the FSM, memory and timing ourselves, and everything runs truly in parallel.']},
+  {go:'collision',th:['ตรวจการชนอย่างไร?','บวก offset 4 ช่องจาก ROM กับตำแหน่งที่จะไป แต่ละช่องตรวจ "หลุดขอบ OR ทับบล็อก" แล้ว OR รวมเป็น collide — เป็นวงจร combinational ได้ผลภายใน 1 clock'],en:['How is collision detected?','Add the 4 ROM offsets to the target position; each cell checks "out of bounds OR occupied"; OR them into collide — combinational, ready within one clock.']},
+  {go:'rotation',th:['หมุนติดกำแพงแล้วเกิดอะไรขึ้น?','ใช้รูปร่างตาม SRS แต่ไม่มี wall kick: ทดสอบตำแหน่งหลังหมุนก่อน ถ้าชนหรือหลุดขอบ → ยกเลิกการหมุน'],en:['What happens when rotating against a wall?','SRS shapes without wall kicks: we test the rotated position first; if it collides or leaves the board the rotation is cancelled.']},
+  {go:'play',th:['board เก็บไว้อย่างไร? ใครเขียนได้?','10×20 = 200 ช่อง × 3 บิต = 600 บิต ตัวต่อที่ตกอยู่ใน register ของ FSM จนกว่าจะ LOCK และ game_fsm เป็นโมดูลเดียวที่เขียน board ได้ (lock, bomb, ลบแถว)'],en:['How is the board stored? Who may write it?','10×20 = 200 cells × 3 bits = 600 bits. The falling piece lives in FSM registers until LOCK, and game_fsm is the only module that writes the board (lock, bomb, row removal).']},
+  {go:'vga',th:['ไม่มี frame buffer แล้ววาดภาพได้อย่างไร?','vga_sync บอกพิกัดพิกเซลปัจจุบัน renderer คำนวณสดว่าพิกเซลนั้นตกอยู่ในช่องไหน: col = (x−220)/20, row = (y−50)/20 แล้วอ่านสีจาก board_memory'],en:['How do you draw without a frame buffer?','vga_sync gives the current pixel; the renderer computes on the fly which cell it is in: col = (x−220)/20, row = (y−50)/20, then reads the colour from board_memory.']},
+  {go:'vga',th:['pixel clock มาจากไหน?','ใช้ clock enable ทุก 4 clock จาก 100 MHz → 25 MHz ใกล้กับ 25.175 MHz ของมาตรฐาน ซึ่งจอส่วนใหญ่รับได้'],en:['Where does the pixel clock come from?','A clock enable every 4 cycles of 100 MHz → 25 MHz, close to the 25.175 MHz standard; most monitors accept it.']},
+  {go:'debounce',th:['ทำไมต้อง debounce?','ปุ่มกลไกเด้งหลายครั้งในไม่กี่ ms ถ้าไม่กรอง กด 1 ครั้งตัวต่ออาจขยับหลายช่อง'],en:['Why debounce?','Mechanical buttons bounce for a few ms; without filtering one press could move the piece several cells.']},
+  {go:'fsm',th:['FSM มีกี่สถานะ อะไรบ้าง?','8 สถานะ: RESET, START_MENU, SPAWN, FALL, LOCK, CLEAR, GAME_OVER, BOMB — ใช้ครบ 3 บิตพอดี'],en:['How many FSM states?','Eight: RESET, START_MENU, SPAWN, FALL, LOCK, CLEAR, GAME_OVER, BOMB — exactly fills 3 bits.']},
+  {go:'linecl',th:['ลบหลายแถวพร้อมกันได้ไหม?','ได้ line_clear สแกนจากล่างขึ้นบน เจอแถวเต็มก็เลื่อนแถวบนลงแล้วตรวจแถวเดิมซ้ำ จึงลบได้ 1–4 แถวในรอบเดียว ใช้หลาย clock แต่เร็วกว่าตาเห็นมาก'],en:['Can several rows clear at once?','Yes. line_clear scans bottom-up and re-checks a row after shifting, so 1–4 rows clear in one pass — multiple clocks, but far faster than the eye can see.']},
+  {go:'features',th:['CHAOS ทำงานอย่างไร?','chaos_controller นับ 30 วินาทีเกม แล้วใช้บิตสุ่มจาก LFSR เลือกสลับซ้าย/ขวา (game_fsm สลับ move_left/right) หรือตกเร็ว 2 เท่า (timers) นาน 5 วินาที — SW2 ทำให้นาฬิกาเกมเร็ว 4 เท่าไว้เดโม'],en:['How does CHAOS work?','chaos_controller counts 30 game-seconds, then a random LFSR bit picks reversed left/right (game_fsm swaps move_left/right) or double speed (timers) for 5 s — SW2 makes the game clock 4× faster for the demo.']},
+  {go:'features',th:['BOMB / FREEZE ทำงานอย่างไร?','powerup_controller ให้ charge ทุก 5 แถว (สูงสุด 5) BOMB ส่ง bomb_req ให้ game_fsm ลบบล็อกในพื้นที่ 3×3 ทีละช่อง FREEZE หยุด tick_fall 5 วินาทีแต่ยังเลื่อนได้'],en:['How do BOMB / FREEZE work?','powerup_controller grants a charge per 5 lines (max 5). BOMB sends bomb_req; game_fsm clears the 3×3 area one cell per clock. FREEZE stops tick_fall for 5 s while movement still works.']},
+  {go:'io',th:['เล่นด้วยคีย์บอร์ดได้อย่างไร?','bridge.py บน laptop อ่านคีย์บอร์ด/จอยแล้วส่ง byte ทาง USB-UART 115200 host_input ถือสถานะปุ่มไว้ ถ้าเงียบเกิน 250 ms ปล่อยทุกปุ่ม (LED15 ดับ) ปุ่มบนบอร์ดยังใช้ได้พร้อมกัน'],en:['How does keyboard play work?','bridge.py on the laptop reads the keyboard/controller and sends bytes over USB-UART at 115200. host_input holds the key state; silence for 250 ms releases every key (LED15 off). Board buttons keep working in parallel.']},
+  {go:'score',th:['คิดคะแนนอย่างไร?','1/2/3/4 แถว = 100/300/500/800 (lookup table) บวก 50 × combo เมื่อชิ้นที่ลบแถวต่อกัน เก็บเป็น BCD 6 หลักเพื่อส่ง 7-seg ได้ตรง'],en:['How is scoring computed?','1/2/3/4 lines = 100/300/500/800 (lookup table) plus 50 × combo for consecutive clearing pieces, kept as 6-digit BCD so it goes straight to the 7-seg.']},
+  {go:'play',th:['สุ่มตัวต่อถัดไปอย่างไร?','ใช้ LFSR 16 บิต (shift register + XOR) ดึง 3 บิตมาเป็นชนิด 1–7 (ถ้าได้ 0 ก็เลื่อนต่อ)'],en:['How is the next piece chosen?','A 16-bit LFSR (shift register + XOR); take 3 bits as type 1–7 (skip 0).']},
+  {go:'seven',th:['7-seg หลายหลักขับพร้อมกันอย่างไร?','Multiplex: เปิดทีละหลักเร็วพอที่ตาเห็นติดพร้อมกัน ใช้สาย segment ร่วมกัน'],en:['How are several digits driven?','Multiplexing: one digit at a time, fast enough that the eye sees all lit, sharing the segment lines.']},
+  {go:'refs',th:['ต่างจาก reference อย่างไร?','Tetris in C# ใช้เป็นแนวคิดกฎของเกมเท่านั้น สถาปัตยกรรมฮาร์ดแวร์ (FSM, collision, line clear, power-ups, chaos, UART bridge, UI, 7-seg) ออกแบบเองทั้งหมด'],en:['How is it different from the references?','"Tetris in C#" is used only for game-rule ideas; the hardware architecture (FSM, collision, line clear, power-ups, chaos, UART bridge, UI, 7-seg) is our own.']},
+  {go:'risks',th:['ถ้าทำไม่ทันล่ะ?','ทำแกนที่เล่นได้ก่อน แล้วค่อยเพิ่ม BOMB/FREEZE/CHAOS ส่วนเสริม (ghost, hold, เสียง) อยู่ใน rtl/features/ ปิดได้ด้วย parameter'],en:['What if you run out of time?','Playable core first, then BOMB/FREEZE/CHAOS; extras (ghost, hold, sound) live in rtl/features/ and switch off by a parameter.']},
+];
+function initClosing(){
+  const v=$('#verify'); VERIFY.forEach((x,i)=>{ const c=h('div',{class:'card click'}); c.innerHTML=`<div class="num">0${i+1}</div><h3 class="mono" style="font-size:1rem">${x.t}</h3>${bi(x.th,x.en)}`; c.onclick=()=>{ $$('.card',v).forEach(e=>e.classList.remove('on')); c.classList.add('on'); $('#verifyInfo').innerHTML=`<h3 class="mono">${x.t}</h3><ul>${x.c.th.map((t,j)=>`<li>${bi(t,x.c.en[j])}</li>`).join('')}</ul>`; }; v.appendChild(c); });
+  $$('.card',v)[1].click();
+  const r=$('#riskCards'); RISKS.forEach(x=>{ const f=h('div',{class:'flip'}); f.innerHTML=`<div class="in"><div class="f"><span class="tag core" style="align-self:flex-start">RISK · CORE</span><h3 style="margin-top:8px">${bi(x.th[0],x.en[0])}</h3><span class="dim" style="font-size:.8rem">${bi('คลิกเพื่อดูวิธีแก้ →','click for mitigation →')}</span></div><div class="b"><span class="tag" style="align-self:flex-start;border-color:var(--ok);color:var(--ok)">SOLUTION</span><h3 style="margin-top:8px">${bi(x.th[1],x.en[1])}</h3></div></div>`; f.onclick=()=>f.classList.toggle('on'); r.appendChild(f); });
+  $('#enh').innerHTML=ENH.th.map((t,i)=>`<span class="tag opt">${bi(t,ENH.en[i])}</span>`).join(' ');
+  const tm=$('#team'); TEAM.forEach(x=>{ const c=h('div',{class:'card click'}); c.innerHTML=`<h3>${x.n.split(' ')[0]}</h3><div class="dim mono" style="font-size:.72rem">${x.n}</div><p style="font-size:.88rem;margin-top:8px">${bi(x.th,x.en)}</p><div class="row">${x.m.map(m=>`<button class="btn mono" style="font-size:.72rem;padding:3px 8px" data-go-mod="${m}">${MODS[m].f}</button>`).join('')}</div>`; tm.appendChild(c); });
+  document.addEventListener('click',e=>{ const b=e.target.closest('[data-go-mod]'); if(!b) return; e.stopPropagation(); App.goto('arch'); setTimeout(()=>App.archSelect(b.dataset.goMod),350); });
+  const q=$('#qa'); QA.forEach(x=>{ const d=h('details'); d.innerHTML=`<summary>${bi(x.th[0],x.en[0])}</summary><div class="a"><p>${bi(x.th[1],x.en[1])}</p><button class="btn" data-goto="${x.go}">${bi('ดูภาพประกอบ →','See the visual →')}</button></div>`; q.appendChild(d); });
+  const gl=$('#glossary'); Object.entries(GLOSS).sort((a,b)=>a[1].t.localeCompare(b[1].t)).forEach(([k,g])=>{ gl.insertAdjacentHTML('beforeend',`<dt>${g.t}</dt><dd>${bi(g.th,g.en)}</dd>`); });
+}
+
+// ===== print: shrink each slide to fit one A4-landscape page =====
+function fitForPrint(){
+  const PAGE_H=620; document.body.classList.add('pm');
+  $$('.slide').forEach(sl=>{ const h=sl.scrollHeight; sl.style.setProperty('--pz', Math.min(1, PAGE_H/h).toFixed(3)); });
+  document.body.classList.toggle('pm', false);
+}
+window.addEventListener('beforeprint', fitForPrint);
+App.fitForPrint=fitForPrint;
+
+// ===== navigation, modes, language =====
+(function(){
+  const slides=$$('.slide'); let cur=0;
+  const store={ get(k){ try{return localStorage.getItem(k);}catch(e){return null;} }, set(k,v){ try{localStorage.setItem(k,v);}catch(e){} } };
+  App.lang=store.get('tt-lang')||'en'; let mode=store.get('tt-mode')||'slide';
+  function setLang(l){ App.lang=l; document.body.classList.toggle('lang-th',l==='th'); document.body.classList.toggle('lang-en',l==='en'); document.documentElement.lang=l;
+    $$('[data-lang]').forEach(b=>b.classList.toggle('on',b.dataset.lang===l)); store.set('tt-lang',l); App.listeners.forEach(f=>f()); buildTOC(); if(App.fitAll) App.fitAll(); }
+  function setMode(m){ mode=m; document.body.classList.toggle('mode-slide',m==='slide'); document.body.classList.toggle('mode-scroll',m==='scroll'); $$('[data-mode]').forEach(b=>b.classList.toggle('on',b.dataset.mode===m)); store.set('tt-mode',m); show(cur,false); if(App.fitAll) App.fitAll(); }
+  function show(i,scroll=true){ cur=Math.max(0,Math.min(slides.length-1,i));
+    slides.forEach((s,j)=>{ s.classList.toggle('active',j===cur); s.classList.toggle('before',j<cur); });
+    $('#count').textContent=`${cur+1} / ${slides.length}`; $('.progress').style.width=((cur+1)/slides.length*100)+'%';
+    if(mode==='scroll' && scroll) slides[cur].scrollIntoView({behavior:'smooth'});
+    if(mode==='slide') slides[cur].scrollTop=0;
+    const id=slides[cur].id; if(location.hash.slice(1)!==id) history.replaceState(null,'','#'+id);
+    $$('.toc button').forEach((b,j)=>b.classList.toggle('cur',j===cur)); }
+  App.goto=(id)=>{ const i=slides.findIndex(s=>s.id===id); if(i>=0) show(i); $('.toc').classList.remove('open'); };
+  function tocTitle(sec){ const hd=sec.querySelector('h1,h2'); if(!hd) return sec.id; const c=hd.cloneNode(true); $$(App.lang==='th'?'.en':'.th',c).forEach(e=>e.remove()); $$('.proposed',c).forEach(e=>e.remove()); return c.textContent.replace(/\s+/g,' ').trim().slice(0,48); }
+  function buildTOC(){ const t=$('.toc'); t.innerHTML=''; slides.forEach((s,j)=>{ const b=h('button',{},`<b>${String(j+1).padStart(2,'0')}</b>${tocTitle(s)}`); b.onclick=()=>App.goto(s.id); t.appendChild(b); }); }
+  $('#prev').onclick=()=>show(cur-1); $('#next').onclick=()=>show(cur+1);
+  $('#tocBtn').onclick=e=>{ e.stopPropagation(); $('.toc').classList.toggle('open'); };
+  document.addEventListener('click',e=>{ if(!e.target.closest('.toc')) $('.toc').classList.remove('open'); const g=e.target.closest('[data-goto]'); if(g){ e.preventDefault(); App.goto(g.dataset.goto); } });
+  $$('[data-lang]').forEach(b=>b.onclick=()=>setLang(b.dataset.lang));
+  $$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+  $('#fsBtn').onclick=()=>{ try{ if(document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(()=>{}); }catch(e){} };
+  // scroll mode: track current section
+  const io=new IntersectionObserver(es=>{ if(mode!=='scroll') return; es.forEach(e=>{ if(e.isIntersecting){ const i=slides.indexOf(e.target); if(i>=0&&i!==cur){ cur=i; $('#count').textContent=`${cur+1} / ${slides.length}`; $('.progress').style.width=((cur+1)/slides.length*100)+'%'; history.replaceState(null,'','#'+slides[i].id);} } }); },{threshold:.35});
+  slides.forEach(s=>io.observe(s));
+  // keyboard
+  const playVisible=()=>{ const p=$('#play'); if(mode==='slide') return slides[cur]===p; const r=p.getBoundingClientRect(); return r.top<innerHeight*.6 && r.bottom>innerHeight*.4; };
+  document.addEventListener('keydown',e=>{ if(e.target.matches('input,textarea,select')) return;
+    if(playVisible() && App.gameKey && App.gameKey(e,true)) return;
+    if(mode!=='slide') return;
+    if(['ArrowRight','PageDown'].includes(e.key) || (e.key===' '&&!playVisible())){ e.preventDefault(); show(cur+1); }
+    else if(['ArrowLeft','PageUp'].includes(e.key)){ e.preventDefault(); show(cur-1); }
+    else if(e.key==='Home') show(0); else if(e.key==='End') show(slides.length-1);
+  });
+  document.addEventListener('keyup',e=>{ if(playVisible() && App.gameKey) App.gameKey(e,false); });
+  window.addEventListener('hashchange',()=>App.goto(location.hash.slice(1)));
+  // ---- UI scale: grows with the screen, user can adjust 80–140 %, overflowing slides shrink to fit ----
+  let user=+(store.get('tt-scale')||1); if(!(user>=0.8&&user<=1.4)) user=1;
+  const BAR=116, TOP=58;
+  function baseZ(){ return Math.max(0.8, Math.min(1.6, Math.min(innerWidth/1360, innerHeight/800))); }
+  function fit(sl){ const inner=sl.querySelector('.slide-inner'); if(!inner) return; const z=baseZ()*user; inner.style.setProperty('--z',z);
+    if(mode!=='slide') return; const avail=innerHeight-TOP-BAR; const hgt=inner.getBoundingClientRect().height;
+    let zz=z, hh=hgt; for(let k=0;k<4&&hh>avail;k++){ zz=Math.max(z*0.6, zz*avail/hh*0.99); inner.style.setProperty('--z',zz); hh=inner.getBoundingClientRect().height; } }
+  function fitAll(){ slides.forEach(fit); $('#zVal').textContent=Math.round(user*100)+'%'; }
+  function setScale(v){ user=Math.round(Math.max(0.8,Math.min(1.4,v))*10)/10; store.set('tt-scale',user); fitAll(); }
+  App.fitAll=fitAll; App.setScale=setScale;
+  $('#zIn').onclick=()=>setScale(user+0.1); $('#zOut').onclick=()=>setScale(user-0.1); $('#zVal').onclick=()=>setScale(1);
+  document.addEventListener('keydown',e=>{ if(e.target.matches('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey) return;
+    if(e.key==='='||e.key==='+'){ e.preventDefault(); setScale(user+0.1); } else if(e.key==='-'||e.key==='_'){ e.preventDefault(); setScale(user-0.1); } else if(e.key==='0'){ setScale(1); } });
+  let rz=null; window.addEventListener('resize',()=>{ clearTimeout(rz); rz=setTimeout(fitAll,120); });
+  document.addEventListener('toggle',e=>{ const sl=e.target.closest&&e.target.closest('.slide'); if(sl) fit(sl); },true);
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(fitAll);
+  // init everything
+  glossTip(); initHero(); initPlay(); initWhy(); initIO(); initArch(); initFSM(); initVGAScan(); initCollision(); initRotation(); initLineClear(); initDebounce(); initSeven(); initScore(); initClosing();
+  const start=slides.findIndex(s=>s.id===location.hash.slice(1)); cur=Math.max(0,start);
+  setLang(App.lang); setMode(mode); show(start>=0?start:0,false); fitAll();
+  if(mode==='scroll'&&start>0) setTimeout(()=>slides[start].scrollIntoView(),50);
+})();
+
+</script>
+</body>
+</html>
