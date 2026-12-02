@@ -124,6 +124,7 @@ module tetris_top (
     .clk(CLK100MHZ), .rst(rst), .score_bcd(24'h123456), .an(an), .seg(seg)
   );
   assign {CG, CF, CE, CD, CC, CB, CA} = seg;
+  //DP isn't used
   assign DP = 1'b1;
   assign AN = an;
 
