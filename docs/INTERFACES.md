@@ -28,8 +28,11 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 - LED15 reports host link. LED[3:0] show charge count, LED4 freeze active, LED5 chaos active;
   LED[14:6] are reserved low.
 - Bomb center is the center of the active piece's 4×4 bounding box (`piece_x+2`, `piece_y+2`);
-  its 3×3 footprint is clipped at board edges. After bomb writes, run line clear again, including
-  when the explosion completes or empties a row. Award one score point per occupied cell removed.
+  its 3×3 footprint is clipped at board edges. After bomb writes, run line clear again. Only full
+  rows are removed; a row the explosion empties is not collapsed (line_clear is unchanged).
+  Full rows cleared in this pass score the normal 100/300/500/800, but the pass neither advances
+  nor resets combo. score_combo tells it apart because its `clear_done` does not follow a
+  `piece_locked`. Award one score point per occupied cell removed (decided in #16).
   Charge storage is capped at five.
 - Bomb and freeze can be requested during chaos. If freeze and double-speed chaos overlap, freeze
   suppresses automatic fall until freeze expires; chaos state/timer continues normally.
@@ -308,7 +311,7 @@ directly or through at most one register, so the board shows the shift within `S
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
 | input | 1 | `rst` | sync, active-high |
-| input | 1 | `clear_done` | 1-cycle pulse from line_clear |
+| input | 1 | `clear_done` | 1-cycle pulse from line_clear; one not preceded by `piece_locked` is the post-bomb pass (scores lines, combo unchanged) |
 | input | [2:0] | `lines_cleared` | 0-4, valid with clear_done |
 | input | 1 | `piece_locked` | 1-cycle pulse from game_fsm; a lock with no clear resets combo |
 | output | [23:0] | `score_bcd` | 6 BCD digits: +100/300/500/800 per lines cleared + 50×updated combo per clearing piece; bomb adds 1 per removed cell |
