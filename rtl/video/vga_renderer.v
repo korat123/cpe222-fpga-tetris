@@ -1,34 +1,8 @@
-// vga_renderer.v — owner: Nassasi
-// STATUS: STUB (ports only). Replace the assigns below with the real design.
-// Port contract: docs/INTERFACES.md — change ports only together with that file.
-//   input           clk          100 MHz system clock
-//   input           rst          sync, active-high
-//   input  [9:0]    pixel_x      from vga_sync
-//   input  [9:0]    pixel_y      from vga_sync
-//   input           video_on     from vga_sync
-//   input  [599:0]  board        200 cells x 3 bits, index y*10+x
-//   input  [2:0]    piece_type   active piece
-//   input  [2:0]    next_type    next-piece preview
-//   input  [1:0]    piece_rot    
-//   input  [3:0]    piece_x      
-//   input  [4:0]    piece_y      
-//   input  [23:0]   score_bcd    
-//   input  [3:0]    level        
-//   input  [3:0]    combo        from score_combo
-//   input  [2:0]    game_state   S_* from tetris_defs.vh (GAME OVER text)
-//   input  [3:0]    charges      power-up charges
-//   input           select_level SW1: selected power-up 0 = bomb, 1 = freeze
-//   input           freeze_active 
-//   input  [2:0]    freeze_remaining seconds
-//   input           chaos_reverse active chaos effect
-//   input           chaos_fast   active chaos effect
-//   input  [4:0]    chaos_countdown seconds until next chaos event
-//   input  [2:0]    chaos_remaining seconds left in active chaos event
-//   input           paused       show 'PAUSED - SW15 OFF to resume'
-//   output [3:0]    vga_r        
-//   output [3:0]    vga_g        
-//   output [3:0]    vga_b        
+// vga_renderer.v — v1: board frame and locked cells
+// Board geometry and palette follow docs/slides/chaotetris-slides.html.
+// Port contract: docs/INTERFACES.md. UI/effects/active-piece rendering are out of scope.
 `default_nettype none
+`include "tetris_defs.vh"
 
 module vga_renderer (
   input  wire          clk,
@@ -60,10 +34,98 @@ module vga_renderer (
   output wire [3:0]    vga_b
 );
 
-  // TODO(Nassasi): implement. Stub outputs are tied to safe idle values.
-  assign vga_r = 4'd0;
-  assign vga_g = 4'd0;
-  assign vga_b = 4'd0;
+  // 640x480 display; 10x20 cells, each 20x20 pixels.
+  localparam integer BOARD_X      = 220;
+  localparam integer BOARD_Y      = 50;
+  localparam integer CELL_SIZE    = 20;
+  localparam integer BOARD_COLS   = `BOARD_W;
+  localparam integer BOARD_ROWS   = `BOARD_H;
+  localparam integer BOARD_WIDTH  = BOARD_COLS * CELL_SIZE;
+  localparam integer BOARD_HEIGHT = BOARD_ROWS * CELL_SIZE;
+
+  // RGB444 palette converted from the RGB888 colors in the project slides.
+  localparam [11:0] COLOR_BG      = 12'h012; // #0b1226
+  localparam [11:0] COLOR_EMPTY   = 12'h013; // #0f1830
+  localparam [11:0] COLOR_BORDER  = 12'h346; // #33456f
+  localparam [11:0] COLOR_I       = 12'h2de; // #22d3ee
+  localparam [11:0] COLOR_O       = 12'hfc1; // #facc15
+  localparam [11:0] COLOR_T       = 12'ha5f; // #a855f7
+  localparam [11:0] COLOR_S       = 12'h2c5; // #22c55e
+  localparam [11:0] COLOR_Z       = 12'he44; // #ef4444
+  localparam [11:0] COLOR_J       = 12'h38f; // #3b82f6
+  localparam [11:0] COLOR_L       = 12'hf71; // #f97316
+
+  reg [11:0] pixel_color;
+  reg [2:0] cell_type;
+  integer col;
+  integer row;
+  integer cell_x;
+  integer cell_y;
+  integer board_x;
+  integer board_y;
+
+  // Combinational renderer: RGB corresponds to the current pixel coordinates.
+  // The 1-pixel inset around each cell reproduces the grid gaps in the slides.
+  always @* begin
+    pixel_color = COLOR_BG;
+    cell_type   = 3'd0;
+    col         = 0;
+    row         = 0;
+    cell_x      = 0;
+    cell_y      = 0;
+    board_x     = pixel_x;
+    board_y     = pixel_y;
+
+    if (rst || !video_on) begin
+      pixel_color = 12'h000;
+    end else if (
+      (board_x >= BOARD_X - 2) &&
+      (board_x <  BOARD_X + BOARD_WIDTH + 2) &&
+      (board_y >= BOARD_Y - 2) &&
+      (board_y <  BOARD_Y + BOARD_HEIGHT + 2)
+    ) begin
+      // The 2-pixel outer frame is drawn around the 200x400 board.
+      if (
+        (board_x < BOARD_X) ||
+        (board_x >= BOARD_X + BOARD_WIDTH) ||
+        (board_y < BOARD_Y) ||
+        (board_y >= BOARD_Y + BOARD_HEIGHT)
+      ) begin
+        pixel_color = COLOR_BORDER;
+      end else begin
+        col    = (board_x - BOARD_X) / CELL_SIZE;
+        row    = (board_y - BOARD_Y) / CELL_SIZE;
+        cell_x = (board_x - BOARD_X) % CELL_SIZE;
+        cell_y = (board_y - BOARD_Y) % CELL_SIZE;
+
+        // One pixel of background separates neighboring cells.
+        if ((cell_x == 0) || (cell_x == CELL_SIZE - 1) ||
+            (cell_y == 0) || (cell_y == CELL_SIZE - 1)) begin
+          pixel_color = COLOR_BG;
+        end else begin
+          cell_type = board[((row * BOARD_COLS + col) * `CELL_BITS) +: `CELL_BITS];
+          case (cell_type)
+            `P_EMPTY: pixel_color = COLOR_EMPTY;
+            `P_I:     pixel_color = COLOR_I;
+            `P_O:     pixel_color = COLOR_O;
+            `P_T:     pixel_color = COLOR_T;
+            `P_S:     pixel_color = COLOR_S;
+            `P_Z:     pixel_color = COLOR_Z;
+            `P_J:     pixel_color = COLOR_J;
+            `P_L:     pixel_color = COLOR_L;
+            default: pixel_color = COLOR_EMPTY;
+          endcase
+        end
+      end
+    end
+  end
+
+  assign vga_r = pixel_color[11:8];
+  assign vga_g = pixel_color[7:4];
+  assign vga_b = pixel_color[3:0];
+
+  // clk and the non-board gameplay/UI inputs are reserved by the shared
+  // interface for later renderer issues (#30, #31 and #56). v1 is combinational.
 
 endmodule
 

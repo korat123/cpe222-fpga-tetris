@@ -1,10 +1,12 @@
-// tb_vga_renderer.v — self-checking testbench for vga_renderer
-// Contract: print exactly one `TB_PASS tb_vga_renderer` at the end, or `TB_FAIL tb_vga_renderer: <reason>`.
-// STATUS: STUB — compiles and runs, but has NO real checks yet (prints STUB). Owner adds cases.
+// tb_vga_renderer.v — self-checking testbench for vga_renderer v1
 `timescale 1ns/1ps
 `include "tb_utils.vh"
 
 module tb_vga_renderer;
+  localparam integer BOARD_X = 220;
+  localparam integer BOARD_Y = 50;
+  localparam integer CELL_SIZE = 20;
+
   reg           clk = 0;
   reg           rst = 0;
   reg  [9:0]    pixel_x = 0;
@@ -33,45 +35,98 @@ module tb_vga_renderer;
   wire [3:0]    vga_g;
   wire [3:0]    vga_b;
   integer errors = 0;
+  integer i;
 
   vga_renderer dut (
-    .clk(clk),
-    .rst(rst),
-    .pixel_x(pixel_x),
-    .pixel_y(pixel_y),
-    .video_on(video_on),
+    .clk(clk), .rst(rst),
+    .pixel_x(pixel_x), .pixel_y(pixel_y), .video_on(video_on),
     .board(board),
-    .piece_type(piece_type),
-    .next_type(next_type),
-    .piece_rot(piece_rot),
-    .piece_x(piece_x),
-    .piece_y(piece_y),
-    .score_bcd(score_bcd),
-    .level(level),
-    .combo(combo),
-    .game_state(game_state),
-    .charges(charges),
-    .select_level(select_level),
-    .freeze_active(freeze_active),
-    .freeze_remaining(freeze_remaining),
-    .chaos_reverse(chaos_reverse),
-    .chaos_fast(chaos_fast),
-    .chaos_countdown(chaos_countdown),
-    .chaos_remaining(chaos_remaining),
+    .piece_type(piece_type), .next_type(next_type),
+    .piece_rot(piece_rot), .piece_x(piece_x), .piece_y(piece_y),
+    .score_bcd(score_bcd), .level(level), .combo(combo),
+    .game_state(game_state), .charges(charges), .select_level(select_level),
+    .freeze_active(freeze_active), .freeze_remaining(freeze_remaining),
+    .chaos_reverse(chaos_reverse), .chaos_fast(chaos_fast),
+    .chaos_countdown(chaos_countdown), .chaos_remaining(chaos_remaining),
     .paused(paused),
-    .vga_r(vga_r),
-    .vga_g(vga_g),
-    .vga_b(vga_b)
+    .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b)
   );
 
-  always #5 clk = ~clk;  // 100 MHz
-  initial begin rst = 1; repeat (4) @(posedge clk); rst = 0; end
+  always #5 clk = ~clk;
+
+  task check_pixel;
+    input integer x;
+    input integer y;
+    input [11:0] expected;
+    input [8*80-1:0] message;
+    begin
+      pixel_x = x;
+      pixel_y = y;
+      #1;
+      `CHECK({vga_r, vga_g, vga_b} === expected, message)
+    end
+  endtask
 
   initial begin
-    if ($test$plusargs("dump")) begin $dumpfile("build/sim/tb_vga_renderer.vcd"); $dumpvars(0, tb_vga_renderer); end
-    repeat (20) @(posedge clk);
-    // TODO: add real test cases with `CHECK(condition, "message")
-    $display("NOTE tb_vga_renderer: STUB testbench - no functional checks yet");
+    if ($test$plusargs("dump")) begin
+      $dumpfile("build/sim/tb_vga_renderer.vcd");
+      $dumpvars(0, tb_vga_renderer);
+    end
+
+    // Reset and blanking must force black.
+    rst = 1;
+    video_on = 1;
+    check_pixel(230, 60, 12'h000, "reset forces RGB black");
+    rst = 0;
+    video_on = 0;
+    check_pixel(230, 60, 12'h000, "video_on low forces RGB black");
+
+    // Fill the first row with all seven piece types and one empty cell.
+    board = 600'd0;
+    for (i = 0; i < 7; i = i + 1)
+      board[(i * 3) +: 3] = i + 1;
+
+    video_on = 1;
+    check_pixel(BOARD_X + 10, BOARD_Y + 10, 12'h2de, "piece I color");
+    check_pixel(BOARD_X + CELL_SIZE + 10, BOARD_Y + 10, 12'hfc1, "piece O color");
+    check_pixel(BOARD_X + 2*CELL_SIZE + 10, BOARD_Y + 10, 12'ha5f, "piece T color");
+    check_pixel(BOARD_X + 3*CELL_SIZE + 10, BOARD_Y + 10, 12'h2c5, "piece S color");
+    check_pixel(BOARD_X + 4*CELL_SIZE + 10, BOARD_Y + 10, 12'he44, "piece Z color");
+    check_pixel(BOARD_X + 5*CELL_SIZE + 10, BOARD_Y + 10, 12'h38f, "piece J color");
+    check_pixel(BOARD_X + 6*CELL_SIZE + 10, BOARD_Y + 10, 12'hf71, "piece L color");
+    check_pixel(BOARD_X + 7*CELL_SIZE + 10, BOARD_Y + 10, 12'h013, "empty cell color");
+
+    // Verify row/column addressing reaches the last board cell (index 599:597).
+    board[599:597] = 3'd7;
+    check_pixel(BOARD_X + 9*CELL_SIZE + 10,
+                BOARD_Y + 19*CELL_SIZE + 10,
+                12'hf71, "bottom-right board cell uses bits 599:597");
+
+    // Grid gap, outer frame, and pixels outside the board.
+    check_pixel(BOARD_X, BOARD_Y + 10, 12'h012, "left cell inset is background");
+    check_pixel(BOARD_X - 1, BOARD_Y + 100, 12'h346, "left border color");
+    check_pixel(BOARD_X + 100, BOARD_Y - 1, 12'h346, "top border color");
+    check_pixel(100, 100, 12'h012, "outside board uses background");
+
+    // Gameplay/UI inputs are intentionally ignored by v1.
+    piece_type = 3'd7;
+    next_type = 3'd3;
+    score_bcd = 24'h123456;
+    level = 4'd9;
+    combo = 4'd4;
+    game_state = 3'd7;
+    charges = 4'd5;
+    select_level = 1;
+    freeze_active = 1;
+    freeze_remaining = 3'd5;
+    chaos_reverse = 1;
+    chaos_fast = 1;
+    chaos_countdown = 5'd12;
+    chaos_remaining = 3'd4;
+    paused = 1;
+    check_pixel(BOARD_X + 10, BOARD_Y + 10, 12'h2de,
+                "v1 draws board only; UI inputs do not override cells");
+
     `TB_FINISH("tb_vga_renderer")
   end
 endmodule
