@@ -1,8 +1,8 @@
 // tb_chaos_controller.v — self-checking testbench for chaos_controller
 // Contract: print exactly one `TB_PASS tb_chaos_controller` at the end, or `TB_FAIL tb_chaos_controller: <reason>`.
-// STATUS: STUB — compiles and runs, but has NO real checks yet (prints STUB). Owner adds cases.
 `timescale 1ns/1ps
 `include "tb_utils.vh"
+`include "tetris_defs.vh"
 
 module tb_chaos_controller;
   reg           clk = 0;
@@ -15,6 +15,7 @@ module tb_chaos_controller;
   wire [4:0]    chaos_countdown;
   wire [2:0]    chaos_remaining;
   integer errors = 0;
+  integer i;
 
   chaos_controller dut (
     .clk(clk),
@@ -28,14 +29,80 @@ module tb_chaos_controller;
     .chaos_remaining(chaos_remaining)
   );
 
-  always #5 clk = ~clk;  // 100 MHz
-  initial begin rst = 1; repeat (4) @(posedge clk); rst = 0; end
+  always #5 clk = ~clk;
+
+  task second_tick;
+    begin
+      @(negedge clk);
+      tick_second = 1;
+      @(posedge clk);
+      #1;
+      tick_second = 0;
+    end
+  endtask
 
   initial begin
     if ($test$plusargs("dump")) begin $dumpfile("build/sim/tb_chaos_controller.vcd"); $dumpvars(0, tb_chaos_controller); end
-    repeat (20) @(posedge clk);
-    // TODO: add real test cases with `CHECK(condition, "message")
-    $display("NOTE tb_chaos_controller: STUB testbench - no functional checks yet");
+    rst = 1;
+    repeat (3) begin @(posedge clk); #1; end
+    rst = 0;
+    @(posedge clk); #1;
+    `CHECK(chaos_countdown == `CHAOS_PERIOD_S && chaos_remaining == 0,
+           "reset initializes the next-event countdown")
+    `CHECK(!chaos_reverse && !chaos_fast, "reset clears active chaos outputs")
+
+    // Countdown and effects freeze unless the game is running.
+    repeat (3) second_tick;
+    `CHECK(chaos_countdown == `CHAOS_PERIOD_S && chaos_remaining == 0,
+           "not-playing ticks do not change chaos timers")
+
+    playing = 1;
+    rand_bits = 2'b00;  // even parity selects reversed controls
+    for (i = 1; i < `CHAOS_PERIOD_S; i = i + 1) begin
+      second_tick;
+      `CHECK(chaos_countdown == `CHAOS_PERIOD_S - i, "countdown decrements once per game second")
+      `CHECK(!chaos_reverse && !chaos_fast, "no event starts before the countdown expires")
+    end
+    second_tick;
+    `CHECK(chaos_countdown == `CHAOS_PERIOD_S, "countdown reloads at event start")
+    `CHECK(chaos_remaining == `CHAOS_LEN_S, "event starts with full duration")
+    `CHECK(chaos_reverse && !chaos_fast, "zero selector chooses reverse controls only")
+
+    playing = 0;
+    repeat (3) second_tick;
+    `CHECK(chaos_remaining == `CHAOS_LEN_S && chaos_reverse,
+           "active effect and duration hold while not playing")
+
+    playing = 1;
+    for (i = `CHAOS_LEN_S - 1; i > 0; i = i - 1) begin
+      second_tick;
+      `CHECK(chaos_remaining == i, "active effect counts down one second at a time")
+      `CHECK(chaos_reverse && !chaos_fast, "reverse remains active through its duration")
+    end
+    second_tick;
+    `CHECK(chaos_remaining == 0 && !chaos_reverse && !chaos_fast,
+           "event outputs clear after five seconds")
+    `CHECK(chaos_countdown == `CHAOS_PERIOD_S - `CHAOS_LEN_S,
+           "next-event countdown continues during the active event")
+
+    // The next event begins 30 game seconds after the first, and uses the other event type.
+    rand_bits = 2'b01;
+    for (i = 0; i < `CHAOS_PERIOD_S - `CHAOS_LEN_S - 1; i = i + 1) begin
+      second_tick;
+      `CHECK(!chaos_reverse && !chaos_fast, "gap between events has no active effect")
+    end
+    `CHECK(chaos_countdown == 5'd1, "countdown reaches one before the next event")
+    second_tick;
+    `CHECK(chaos_countdown == `CHAOS_PERIOD_S && chaos_remaining == `CHAOS_LEN_S,
+           "second event starts at the 30-second period")
+    `CHECK(!chaos_reverse && chaos_fast, "one selector chooses double speed only")
+
+    // A missing tick is ignored and does not shorten the event.
+    tick_second = 0;
+    repeat (4) begin @(posedge clk); #1; end
+    `CHECK(chaos_remaining == `CHAOS_LEN_S && chaos_fast,
+           "timer changes only on tick_second")
+
     `TB_FINISH("tb_chaos_controller")
   end
 endmodule
