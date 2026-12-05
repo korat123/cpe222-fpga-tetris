@@ -37,10 +37,60 @@ module tetris_top (
   wire rst;
   wire pause;
   wire demo_mode;
+  wire select_powerup;
 
   assign rst       = ~CPU_RESETN | SW[0];
-  assign pause     = SW[15];
-  assign demo_mode = SW[2];
+
+  // UART host input and board controls share the project's input-conditioning path.
+  wire [7:0] host_rx_data;
+  wire host_rx_valid;
+  wire host_rx_error;
+  wire [5:0] host_keys;
+  wire link_ok;
+  wire move_left;
+  wire move_right;
+  wire rotate;
+  wire soft_drop;
+  wire use_bomb;
+  wire use_freeze;
+
+  uart_rx u_uart_rx (
+    .clk      (CLK100MHZ),
+    .rst      (rst),
+    .rx       (UART_TXD_IN),
+    .rx_data  (host_rx_data),
+    .rx_valid (host_rx_valid),
+    .rx_error (host_rx_error)
+  );
+
+  host_input u_host_input (
+    .clk      (CLK100MHZ),
+    .rst      (rst),
+    .rx_data  (host_rx_data),
+    .rx_valid (host_rx_valid),
+    .host_keys(host_keys),
+    .link_ok  (link_ok)
+  );
+
+  button_control u_button_control (
+    .clk          (CLK100MHZ),
+    .rst          (rst),
+    .btn_raw      ({BTNC, BTND, BTNU, BTNR, BTNL}),
+    .sw_select    (SW[1]),
+    .sw_pause     (SW[15]),
+    .sw_demo      (SW[2]),
+    .host_keys    (host_keys),
+    .link_ok      (link_ok),
+    .move_left    (move_left),
+    .move_right   (move_right),
+    .rotate       (rotate),
+    .soft_drop    (soft_drop),
+    .use_bomb     (use_bomb),
+    .use_freeze   (use_freeze),
+    .pause_level  (pause),
+    .select_level (select_powerup),
+    .demo_level   (demo_mode)
+  );
 
   // ------------------------------------------------------------
   // Timer signals
@@ -182,23 +232,39 @@ module tetris_top (
     .vga_b           (VGA_B)
   );
 
-  // ------------------------------------------------------------
-  // Unused board controls and outputs for static-board version
-  // ------------------------------------------------------------
-  assign LED = 16'd0;
+  // P2 diagnostics: LEDs[14:6] count accepted input actions; LED[5:0]
+  // mirror host key bits {FREEZE, BOMB, SOFT_DROP, ROTATE, RIGHT, LEFT}.
+  reg [8:0] press_count_q;
+  reg soft_drop_d;
+  wire input_action = move_left | move_right | rotate | use_bomb | use_freeze |
+                      (soft_drop & ~soft_drop_d);
 
-  assign CA = 1'b1;
-  assign CB = 1'b1;
-  assign CC = 1'b1;
-  assign CD = 1'b1;
-  assign CE = 1'b1;
-  assign CF = 1'b1;
-  assign CG = 1'b1;
+  always @(posedge CLK100MHZ) begin
+    if (rst) begin
+      press_count_q <= 9'd0;
+      soft_drop_d <= 1'b0;
+    end else begin
+      soft_drop_d <= soft_drop;
+      if (input_action) press_count_q <= press_count_q + 9'd1;
+    end
+  end
+
+  assign LED = {link_ok, press_count_q, host_keys};
+
+  // P2 display check: six decimal digits show 123456 on the board's 7-segment display.
+  wire [7:0] seg_an;
+  wire [6:0] seg_pattern;
+  seven_segment u_seven_segment (
+    .clk      (CLK100MHZ),
+    .rst      (rst),
+    .score_bcd(24'h123456),
+    .an       (seg_an),
+    .seg      (seg_pattern)
+  );
+
+  assign {CA, CB, CC, CD, CE, CF, CG} = seg_pattern;
   assign DP = 1'b1;
-  assign AN = 8'hFF;
-
-  // Inputs reserved for future gameplay integration:
-  // BTNC, BTNU, BTNL, BTNR, BTND, UART_TXD_IN
+  assign AN = seg_an;
 
 endmodule
 
