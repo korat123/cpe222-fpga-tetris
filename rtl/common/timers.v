@@ -28,6 +28,7 @@ module timers #(
   reg [31:0] pixel_count_q;
   reg [31:0] fall_count_q;
   reg [31:0] second_count_q;
+  reg [3:0] effective_level;
   reg [5:0] fall_rate_units;
   reg [31:0] fall_period_clks;
 
@@ -58,10 +59,10 @@ module timers #(
   endfunction
 
   always @* begin
-    if (level == 4'd0)
-      fall_rate_units = 6'd1;
-    else
-      fall_rate_units = 6'd1 + (({2'b00, level} - 6'd1) * FALL_SPEED_UNITS);
+    // Treat an unset level as level 1. Each level adds configured rate units,
+    // increasing the tick frequency by shortening the fall period.
+    effective_level = (level == 4'd0) ? 4'd1 : level;
+    fall_rate_units = 6'd1 + (({2'b00, effective_level} - 6'd1) * FALL_SPEED_UNITS);
     if (soft_drop)
       fall_rate_units = fall_rate_units + SOFT_DROP_UNITS;
 

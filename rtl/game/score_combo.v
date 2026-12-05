@@ -19,6 +19,7 @@ module score_combo (
   reg [10:0] base_points;
   reg [10:0] points_to_add;
   reg [20:0] score_sum;
+  wire [7:0] level_steps;
 
   // Convert the internal binary score to six decimal digits for the display.
   function [23:0] binary_to_bcd;
@@ -36,9 +37,10 @@ module score_combo (
   endfunction
 
   assign score_bcd = binary_to_bcd(score_q);
-  // Level starts at 1, rises once per ten lines, and is capped at 15.
-  assign level = (lines / `LINES_PER_LEVEL >= 14) ? 4'd15 :
-                 4'd1 + (lines / `LINES_PER_LEVEL);
+  // One level step is earned per LINES_PER_LEVEL cleared rows; level starts at 1.
+  assign level_steps = lines / `LINES_PER_LEVEL;
+  // The 4-bit level output tops out at 15 (140 or more lines with current settings).
+  assign level = (level_steps >= 8'd14) ? 4'd15 : level_steps[3:0] + 4'd1;
 
   always @* begin
     // Standard Tetris points for clearing one through four lines.
