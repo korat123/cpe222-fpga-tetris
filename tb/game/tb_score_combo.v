@@ -1,6 +1,5 @@
 // tb_score_combo.v — self-checking testbench for score_combo
 // Contract: print exactly one `TB_PASS tb_score_combo` at the end, or `TB_FAIL tb_score_combo: <reason>`.
-// STATUS: STUB — compiles and runs, but has NO real checks yet (prints STUB). Owner adds cases.
 `timescale 1ns/1ps
 `include "tb_utils.vh"
 
@@ -29,13 +28,59 @@ module tb_score_combo;
   );
 
   always #5 clk = ~clk;  // 100 MHz
-  initial begin rst = 1; repeat (4) @(posedge clk); rst = 0; end
+
+  // Stimulus is changed on falling edges; sample one following rising edge.
+  task step;
+    begin @(posedge clk); #1; end
+  endtask
+
+  // Normal clear sequence: a locked piece and completed line-clear pass.
+  task clear_piece;
+    input [2:0] count;
+    begin
+      @(negedge clk); lines_cleared = count; piece_locked = 1; clear_done = 1;
+      step;
+      @(negedge clk); clear_done = 0; piece_locked = 0; lines_cleared = 0;
+      step;
+    end
+  endtask
+
+  // Locking without a clear resets combo but does not score points.
+  task lock_without_clear;
+    begin
+      @(negedge clk); piece_locked = 1; step;
+      @(negedge clk); piece_locked = 0; step;
+    end
+  endtask
 
   initial begin
     if ($test$plusargs("dump")) begin $dumpfile("build/sim/tb_score_combo.vcd"); $dumpvars(0, tb_score_combo); end
-    repeat (20) @(posedge clk);
-    // TODO: add real test cases with `CHECK(condition, "message")
-    $display("NOTE tb_score_combo: STUB testbench - no functional checks yet");
+    rst = 1; repeat (2) @(posedge clk); @(negedge clk); rst = 0; step;
+    `CHECK(score_bcd == 24'h000000 && lines == 0 && level == 1 && combo == 0, "reset initializes score and counters")
+
+    // Check the normal award and bonus based on the updated combo count.
+    clear_piece(1);
+    `CHECK(score_bcd == 24'h000150 && lines == 1 && combo == 1, "single clear scores 100 plus first combo bonus")
+    clear_piece(2);
+    `CHECK(score_bcd == 24'h000550 && lines == 3 && combo == 2, "double clear scores 300 plus second combo bonus")
+    clear_piece(3);
+    `CHECK(score_bcd == 24'h001200 && lines == 6 && combo == 3, "triple clear scores 500 plus third combo bonus")
+    clear_piece(4);
+    `CHECK(score_bcd == 24'h002200 && lines == 10 && level == 2 && combo == 4, "tetris clear scores 800 plus fourth combo bonus and advances level")
+
+    // Post-bomb clear: count and score rows while leaving combo unchanged.
+    @(negedge clk); lines_cleared = 1; clear_done = 1; step;
+    @(negedge clk); clear_done = 0; lines_cleared = 0; step;
+    `CHECK(score_bcd == 24'h002300 && lines == 11 && combo == 4, "post-bomb clear scores lines without changing combo")
+
+    lock_without_clear;
+    `CHECK(combo == 0 && score_bcd == 24'h002300, "locking without clearing resets combo only")
+    clear_piece(1);
+    `CHECK(score_bcd == 24'h002450 && combo == 1, "combo restarts at one after a no-clear lock")
+
+    // Verify a no-clear lock leaves score and total lines intact.
+    lock_without_clear;
+    `CHECK(score_bcd == 24'h002450 && lines == 12 && combo == 0, "no-clear lock leaves score and lines unchanged")
     `TB_FINISH("tb_score_combo")
   end
 endmodule
