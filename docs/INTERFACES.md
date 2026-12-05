@@ -39,6 +39,17 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 
 ## `timers` — `rtl/common/timers.v` — owner: Teerawit
 
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `PIXEL_PERIOD_CLKS` | 4 | clocks between `tick_pixel` pulses |
+| `SECOND_PERIOD_CLKS` | `CLKS_PER_SECOND` | clocks per game second outside demo mode |
+| `DEMO_PERIOD_CLKS` | `DEMO_CLKS_PER_SECOND` | clocks per game second in demo mode |
+| `FALL_BASE_CLKS` | 50,000,000 | base fall interval at level 1 without soft drop or chaos |
+
+Fall rate units are `1 + 3 × (level − 1) + 6 × soft_drop`; level 0 is treated as level 1.
+The interval is `FALL_BASE_CLKS / rate_units`, rounded down to whole clocks and clamped to at least
+one clock. `chaos_fast` halves the resulting interval, also clamped to one clock.
+
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
