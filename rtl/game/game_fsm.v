@@ -1,41 +1,7 @@
 // game_fsm.v — owner: Teerawit
-// STATUS: STUB (ports only). Replace the assigns below with the real design.
 // Port contract: docs/INTERFACES.md — change ports only together with that file.
-//   input           clk          100 MHz system clock
-//   input           rst          sync, active-high
-//   input           move_left    1-cycle pulse from button_control
-//   input           move_right   1-cycle pulse from button_control
-//   input           rotate       1-cycle pulse from button_control
-//   input           pause        level: in FALL ignore actions and hold the piece
-//   input           chaos_reverse level: swap move_left/move_right
-//   input           tick_fall    1-cycle pulse from timers
-//   input           collide      from collision for test_x/test_y/test_rot
-//   input  [2:0]    new_type     from lfsr
-//   input           bomb_req     level from powerup_controller; served at a safe point in FALL
-//   input           clear_shift_req 1-cycle pulse from line_clear
-//   input  [4:0]    clear_shift_row row to remove, valid with clear_shift_req
-//   input           clear_done   1-cycle pulse from line_clear
-//   output [2:0]    game_state   S_RESET S_SPAWN S_FALL S_LOCK S_CLEAR S_GAME_OVER S_BOMB
-//   output          playing      level: game running (not RESET / GAME_OVER)
-//   output [2:0]    piece_type   
-//   output [2:0]    next_type    
-//   output [1:0]    piece_rot    
-//   output [3:0]    piece_x      
-//   output [4:0]    piece_y      
-//   output [4:0]    test_x       signed, to collision
-//   output [4:0]    test_y       to collision
-//   output [1:0]    test_rot     to tetromino (test copy)
-//   output          board_we     1-cycle: write one cell (lock = piece type, bomb = 0)
-//   output [3:0]    board_wx     
-//   output [4:0]    board_wy     
-//   output [2:0]    board_wdata  
-//   output          board_shift_en 1-cycle: remove board_shift_row
-//   output [4:0]    board_shift_row 
-//   output          start_clear  1-cycle pulse to line_clear
-//   output          piece_locked 1-cycle pulse per locked piece (score_combo)
-//   output          bomb_done    1-cycle pulse to powerup_controller
-//   output          lfsr_step    1-cycle pulse
 `default_nettype none
+`include "tetris_defs.vh"
 
 module game_fsm (
   input  wire          clk,
@@ -59,13 +25,13 @@ module game_fsm (
   output wire [1:0]    piece_rot,
   output wire [3:0]    piece_x,
   output wire [4:0]    piece_y,
-  output wire [4:0]    test_x,
-  output wire [4:0]    test_y,
-  output wire [1:0]    test_rot,
-  output wire          board_we,
-  output wire [3:0]    board_wx,
-  output wire [4:0]    board_wy,
-  output wire [2:0]    board_wdata,
+  output reg  [4:0]    test_x,
+  output reg  [4:0]    test_y,
+  output reg  [1:0]    test_rot,
+  output reg           board_we,
+  output reg  [3:0]    board_wx,
+  output reg  [4:0]    board_wy,
+  output reg  [2:0]    board_wdata,
   output wire          board_shift_en,
   output wire [4:0]    board_shift_row,
   output wire          start_clear,
@@ -74,27 +40,246 @@ module game_fsm (
   output wire          lfsr_step
 );
 
-  // TODO(Teerawit): implement. Stub outputs are tied to safe idle values.
-  assign game_state = 3'd0;
-  assign playing = 1'b0;
-  assign piece_type = 3'd0;
-  assign next_type = 3'd0;
-  assign piece_rot = 2'd0;
-  assign piece_x = 4'd0;
-  assign piece_y = 5'd0;
-  assign test_x = 5'd0;
-  assign test_y = 5'd0;
-  assign test_rot = 2'd0;
-  assign board_we = 1'b0;
-  assign board_wx = 4'd0;
-  assign board_wy = 5'd0;
-  assign board_wdata = 3'd0;
-  assign board_shift_en = 1'b0;
-  assign board_shift_row = 5'd0;
-  assign start_clear = 1'b0;
-  assign piece_locked = 1'b0;
-  assign bomb_done = 1'b0;
-  assign lfsr_step = 1'b0;
+  reg [2:0] state_q;
+  reg [2:0] piece_type_q;
+  reg [2:0] next_type_q;
+  reg [1:0] piece_rot_q;
+  reg [3:0] piece_x_q;
+  reg [4:0] piece_y_q;
+  reg [1:0] lock_cell_q;
+  reg [3:0] bomb_cell_q;
+  reg [1:0] spawn_stage_q;
+  reg first_spawn_q;
+  reg bomb_return_q;
+  reg start_clear_q;
+  reg piece_locked_q;
+  reg bomb_done_q;
+  reg lfsr_step_q;
+
+  wire [15:0] cells;
+  wire move_left_eff;
+  wire move_right_eff;
+  reg [5:0] bomb_x;
+  reg [5:0] bomb_y;
+  reg bomb_cell_valid;
+  reg [4:0] lock_x;
+  reg [4:0] lock_y;
+
+  tetromino u_tetromino (
+    .piece_type(piece_type_q),
+    .piece_rot(piece_rot_q),
+    .cells(cells)
+  );
+
+  assign game_state      = state_q;
+  assign playing         = (state_q != `S_RESET) &&
+                           (state_q != `S_START_MENU) &&
+                           (state_q != `S_GAME_OVER);
+  assign piece_type      = piece_type_q;
+  assign next_type       = next_type_q;
+  assign piece_rot       = piece_rot_q;
+  assign piece_x         = piece_x_q;
+  assign piece_y         = piece_y_q;
+  assign move_left_eff   = chaos_reverse ? move_right : move_left;
+  assign move_right_eff  = chaos_reverse ? move_left : move_right;
+  assign board_shift_en  = clear_shift_req && (state_q == `S_CLEAR);
+  assign board_shift_row = clear_shift_row;
+  assign start_clear     = start_clear_q;
+  assign piece_locked    = piece_locked_q;
+  assign bomb_done       = bomb_done_q;
+  assign lfsr_step       = lfsr_step_q;
+
+  function [2:0] legal_piece_type;
+    input [2:0] value;
+    begin
+      if (value != `P_EMPTY)
+        legal_piece_type = value;
+      else
+        legal_piece_type = `P_I;
+    end
+  endfunction
+
+  always @* begin
+    test_x = {1'b0, piece_x_q};
+    test_y = piece_y_q;
+    test_rot = piece_rot_q;
+
+    if (state_q == `S_FALL && !pause) begin
+      if (rotate) begin
+        test_rot = piece_rot_q + 2'd1;
+      end else if (move_left_eff && !move_right_eff) begin
+        test_x = {1'b0, piece_x_q} - 5'd1;
+      end else if (move_right_eff && !move_left_eff) begin
+        test_x = {1'b0, piece_x_q} + 5'd1;
+      end else if (tick_fall) begin
+        test_y = piece_y_q + 5'd1;
+      end
+    end
+  end
+
+  always @* begin
+    lock_x = {1'b0, piece_x_q} + {3'b000, cells[lock_cell_q*4 + 2 +: 2]};
+    lock_y = piece_y_q + {3'b000, cells[lock_cell_q*4 +: 2]};
+
+    bomb_x = {2'b00, piece_x_q} + 6'd1 + {2'b00, (bomb_cell_q % 4'd3)};
+    bomb_y = {1'b0, piece_y_q} + 6'd1 + {2'b00, (bomb_cell_q / 4'd3)};
+    bomb_cell_valid = (bomb_x < `BOARD_W) && (bomb_y < `BOARD_H);
+
+    board_we = 1'b0;
+    board_wx = 4'd0;
+    board_wy = 5'd0;
+    board_wdata = 3'd0;
+    if (state_q == `S_LOCK) begin
+      if (lock_x < `BOARD_W && lock_y < `BOARD_H) begin
+        board_we = 1'b1;
+        board_wx = lock_x[3:0];
+        board_wy = lock_y;
+        board_wdata = piece_type_q;
+      end
+    end else if (state_q == `S_BOMB && bomb_cell_valid) begin
+      board_we = 1'b1;
+      board_wx = bomb_x[3:0];
+      board_wy = bomb_y[4:0];
+      board_wdata = 3'd0;
+    end
+  end
+
+  always @(posedge clk) begin
+    if (rst) begin
+      state_q <= `S_START_MENU;
+      piece_type_q <= `P_I;
+      next_type_q <= `P_I;
+      piece_rot_q <= 2'd0;
+      piece_x_q <= 4'd3;
+      piece_y_q <= 5'd0;
+      lock_cell_q <= 2'd0;
+      bomb_cell_q <= 4'd0;
+      spawn_stage_q <= 2'd0;
+      first_spawn_q <= 1'b0;
+      bomb_return_q <= 1'b0;
+      start_clear_q <= 1'b0;
+      piece_locked_q <= 1'b0;
+      bomb_done_q <= 1'b0;
+      lfsr_step_q <= 1'b0;
+    end else begin
+      start_clear_q <= 1'b0;
+      piece_locked_q <= 1'b0;
+      bomb_done_q <= 1'b0;
+      lfsr_step_q <= 1'b0;
+
+      case (state_q)
+        `S_RESET: begin
+          state_q <= `S_START_MENU;
+        end
+
+        `S_START_MENU: begin
+          if (rotate) begin
+            piece_type_q <= legal_piece_type(new_type);
+            piece_rot_q <= 2'd0;
+            piece_x_q <= 4'd3;
+            piece_y_q <= 5'd0;
+            first_spawn_q <= 1'b1;
+            spawn_stage_q <= 2'd0;
+            state_q <= `S_SPAWN;
+          end
+        end
+
+        `S_SPAWN: begin
+          if (spawn_stage_q == 2'd0) begin
+            if (!first_spawn_q) begin
+              piece_type_q <= legal_piece_type(next_type_q);
+              next_type_q <= legal_piece_type(new_type);
+              piece_rot_q <= 2'd0;
+              piece_x_q <= 4'd3;
+              piece_y_q <= 5'd0;
+            end
+            lfsr_step_q <= 1'b1;
+            spawn_stage_q <= 2'd1;
+          end else if (spawn_stage_q == 2'd1) begin
+            lfsr_step_q <= 1'b0;
+            spawn_stage_q <= 2'd2;
+          end else begin
+            spawn_stage_q <= 2'd0;
+            if (first_spawn_q) begin
+              next_type_q <= legal_piece_type(new_type);
+              first_spawn_q <= 1'b0;
+              lfsr_step_q <= 1'b1;
+            end
+            if (collide) begin
+              state_q <= `S_GAME_OVER;
+            end else begin
+              state_q <= `S_FALL;
+            end
+          end
+        end
+
+        `S_FALL: begin
+          if (!pause) begin
+            if (bomb_req) begin
+              bomb_cell_q <= 4'd0;
+              bomb_return_q <= 1'b1;
+              state_q <= `S_BOMB;
+            end else if (rotate) begin
+              if (!collide)
+                piece_rot_q <= piece_rot_q + 2'd1;
+            end else if (move_left_eff && !move_right_eff) begin
+              if (!collide)
+                piece_x_q <= test_x[3:0];
+            end else if (move_right_eff && !move_left_eff) begin
+              if (!collide)
+                piece_x_q <= test_x[3:0];
+            end else if (tick_fall) begin
+              if (collide) begin
+                lock_cell_q <= 2'd0;
+                state_q <= `S_LOCK;
+              end else begin
+                piece_y_q <= test_y;
+              end
+            end
+          end
+        end
+
+        `S_LOCK: begin
+          if (lock_cell_q == 2'd3) begin
+            piece_locked_q <= 1'b1;
+            start_clear_q <= 1'b1;
+            lock_cell_q <= 2'd0;
+            bomb_return_q <= 1'b0;
+            state_q <= `S_CLEAR;
+          end else begin
+            lock_cell_q <= lock_cell_q + 2'd1;
+          end
+        end
+
+        `S_CLEAR: begin
+          if (clear_done) begin
+            if (bomb_return_q) begin
+              bomb_return_q <= 1'b0;
+              state_q <= `S_FALL;
+            end else begin
+              state_q <= `S_SPAWN;
+            end
+          end
+        end
+
+        `S_BOMB: begin
+          if (bomb_cell_q == 4'd8) begin
+            bomb_done_q <= 1'b1;
+            start_clear_q <= 1'b1;
+            state_q <= `S_CLEAR;
+          end else begin
+            bomb_cell_q <= bomb_cell_q + 4'd1;
+          end
+        end
+
+        `S_GAME_OVER: begin
+          // The synchronous reset is the only way to leave game over.
+        end
+
+        default: state_q <= `S_START_MENU;
+      endcase
+    end
+  end
 
 endmodule
 

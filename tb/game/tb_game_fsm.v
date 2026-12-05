@@ -1,8 +1,8 @@
 // tb_game_fsm.v — self-checking testbench for game_fsm
 // Contract: print exactly one `TB_PASS tb_game_fsm` at the end, or `TB_FAIL tb_game_fsm: <reason>`.
-// STATUS: STUB — compiles and runs, but has NO real checks yet (prints STUB). Owner adds cases.
 `timescale 1ns/1ps
 `include "tb_utils.vh"
+`include "tetris_defs.vh"
 
 module tb_game_fsm;
   reg           clk = 0;
@@ -14,7 +14,7 @@ module tb_game_fsm;
   reg           chaos_reverse = 0;
   reg           tick_fall = 0;
   reg           collide = 0;
-  reg  [2:0]    new_type = 0;
+  reg  [2:0]    new_type = `P_T;
   reg           bomb_req = 0;
   reg           clear_shift_req = 0;
   reg  [4:0]    clear_shift_row = 0;
@@ -40,6 +40,7 @@ module tb_game_fsm;
   wire          bomb_done;
   wire          lfsr_step;
   integer errors = 0;
+  integer i;
 
   game_fsm dut (
     .clk(clk),
@@ -78,14 +79,143 @@ module tb_game_fsm;
     .lfsr_step(lfsr_step)
   );
 
-  always #5 clk = ~clk;  // 100 MHz
-  initial begin rst = 1; repeat (4) @(posedge clk); rst = 0; end
+  always #5 clk = ~clk;
+
+  task cycle;
+    begin
+      @(posedge clk);
+      #1;
+    end
+  endtask
+
+  task start_game;
+    begin
+      @(negedge clk);
+      rotate = 1;
+      cycle;
+      rotate = 0;
+      cycle;
+      cycle;
+      cycle;
+    end
+  endtask
 
   initial begin
     if ($test$plusargs("dump")) begin $dumpfile("build/sim/tb_game_fsm.vcd"); $dumpvars(0, tb_game_fsm); end
-    repeat (20) @(posedge clk);
-    // TODO: add real test cases with `CHECK(condition, "message")
-    $display("NOTE tb_game_fsm: STUB testbench - no functional checks yet");
+    rst = 1;
+    repeat (3) cycle;
+    rst = 0;
+    cycle;
+    `CHECK(game_state == `S_START_MENU && !playing, "reset enters start menu")
+
+    start_game;
+    `CHECK(game_state == `S_FALL && playing, "rotate starts first piece")
+    `CHECK(piece_type == `P_T && next_type >= `P_I && next_type <= `P_L, "spawn selects active and next types")
+
+    // Pause holds position and ignores all action pulses.
+    pause = 1;
+    @(negedge clk); move_left = 1; tick_fall = 1;
+    cycle;
+    move_left = 0; tick_fall = 0;
+    `CHECK(piece_x == 4'd3 && piece_y == 5'd0, "pause ignores movement and fall")
+    pause = 0;
+
+    // Ordinary movement, reversed controls, and collision cancellation.
+    @(negedge clk); move_right = 1;
+    cycle;
+    move_right = 0;
+    `CHECK(piece_x == 4'd4, "move right advances one column")
+    chaos_reverse = 1;
+    @(negedge clk); move_right = 1;
+    cycle;
+    move_right = 0;
+    chaos_reverse = 0;
+    `CHECK(piece_x == 4'd3, "chaos reverses horizontal controls")
+    collide = 1;
+    @(negedge clk); move_right = 1;
+    cycle;
+    move_right = 0;
+    `CHECK(piece_x == 4'd3, "colliding move is cancelled")
+    collide = 0;
+
+    @(negedge clk); rotate = 1;
+    cycle;
+    rotate = 0;
+    `CHECK(piece_rot == 2'd1, "valid rotation advances orientation")
+    collide = 1;
+    @(negedge clk); rotate = 1;
+    cycle;
+    rotate = 0;
+    `CHECK(piece_rot == 2'd1, "colliding rotation is cancelled")
+    collide = 0;
+
+    @(negedge clk); tick_fall = 1;
+    cycle;
+    tick_fall = 0;
+    `CHECK(piece_y == 5'd1 && game_state == `S_FALL, "fall tick advances one row")
+
+    // A blocked fall enters LOCK, which writes exactly four active cells.
+    collide = 1;
+    @(negedge clk); tick_fall = 1;
+    cycle;
+    tick_fall = 0;
+    collide = 0;
+    `CHECK(game_state == `S_LOCK, "blocked fall enters lock")
+    for (i = 0; i < 4; i = i + 1) begin
+      @(negedge clk);
+      `CHECK(board_we && board_wdata == piece_type, "lock writes an occupied piece cell")
+      `CHECK(board_wx < 10 && board_wy < 20, "lock write stays inside board")
+      cycle;
+    end
+    `CHECK(game_state == `S_CLEAR && start_clear && piece_locked, "lock requests line clear and signals lock")
+
+    // The FSM forwards row shifts, then spawns the queued type after clear_done.
+    clear_shift_req = 1;
+    clear_shift_row = 5'd7;
+    #1;
+    `CHECK(board_shift_en && board_shift_row == 5'd7, "line-clear shift is forwarded")
+    @(negedge clk); clear_shift_req = 0; clear_done = 1;
+    cycle;
+    clear_done = 0;
+    `CHECK(game_state == `S_SPAWN, "clear completion returns to spawn")
+    collide = 1;
+    cycle;
+    cycle;
+    cycle;
+    `CHECK(game_state == `S_GAME_OVER && !playing, "blocked spawn enters game over")
+
+    // Reset works from game over; bomb requests are ignored while paused.
+    collide = 0;
+    rst = 1;
+    cycle;
+    rst = 0;
+    cycle;
+    start_game;
+    pause = 1;
+    bomb_req = 1;
+    cycle;
+    `CHECK(game_state == `S_FALL, "bomb request is ignored while paused")
+    pause = 0;
+    @(negedge clk);
+    cycle;
+    bomb_req = 0;
+    `CHECK(game_state == `S_BOMB, "bomb request enters bomb state")
+
+    for (i = 0; i < 9; i = i + 1) begin
+      @(negedge clk);
+      `CHECK(board_we && board_wdata == 3'd0, "bomb writes empty cells")
+      `CHECK(board_wx >= 4 && board_wx <= 6 && board_wy >= 1 && board_wy <= 3,
+             "bomb footprint is centered on active piece box")
+      cycle;
+    end
+    `CHECK(game_state == `S_CLEAR && start_clear && bomb_done,
+           "bomb finishes, notifies power-up, and reruns line clear")
+    `CHECK(!piece_locked, "bomb does not signal a piece lock")
+    clear_done = 1;
+    cycle;
+    clear_done = 0;
+    `CHECK(game_state == `S_FALL, "bomb clear returns to the active piece")
+
     `TB_FINISH("tb_game_fsm")
   end
 endmodule
