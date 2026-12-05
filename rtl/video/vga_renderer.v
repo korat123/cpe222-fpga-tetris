@@ -73,8 +73,8 @@ module vga_renderer (
     row         = 0;
     cell_x      = 0;
     cell_y      = 0;
-    board_x     = pixel_x;
-    board_y     = pixel_y;
+    board_x     = {22'd0, pixel_x};
+    board_y     = {22'd0, pixel_y};
 
     if (rst || !video_on) begin
       pixel_color = 12'h000;
