@@ -74,6 +74,19 @@ module tb_tetris_top;
     cycle;
     `CHECK(dut.game_state == 3'd7, "reset leaves game in start menu")
 
+    force dut.link_ok = 1'b1;
+    force dut.charges = 4'd5;
+    force dut.freeze_active = 1'b1;
+    force dut.chaos_active = 1'b1;
+    #1;
+    `CHECK(LED == 16'h8035, "LED map reports link, charges, freeze and chaos in assigned bits")
+    release dut.link_ok;
+    release dut.charges;
+    release dut.freeze_active;
+    release dut.chaos_active;
+    #1;
+    `CHECK(LED[14:6] == 9'd0, "reserved LED bits remain off")
+
     // Drive the conditioned action at the top boundary, then exercise the real FSM path.
     force dut.rotate = 1'b1;
     cycle;
