@@ -237,6 +237,23 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 
 ## `powerup_controller` — `rtl/game/powerup_controller.v` — owner: Pornnapat
 
+Controller ordering (no port changes):
+- `rst` clears all state synchronously. `playing=0` clears charges, partial-line
+  credit, pending bomb and freeze state for the next game.
+- `clear_done` credits lines and `bomb_done` acknowledges a pending bomb even
+  during pause, since an in-flight LOCK/CLEAR/BOMB operation may finish then.
+- Credit precedes spending on the same clock. Whole awards above MAX_CHARGES
+  are discarded; the remainder below LINES_PER_CHARGE is retained.
+- Pause ignores action pulses and holds freeze time. Requests are not queued.
+- An eligible BOMB has priority over FREEZE on the same clock. A pending bomb
+  or active freeze cannot spend again or extend itself; an ignored busy request
+  does not prevent the other eligible power-up. Bomb and freeze may coexist.
+- FREEZE starts at FREEZE_LEN_S and expires on the fifth subsequent
+  `tick_second`; a tick on the activation edge does not shorten it. These are
+  shared game-second ticks, not a separate wall-clock timer.
+- `no_charge` is asserted for a rejected eligible action pulse, then cleared
+  on the next clock unless another rejected action arrives.
+
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
@@ -360,3 +377,22 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | output | [3:0] | `VGA_B` |  |
 | output | 1 | `VGA_HS` | active-low |
 | output | 1 | `VGA_VS` | active-low |
+
+### Integration signal timing (issues #27, #50, #51)
+
+`tetris_top` now connects gameplay rather than the static P2 demonstration.
+No external pins or module port widths change. Board writes and shifts still come
+only from `game_fsm`. The integration requires the real FSM proposed in PR #89.
+
+The current `score_combo` implementation samples `piece_locked` alongside
+`clear_done`, although the FSM emits its lock pulse before the row scan. The top
+records that pulse and forwards a single classified pulse on clear completion.
+Post-BOMB clears receive no lock pulse, preserving combo. This adapter can be
+removed if the score module implements the documented earlier-pulse contract.
+Per-cell BOMB points remain blocked on the separate #16 interface decision.
+
+The timer's freeze input is `freeze_active && !soft_drop`, preserving manual drop
+while freezing gravity. The FSM's fall enable is also masked by current pause and
+freeze/soft-drop state, so a registered timer pulse cannot leak through activation
+or soft-drop release. Second ticks are masked by pause at the effect consumers.
+Timers hold game time outside active gameplay; VGA pixel ticks remain continuous.

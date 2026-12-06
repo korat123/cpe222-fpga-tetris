@@ -31,3 +31,70 @@ Use small timer parameters in testbenches so they finish in < 120 s.
 Board test checklist (P3): every button and keyboard/controller key · rotate at left/right wall · land on floor ·
 clear 1/2/3/4 lines · score on 7-seg and VGA · level speed-up · bomb at an edge · freeze · chaos (with SW2) ·
 pause/resume with SW15 · unplug the bridge while holding a key · game over · reset.
+
+## Integration verification: issues #27, #28, #50 and #51
+
+The working integration connects the actual board, FSM, collision ROM, line scanner,
+score, input path and power-up controller. `tb_tetris_top` drives board buttons and
+UART frames with accelerated child timing parameters. It fixes only the random
+piece source and preloads locked-board fixtures; it does not force action pulses,
+collision results, charge counts, scoring events or timer outputs.
+
+Scripted checks include exact board contents after locking and clearing 1-4 rows,
+score/combo across consecutive clears, six cleared rows earning one charge, empty
+BOMB rejection, clipped BOMB footprints at top/bottom and left/right boundaries,
+active-piece preservation, FREEZE expiration, pause, manual movement/rotation/drop,
+UART controls, blocked spawn and reset. These new integration checks are **not yet
+simulation-verified**. Elaboration/lint is not a simulation pass.
+
+### Dependency and execution status (2026-12-06)
+
+- #46 implementation: PR #91, CI layout/lint/sim/synth passed. Simulation job reports
+  `PASS tb_powerup_controller`:
+  https://github.com/korat123/cpe222-fpga-tetris/actions/runs/47625559091/job/146006139503
+- Integrated gameplay requires the real `game_fsm` from PR #89; main still contains
+  its stub. Do not interpret a successful stub compile as working gameplay.
+- Local Icarus execution is blocked by Windows execution policy. New integration
+  code has Verilator lint/elaboration evidence only, including an unmodified PR #89
+  FSM extracted under ignored `build/dependencies/`.
+- After the FSM dependency is incorporated, run `bash scripts/sim/run_all.sh` and
+  `python3 scripts/ci/check_layout.py`, plus the documented Verilator lint command.
+  Require an actual `TB_PASS tb_tetris_top` before marking #27 complete.
+- BOMB +1 point per removed occupied cell is still blocked by the unresolved
+  game_fsm/score_combo interface discussion in #16. No per-cell scoring is claimed.
+- PR #90 changes the renderer interface; reconcile its `lines` input when integrating
+  that PR. This branch uses the renderer interface currently on main.
+
+### Physical-board results (#28, #50, #51)
+
+All rows below are **NOT RUN**. Record the exact commit, Vivado timing result,
+normal/demo mode, outcome and evidence link when a human performs each test.
+Simulation results must not be entered as board results.
+
+| Check | Procedure and expected result | Result | Evidence |
+|---|---|---|---|
+| Start/reset | SW0 resets to menu with empty board/zero score; BTNU starts | NOT RUN | Pending |
+| Board and host input | Test L/R, rotate, drop, BOMB and FREEZE from both sources | NOT RUN | Pending |
+| Walls/floor | Rotate near both walls; move into walls and floor; no out-of-board cells | NOT RUN | Pending |
+| Lock/spawn | Piece locks exactly four cells; next piece spawns | NOT RUN | Pending |
+| Row clears | Clear 1, 2, 3 and 4 rows; rows above compact correctly | NOT RUN | Pending |
+| Score/combo | Confirm base points plus 50 times updated combo; non-clear breaks combo | NOT RUN | Pending |
+| Displays | VGA and 7-seg match score; LED15 follows host link | NOT RUN | Pending |
+| Level | Ten cleared lines raise level and falling speed | NOT RUN | Pending |
+| Charges | Every five cleared rows earns one charge; cap five; use spends one | NOT RUN | Pending |
+| Empty use | BOMB/FREEZE at zero charges changes neither board nor effect | NOT RUN | Pending |
+| BOMB | Test center, left/right, top and bottom; only clipped 3x3 locked cells removed | NOT RUN | Pending |
+| Active piece | BOMB leaves active type/position/rotation intact | NOT RUN | Pending |
+| FREEZE | With SW2 off, automatic fall stops for five subsequent game-second ticks | NOT RUN | Pending |
+| Manual actions | During FREEZE, move, rotate and hold soft drop; release stops fall again | NOT RUN | Pending |
+| Repeat FREEZE | A second request during FREEZE spends nothing and does not extend it | NOT RUN | Pending |
+| Pause | SW15 stops gameplay and countdowns; VGA continues; resume restores remaining time | NOT RUN | Pending |
+| Paused actions | Move/rotate/power-up presses while paused are ignored, not replayed | NOT RUN | Pending |
+| Chaos/demo | Use SW2 to exercise both chaos events; check reverse/fast behavior | NOT RUN | Pending |
+| Host disconnect | Unplug bridge while holding a key; held input releases after timeout | NOT RUN | Pending |
+| Game over | Block spawn; game over stops play; SW0 resets successfully | NOT RUN | Pending |
+
+FREEZE uses shared second ticks: activation between boundaries lasts between four
+and five real seconds in normal mode, and roughly one to 1.25 seconds in demo mode.
+This is the documented #46 behavior; a strict five wall-clock-second requirement
+would need a separately agreed timer change.
