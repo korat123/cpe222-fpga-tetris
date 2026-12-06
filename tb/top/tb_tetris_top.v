@@ -1,6 +1,5 @@
 // tb_tetris_top.v — self-checking testbench for tetris_top
 // Contract: print exactly one `TB_PASS tb_tetris_top` at the end, or `TB_FAIL tb_tetris_top: <reason>`.
-// STATUS: STUB — compiles and runs, but has NO real checks yet (prints STUB). Owner adds cases.
 `timescale 1ns/1ps
 `include "tb_utils.vh"
 
@@ -30,6 +29,13 @@ module tb_tetris_top;
   wire          VGA_HS;
   wire          VGA_VS;
   integer errors = 0;
+
+  task cycle;
+    begin
+      @(posedge CLK100MHZ);
+      #1;
+    end
+  endtask
 
   tetris_top dut (
     .CLK100MHZ(CLK100MHZ),
@@ -62,9 +68,30 @@ module tb_tetris_top;
 
   initial begin
     if ($test$plusargs("dump")) begin $dumpfile("build/sim/tb_tetris_top.vcd"); $dumpvars(0, tb_tetris_top); end
-    repeat (20) @(posedge CLK100MHZ);
-    // TODO: add real test cases with `CHECK(condition, "message")
-    $display("NOTE tb_tetris_top: STUB testbench - no functional checks yet");
+    CPU_RESETN = 0;
+    repeat (3) cycle;
+    CPU_RESETN = 1;
+    cycle;
+    `CHECK(dut.game_state == 3'd7, "reset leaves game in start menu")
+
+    // Drive the conditioned action at the top boundary, then exercise the real FSM path.
+    force dut.rotate = 1'b1;
+    cycle;
+    release dut.rotate;
+    repeat (3) cycle;
+    `CHECK(dut.game_state == 3'd2 && dut.piece_y == 0,
+           "start action spawns a piece at the top in FALL")
+    `CHECK(dut.piece_type >= 1 && dut.piece_type <= 7,
+           "spawned piece type is a legal tetromino")
+
+    // The production timer has a long board-scale period; force one pulse to
+    // verify it reaches the integrated FSM, while tb_timers checks its period.
+    force dut.tick_fall = 1'b1;
+    cycle;
+    release dut.tick_fall;
+    `CHECK(dut.piece_y == 1, "tick_fall advances the active piece one row")
+    repeat (2) cycle;
+    `CHECK(dut.piece_y == 1, "piece holds position between fall ticks")
     `TB_FINISH("tb_tetris_top")
   end
 endmodule
