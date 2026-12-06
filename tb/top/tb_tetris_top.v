@@ -92,6 +92,22 @@ module tb_tetris_top;
     `CHECK(dut.piece_y == 1, "tick_fall advances the active piece one row")
     repeat (2) cycle;
     `CHECK(dut.piece_y == 1, "piece holds position between fall ticks")
+
+    // I rot1 is legal at x=7 (its cells use dx=2), but rotating to horizontal
+    // would put cells beyond the right wall. Collision must inspect test_rot.
+    dut.u_board_memory.board_q = 600'd0;
+    dut.u_game_fsm.state_q = 3'd2;
+    dut.u_game_fsm.piece_type_q = 3'd1;
+    dut.u_game_fsm.piece_rot_q = 2'd1;
+    dut.u_game_fsm.piece_x_q = 4'd7;
+    dut.u_game_fsm.piece_y_q = 5'd4;
+    force dut.rotate = 1'b1;
+    #1;
+    `CHECK(dut.collide, "candidate rotation beyond wall is detected")
+    cycle;
+    release dut.rotate;
+    `CHECK(dut.piece_rot == 2'd1 && dut.piece_x == 4'd7,
+           "wall collision cancels rotation without moving the piece")
     `TB_FINISH("tb_tetris_top")
   end
 endmodule
