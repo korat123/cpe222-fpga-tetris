@@ -98,12 +98,46 @@ module tetris_top (
   wire tick_pixel;
   wire tick_fall;
   wire tick_second;
+  wire [3:0] level;
+  wire [23:0] score_bcd;
+  wire [7:0] total_lines;
+  wire [3:0] combo;
+  wire [599:0] board;
+  wire [2:0] game_state;
+  wire playing;
+  wire [2:0] piece_type;
+  wire [2:0] next_type;
+  wire [1:0] piece_rot;
+  wire [3:0] piece_x;
+  wire [4:0] piece_y;
+  wire [4:0] test_x;
+  wire [4:0] test_y;
+  wire [1:0] test_rot;
+  wire [15:0] active_cells;
+  wire collide;
+  wire [2:0] lfsr_piece_type;
+  wire [1:0] rand_bits;
+  wire lfsr_step;
+  wire board_we;
+  wire [3:0] board_wx;
+  wire [4:0] board_wy;
+  wire [2:0] board_wdata;
+  wire board_shift_en;
+  wire [4:0] board_shift_row;
+  wire start_clear;
+  wire piece_locked;
+  wire bomb_done;
+  wire bomb_cell_removed;
+  wire clear_done;
+  wire [4:0] clear_shift_row;
+  wire clear_shift_req;
+  wire [2:0] lines_cleared;
 
   timers u_timers (
     .clk           (CLK100MHZ),
     .rst           (rst),
-    .level         (4'd1),
-    .soft_drop     (1'b0),
+    .level         (level),
+    .soft_drop     (soft_drop),
     .freeze_active (1'b0),
     .chaos_fast    (1'b0),
     .pause         (pause),
@@ -111,6 +145,109 @@ module tetris_top (
     .tick_pixel    (tick_pixel),
     .tick_fall     (tick_fall),
     .tick_second   (tick_second)
+  );
+
+  // ------------------------------------------------------------
+  // Falling-piece game datapath
+  // ------------------------------------------------------------
+  board_memory u_board_memory (
+    .clk       (CLK100MHZ),
+    .rst       (rst),
+    .we        (board_we),
+    .wx        (board_wx),
+    .wy        (board_wy),
+    .wdata     (board_wdata),
+    .shift_en  (board_shift_en),
+    .shift_row (board_shift_row),
+    .board     (board)
+  );
+
+  lfsr u_lfsr (
+    .clk       (CLK100MHZ),
+    .rst       (rst),
+    .seed_load (1'b0),
+    .seed      (16'h0001),
+    .step      (lfsr_step),
+    .piece_type(lfsr_piece_type),
+    .rand_bits (rand_bits)
+  );
+
+  tetromino u_active_tetromino (
+    .piece_type (piece_type),
+    .piece_rot  (piece_rot),
+    .cells      (active_cells)
+  );
+
+  collision u_collision (
+    .test_x (test_x),
+    .test_y (test_y),
+    .cells  (active_cells),
+    .board  (board),
+    .collide(collide)
+  );
+
+  game_fsm u_game_fsm (
+    .clk              (CLK100MHZ),
+    .rst              (rst),
+    .move_left        (move_left),
+    .move_right       (move_right),
+    .rotate           (rotate),
+    .pause            (pause),
+    .chaos_reverse    (1'b0),
+    .tick_fall        (tick_fall),
+    .collide          (collide),
+    .new_type         (lfsr_piece_type),
+    .bomb_req         (1'b0),
+    .clear_shift_req  (clear_shift_req),
+    .clear_shift_row  (clear_shift_row),
+    .clear_done       (clear_done),
+    .board            (board),
+    .game_state       (game_state),
+    .playing          (playing),
+    .piece_type       (piece_type),
+    .next_type        (next_type),
+    .piece_rot        (piece_rot),
+    .piece_x          (piece_x),
+    .piece_y          (piece_y),
+    .test_x           (test_x),
+    .test_y           (test_y),
+    .test_rot         (test_rot),
+    .board_we         (board_we),
+    .board_wx         (board_wx),
+    .board_wy         (board_wy),
+    .board_wdata      (board_wdata),
+    .board_shift_en   (board_shift_en),
+    .board_shift_row  (board_shift_row),
+    .start_clear      (start_clear),
+    .piece_locked     (piece_locked),
+    .bomb_done        (bomb_done),
+    .bomb_cell_removed(bomb_cell_removed),
+    .lfsr_step        (lfsr_step)
+  );
+
+  line_clear u_line_clear (
+    .clk          (CLK100MHZ),
+    .rst          (rst),
+    .start        (start_clear),
+    .board        (board),
+    .busy         (),
+    .done         (clear_done),
+    .shift_req    (clear_shift_req),
+    .shift_row    (clear_shift_row),
+    .lines_cleared(lines_cleared)
+  );
+
+  score_combo u_score_combo (
+    .clk              (CLK100MHZ),
+    .rst              (rst),
+    .clear_done       (clear_done),
+    .lines_cleared    (lines_cleared),
+    .piece_locked     (piece_locked),
+    .bomb_cell_removed(bomb_cell_removed),
+    .score_bcd        (score_bcd),
+    .lines            (total_lines),
+    .level            (level),
+    .combo            (combo)
   );
 
   // ------------------------------------------------------------
@@ -132,71 +269,6 @@ module tetris_top (
   );
 
   // ------------------------------------------------------------
-  // Static demonstration board
-  // Index: (y * 10 + x) * 3
-  // ------------------------------------------------------------
-  localparam [599:0] DEMO_BOARD = {
-    // Row 19: T O I L J Z S T O I
-    30'b001_010_011_100_101_110_111_001_010_011,
-
-    // Row 18: O O O ... S S S
-    30'b100_100_100_000_000_000_000_010_010_010,
-
-    // Row 17
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 16
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 15
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 14
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 13
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 12
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 11
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 10
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 9
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 8
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 7
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 6
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 5
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 4
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 3
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 2
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 1
-    30'b000_000_000_000_000_000_000_000_000_000,
-
-    // Row 0
-    30'b000_000_000_000_000_000_000_000_000_000
-  };
-
   // ------------------------------------------------------------
   // VGA renderer
   // ------------------------------------------------------------
@@ -206,17 +278,17 @@ module tetris_top (
     .pixel_x         (pixel_x),
     .pixel_y         (pixel_y),
     .video_on        (video_on),
-    .board           (DEMO_BOARD),
+    .board           (board),
 
-    .piece_type      (3'd0),
-    .next_type       (3'd0),
-    .piece_rot       (2'd0),
-    .piece_x         (4'd0),
-    .piece_y         (5'd0),
-    .score_bcd       (24'd0),
-    .level           (4'd1),
-    .combo           (4'd0),
-    .game_state      (3'd0),
+    .piece_type      (piece_type),
+    .next_type       (next_type),
+    .piece_rot       (piece_rot),
+    .piece_x         (piece_x),
+    .piece_y         (piece_y),
+    .score_bcd       (score_bcd),
+    .level           (level),
+    .combo            (combo),
+    .game_state      (game_state),
     .charges         (4'd0),
     .select_level    (1'b0),
     .freeze_active   (1'b0),
