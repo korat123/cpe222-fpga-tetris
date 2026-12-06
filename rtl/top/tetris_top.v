@@ -113,7 +113,7 @@ module tetris_top (
   wire [4:0] test_x;
   wire [4:0] test_y;
   wire [1:0] test_rot;
-  wire [15:0] active_cells;
+  wire [15:0] test_cells;
   wire collide;
   wire [2:0] lfsr_piece_type;
   wire [1:0] rand_bits;
@@ -172,16 +172,16 @@ module tetris_top (
     .rand_bits (rand_bits)
   );
 
-  tetromino u_active_tetromino (
+  tetromino u_test_tetromino (
     .piece_type (piece_type),
-    .piece_rot  (piece_rot),
-    .cells      (active_cells)
+    .piece_rot  (test_rot),
+    .cells      (test_cells)
   );
 
   collision u_collision (
     .test_x (test_x),
     .test_y (test_y),
-    .cells  (active_cells),
+    .cells  (test_cells),
     .board  (board),
     .collide(collide)
   );
