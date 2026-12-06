@@ -29,6 +29,12 @@ module tb_tetris_top;
   wire          VGA_HS;
   wire          VGA_VS;
   integer errors = 0;
+  integer locked_writes;
+  integer occupied_cells;
+  integer x;
+  integer y;
+  integer wait_cycles;
+  reg [2:0] expected_next_piece;
 
   task cycle;
     begin
@@ -108,6 +114,52 @@ module tb_tetris_top;
     release dut.rotate;
     `CHECK(dut.piece_rot == 2'd1 && dut.piece_x == 4'd7,
            "wall collision cancels rotation without moving the piece")
+
+    // Lock an active T piece through the real FSM and board_memory, then let
+    // line_clear finish so the queued next_type becomes the active piece.
+    dut.u_board_memory.board_q = 600'd0;
+    dut.u_game_fsm.state_q = 3'd2;
+    dut.u_game_fsm.piece_type_q = 3'd3;
+    dut.u_game_fsm.piece_rot_q = 2'd0;
+    dut.u_game_fsm.piece_x_q = 4'd3;
+    dut.u_game_fsm.piece_y_q = 5'd4;
+    expected_next_piece = dut.next_type;
+    `CHECK(expected_next_piece >= 1 && expected_next_piece <= 7,
+           "next_type is a legal queued piece before lock")
+    force dut.collide = 1'b1;
+    force dut.tick_fall = 1'b1;
+    cycle;
+    release dut.tick_fall;
+    release dut.collide;
+    `CHECK(dut.game_state == 3'd3, "blocked fall enters LOCK")
+
+    locked_writes = 0;
+    repeat (4) begin
+      @(negedge CLK100MHZ);
+      if (dut.board_we && dut.board_wdata == 3'd3)
+        locked_writes = locked_writes + 1;
+      cycle;
+    end
+    `CHECK(locked_writes == 4 && dut.game_state == 3'd4,
+           "LOCK writes all four T cells and enters CLEAR")
+
+    occupied_cells = 0;
+    for (y = 0; y < 20; y = y + 1)
+      for (x = 0; x < 10; x = x + 1)
+        if (dut.board[(y*10+x)*3 +: 3] != 3'd0)
+          occupied_cells = occupied_cells + 1;
+    `CHECK(occupied_cells == 4, "locked piece remains stored in board_memory")
+
+    wait_cycles = 0;
+    while (dut.game_state != 3'd2 && wait_cycles < 50) begin
+      cycle;
+      wait_cycles = wait_cycles + 1;
+    end
+    `CHECK(dut.game_state == 3'd2, "line clear completes and spawns the following piece")
+    `CHECK(dut.piece_type == expected_next_piece,
+           "spawned active piece matches next_type shown before lock")
+    `CHECK(dut.u_vga_renderer.next_type == dut.next_type,
+           "VGA next-piece display receives next_type")
     `TB_FINISH("tb_tetris_top")
   end
 endmodule
