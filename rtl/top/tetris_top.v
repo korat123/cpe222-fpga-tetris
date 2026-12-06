@@ -215,6 +215,7 @@ module tetris_top (
     .piece_y         (5'd0),
     .score_bcd       (24'd0),
     .level           (4'd1),
+    .lines           (8'd0),
     .combo           (4'd0),
     .game_state      (3'd0),
     .charges         (4'd0),

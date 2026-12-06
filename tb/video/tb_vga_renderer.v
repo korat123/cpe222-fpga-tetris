@@ -1,7 +1,8 @@
 
-// tb_vga_renderer.v — self-checking testbench for vga_renderer v2
+// tb_vga_renderer.v — self-checking testbench for vga_renderer v3
 `timescale 1ns/1ps
 `include "tb_utils.vh"
+`include "tetris_defs.vh"
 
 module tb_vga_renderer;
   localparam integer BOARD_X = 220;
@@ -14,15 +15,19 @@ module tb_vga_renderer;
   reg [9:0] pixel_y = 0;
   reg video_on = 0;
   reg [599:0] board = 0;
+
   reg [2:0] piece_type = 0;
   reg [2:0] next_type = 0;
   reg [1:0] piece_rot = 0;
   reg [3:0] piece_x = 0;
   reg [4:0] piece_y = 0;
+
   reg [23:0] score_bcd = 0;
   reg [3:0] level = 0;
+  reg [7:0] lines = 0;
   reg [3:0] combo = 0;
   reg [2:0] game_state = 0;
+
   reg [3:0] charges = 0;
   reg select_level = 0;
   reg freeze_active = 0;
@@ -47,15 +52,19 @@ module tb_vga_renderer;
     .pixel_y(pixel_y),
     .video_on(video_on),
     .board(board),
+
     .piece_type(piece_type),
     .next_type(next_type),
     .piece_rot(piece_rot),
     .piece_x(piece_x),
     .piece_y(piece_y),
+
     .score_bcd(score_bcd),
     .level(level),
+    .lines(lines),
     .combo(combo),
     .game_state(game_state),
+
     .charges(charges),
     .select_level(select_level),
     .freeze_active(freeze_active),
@@ -65,6 +74,7 @@ module tb_vga_renderer;
     .chaos_countdown(chaos_countdown),
     .chaos_remaining(chaos_remaining),
     .paused(paused),
+
     .vga_r(vga_r),
     .vga_g(vga_g),
     .vga_b(vga_b)
@@ -91,17 +101,26 @@ module tb_vga_renderer;
       $dumpvars(0, tb_vga_renderer);
     end
 
-    // Reset and blanking must force black.
+    // --------------------------------------------------
+    // Reset and blanking.
+    // --------------------------------------------------
     rst = 1;
     video_on = 1;
-    check_pixel(230, 60, 12'h000, "reset forces RGB black");
+
+    check_pixel(230, 60, 12'h000,
+                "reset forces RGB black");
 
     rst = 0;
     video_on = 0;
-    check_pixel(230, 60, 12'h000, "video_on low forces RGB black");
 
-    // Test locked board colors.
+    check_pixel(230, 60, 12'h000,
+                "video_on low forces RGB black");
+
+    // --------------------------------------------------
+    // Locked board colors.
+    // --------------------------------------------------
     board = 600'd0;
+
     for (i = 0; i < 7; i = i + 1)
       board[(i * 3) +: 3] = i + 1;
 
@@ -109,44 +128,52 @@ module tb_vga_renderer;
 
     check_pixel(BOARD_X + 10, BOARD_Y + 10,
                 12'h2de, "locked I piece color");
+
     check_pixel(BOARD_X + 30, BOARD_Y + 10,
                 12'hfc1, "locked O piece color");
+
     check_pixel(BOARD_X + 50, BOARD_Y + 10,
                 12'ha5f, "locked T piece color");
+
     check_pixel(BOARD_X + 70, BOARD_Y + 10,
                 12'h2c5, "locked S piece color");
+
     check_pixel(BOARD_X + 90, BOARD_Y + 10,
                 12'he44, "locked Z piece color");
+
     check_pixel(BOARD_X + 110, BOARD_Y + 10,
                 12'h38f, "locked J piece color");
+
     check_pixel(BOARD_X + 130, BOARD_Y + 10,
                 12'hf71, "locked L piece color");
+
     check_pixel(BOARD_X + 150, BOARD_Y + 10,
                 12'h013, "empty cell color");
 
-    // Test the last board cell.
+    // Last board cell.
     board[599:597] = 3'd7;
+
     check_pixel(BOARD_X + 190, BOARD_Y + 390,
                 12'hf71, "bottom-right board cell");
 
-    // Test grid gap, border, and outside board.
+    // Border and background.
     check_pixel(BOARD_X, BOARD_Y + 10,
                 12'h012, "left cell inset is background");
+
     check_pixel(BOARD_X - 1, BOARD_Y + 100,
                 12'h346, "left border color");
+
     check_pixel(BOARD_X + 100, BOARD_Y - 1,
                 12'h346, "top border color");
+
     check_pixel(100, 100,
                 12'h012, "outside board background");
 
     // --------------------------------------------------
     // Issue #24: Falling T piece, rotation 0.
-    // Piece origin is board cell (3,4).
-    //
-    //       X
-    //     X X X
     // --------------------------------------------------
     board = 600'd0;
+
     piece_type = 3'd3;
     piece_x = 4'd3;
     piece_y = 5'd4;
@@ -173,11 +200,7 @@ module tb_vga_renderer;
                 12'h013, "T rot0 empty position");
 
     // --------------------------------------------------
-    // T piece rotation 1.
-    //
-    //       X
-    //       X X
-    //       X
+    // Issue #24: Falling T piece, rotation 1.
     // --------------------------------------------------
     piece_rot = 2'd1;
 
@@ -201,9 +224,7 @@ module tb_vga_renderer;
                 BOARD_Y + 5*CELL_SIZE + 10,
                 12'h013, "T rot1 empty position");
 
-    // --------------------------------------------------
-    // Falling piece must override a locked board cell.
-    // --------------------------------------------------
+    // Falling piece overrides locked board cell.
     board[((4*10 + 4)*3) +: 3] = 3'd1;
 
     check_pixel(BOARD_X + 4*CELL_SIZE + 10,
@@ -211,29 +232,77 @@ module tb_vga_renderer;
                 12'ha5f, "falling piece overrides locked cell");
 
     // --------------------------------------------------
-    // UI inputs are reserved for later renderer issues.
+    // Issue #31: Score, level, lines and combo.
+    // --------------------------------------------------
+    board = 600'd0;
+    piece_type = 3'd0;
+
+    score_bcd = 24'h123456;
+    level = 4'd9;
+    lines = 8'd123;
+    combo = 4'd4;
+
+    game_state = `S_FALL;
+    paused = 1'b0;
+
+    // Score first digit = 1.
+    // Its upper-right segment should be illuminated.
+    check_pixel(BOARD_X + 10, 17,
+                12'hfff, "score digit 1 upper-right");
+
+    // Score second digit = 2.
+    // Its top horizontal segment should be illuminated.
+    check_pixel(BOARD_X + 16 + 5, 12,
+                12'hfff, "score digit 2 top segment");
+
+    // Level = 09.
+    // First digit (0), top segment.
+    check_pixel(440 + 5, 102,
+                12'hfff, "level tens zero top segment");
+
+    // Lines = 123.
+    // First digit (1), upper-right segment.
+    check_pixel(440 + 10, 167,
+                12'hfff, "lines hundreds digit");
+
+    // Combo = 04.
+    // Ones digit (4), upper-left segment.
+    check_pixel(440 + 16 + 1, 227,
+                12'hfff, "combo ones digit");
+
+    // --------------------------------------------------
+    // PAUSED status.
+    // --------------------------------------------------
+    paused = 1'b1;
+
+    check_pixel(260 + 2, 461,
+                12'hfc1, "paused message first glyph");
+
+    // --------------------------------------------------
+    // GAME OVER status.
+    // GAME OVER must take priority over PAUSED.
+    // --------------------------------------------------
+    game_state = `S_GAME_OVER;
+
+    check_pixel(220 + 2, 461,
+                12'hfc1, "game over message first glyph");
+
+    // Check the R glyph at the end of GAME OVER.
+    // R starts at x = 220 + 8*12.
+    check_pixel(220 + 8*12 + 2, 461,
+                12'hfc1, "game over final R glyph");
+
+    // --------------------------------------------------
+    // UI must not override board cells.
     // --------------------------------------------------
     board = 600'd0;
     board[2:0] = 3'd1;
 
-    piece_type = 3'd0;
-    next_type = 3'd3;
-    score_bcd = 24'h123456;
-    level = 4'd9;
-    combo = 4'd4;
-    game_state = 3'd7;
-    charges = 4'd5;
-    select_level = 1;
-    freeze_active = 1;
-    freeze_remaining = 3'd5;
-    chaos_reverse = 1;
-    chaos_fast = 1;
-    chaos_countdown = 5'd12;
-    chaos_remaining = 3'd4;
-    paused = 1;
+    game_state = `S_FALL;
+    paused = 1'b0;
 
     check_pixel(BOARD_X + 10, BOARD_Y + 10,
-                12'h2de, "UI inputs do not override locked cells");
+                12'h2de, "UI does not override locked cells");
 
     `TB_FINISH("tb_vga_renderer")
   end
