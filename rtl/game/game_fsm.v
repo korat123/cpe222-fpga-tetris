@@ -18,6 +18,7 @@ module game_fsm (
   input  wire          clear_shift_req,
   input  wire [4:0]    clear_shift_row,
   input  wire          clear_done,
+  input  wire [599:0]  board,
   output wire [2:0]    game_state,
   output wire          playing,
   output wire [2:0]    piece_type,
@@ -37,6 +38,7 @@ module game_fsm (
   output wire          start_clear,
   output wire          piece_locked,
   output wire          bomb_done,
+  output reg           bomb_cell_removed,
   output wire          lfsr_step
 );
 
@@ -160,11 +162,13 @@ module game_fsm (
       start_clear_q <= 1'b0;
       piece_locked_q <= 1'b0;
       bomb_done_q <= 1'b0;
+      bomb_cell_removed <= 1'b0;
       lfsr_step_q <= 1'b0;
     end else begin
       start_clear_q <= 1'b0;
       piece_locked_q <= 1'b0;
       bomb_done_q <= 1'b0;
+      bomb_cell_removed <= 1'b0;
       lfsr_step_q <= 1'b0;
 
       case (state_q)
@@ -263,6 +267,9 @@ module game_fsm (
         end
 
         `S_BOMB: begin
+          if (bomb_cell_valid &&
+              (board[(bomb_y*`BOARD_W + bomb_x)*`CELL_BITS +: `CELL_BITS] != `P_EMPTY))
+            bomb_cell_removed <= 1'b1;
           if (bomb_cell_q == 4'd8) begin
             bomb_done_q <= 1'b1;
             start_clear_q <= 1'b1;

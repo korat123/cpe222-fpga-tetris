@@ -19,6 +19,7 @@ module tb_game_fsm;
   reg           clear_shift_req = 0;
   reg  [4:0]    clear_shift_row = 0;
   reg           clear_done = 0;
+  reg  [599:0]  board = 0;
   wire [2:0]    game_state;
   wire          playing;
   wire [2:0]    piece_type;
@@ -38,6 +39,7 @@ module tb_game_fsm;
   wire          start_clear;
   wire          piece_locked;
   wire          bomb_done;
+  wire          bomb_cell_removed;
   wire          lfsr_step;
   integer errors = 0;
   integer i;
@@ -57,6 +59,7 @@ module tb_game_fsm;
     .clear_shift_req(clear_shift_req),
     .clear_shift_row(clear_shift_row),
     .clear_done(clear_done),
+    .board(board),
     .game_state(game_state),
     .playing(playing),
     .piece_type(piece_type),
@@ -76,6 +79,7 @@ module tb_game_fsm;
     .start_clear(start_clear),
     .piece_locked(piece_locked),
     .bomb_done(bomb_done),
+    .bomb_cell_removed(bomb_cell_removed),
     .lfsr_step(lfsr_step)
   );
 
@@ -196,17 +200,26 @@ module tb_game_fsm;
     cycle;
     `CHECK(game_state == `S_FALL, "bomb request is ignored while paused")
     pause = 0;
+    board[(1*10+4)*3 +: 3] = `P_T;
+    board[(2*10+5)*3 +: 3] = `P_J;
     @(negedge clk);
     cycle;
     bomb_req = 0;
     `CHECK(game_state == `S_BOMB, "bomb request enters bomb state")
 
-    for (i = 0; i < 9; i = i + 1) begin
-      @(negedge clk);
-      `CHECK(board_we && board_wdata == 3'd0, "bomb writes empty cells")
-      `CHECK(board_wx >= 4 && board_wx <= 6 && board_wy >= 1 && board_wy <= 3,
-             "bomb footprint is centered on active piece box")
-      cycle;
+    i = 0;
+    begin : count_bomb_removals
+      integer removed_count;
+      removed_count = 0;
+      for (i = 0; i < 9; i = i + 1) begin
+        @(negedge clk);
+        `CHECK(board_we && board_wdata == 3'd0, "bomb writes empty cells")
+        `CHECK(board_wx >= 4 && board_wx <= 6 && board_wy >= 1 && board_wy <= 3,
+               "bomb footprint is centered on active piece box")
+        cycle;
+        if (bomb_cell_removed) removed_count = removed_count + 1;
+      end
+      `CHECK(removed_count == 2, "bomb reports only occupied in-board cells as removed")
     end
     `CHECK(game_state == `S_CLEAR && start_clear && bomb_done,
            "bomb finishes, notifies power-up, and reruns line clear")

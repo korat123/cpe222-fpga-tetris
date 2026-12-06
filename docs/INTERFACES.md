@@ -273,6 +273,7 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | input | 1 | `clear_shift_req` | 1-cycle pulse from line_clear |
 | input | [4:0] | `clear_shift_row` | row to remove, valid with clear_shift_req |
 | input | 1 | `clear_done` | 1-cycle pulse from line_clear |
+| input | [599:0] | `board` | current board bus from board_memory; used to detect occupied bomb cells before their writes |
 | output | [2:0] | `game_state` | S_RESET S_START_MENU S_SPAWN S_FALL S_LOCK S_CLEAR S_GAME_OVER S_BOMB |
 | output | 1 | `playing` | level: game has started (not RESET / START_MENU / GAME_OVER) |
 | output | [2:0] | `piece_type` |  |
@@ -292,6 +293,7 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | output | 1 | `start_clear` | 1-cycle pulse to line_clear |
 | output | 1 | `piece_locked` | 1-cycle pulse per locked piece (score_combo) |
 | output | 1 | `bomb_done` | 1-cycle pulse to powerup_controller |
+| output | 1 | `bomb_cell_removed` | 1-cycle pulse for each occupied in-board cell cleared by the bomb; connect to score_combo |
 | output | 1 | `lfsr_step` | 1-cycle pulse |
 
 ## `line_clear` — `rtl/game/line_clear.v` — owner: Korat
@@ -325,7 +327,8 @@ directly or through at most one register, so the board shows the shift within `S
 | input | 1 | `clear_done` | 1-cycle pulse from line_clear; one not preceded by `piece_locked` is the post-bomb pass (scores lines, combo unchanged) |
 | input | [2:0] | `lines_cleared` | 0-4, valid with clear_done |
 | input | 1 | `piece_locked` | 1-cycle pulse from game_fsm; a lock with no clear resets combo |
-| output | [23:0] | `score_bcd` | 6 BCD digits: +100/300/500/800 per lines cleared + 50×updated combo per clearing piece; bomb adds 1 per removed cell |
+| input | 1 | `bomb_cell_removed` | 1-cycle pulse from game_fsm for each occupied cell erased by a bomb; adds 1 point, without changing lines or combo |
+| output | [23:0] | `score_bcd` | 6 BCD digits: +100/300/500/800 per lines cleared + 50×updated combo per clearing piece + 1 per occupied cell erased by a bomb |
 | output | [7:0] | `lines` | total cleared lines |
 | output | [3:0] | `level` | 1 + total_lines/LINES_PER_LEVEL (10), max 15 |
 | output | [3:0] | `combo` | consecutive clearing pieces |
