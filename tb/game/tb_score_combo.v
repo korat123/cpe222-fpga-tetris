@@ -9,6 +9,7 @@ module tb_score_combo;
   reg           clear_done = 0;
   reg  [2:0]    lines_cleared = 0;
   reg           piece_locked = 0;
+  reg           bomb_cell_removed = 0;
   wire [23:0]   score_bcd;
   wire [7:0]    lines;
   wire [3:0]    level;
@@ -21,6 +22,7 @@ module tb_score_combo;
     .clear_done(clear_done),
     .lines_cleared(lines_cleared),
     .piece_locked(piece_locked),
+    .bomb_cell_removed(bomb_cell_removed),
     .score_bcd(score_bcd),
     .lines(lines),
     .level(level),
@@ -81,6 +83,20 @@ module tb_score_combo;
     // Verify a no-clear lock leaves score and total lines intact.
     lock_without_clear;
     `CHECK(score_bcd == 24'h002450 && lines == 12 && combo == 0, "no-clear lock leaves score and lines unchanged")
+
+    // Bomb scoring counts one pulse per occupied cell removed and leaves lines/combo alone.
+    step;
+    `CHECK(score_bcd == 24'h002450, "bomb removing zero occupied cells adds no points")
+    @(negedge clk); bomb_cell_removed = 1; step;
+    @(negedge clk); bomb_cell_removed = 0; step;
+    `CHECK(score_bcd == 24'h002451 && lines == 12 && combo == 0,
+           "bomb removing one occupied cell adds one point only")
+    repeat (3) begin
+      @(negedge clk); bomb_cell_removed = 1; step;
+      @(negedge clk); bomb_cell_removed = 0; step;
+    end
+    `CHECK(score_bcd == 24'h002454 && lines == 12 && combo == 0,
+           "bomb removing multiple occupied cells scores once per cell")
     `TB_FINISH("tb_score_combo")
   end
 endmodule

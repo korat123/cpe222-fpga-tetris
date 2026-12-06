@@ -8,6 +8,7 @@ module score_combo (
   input  wire          clear_done,
   input  wire [2:0]    lines_cleared,
   input  wire          piece_locked,
+  input  wire          bomb_cell_removed,
   output wire [23:0]   score_bcd,
   output reg  [7:0]    lines,
   output wire [3:0]    level,
@@ -62,6 +63,10 @@ module score_combo (
       next_combo = combo;
       points_to_add = base_points;
     end
+    if (!clear_done)
+      points_to_add = 11'd0;
+    if (bomb_cell_removed)
+      points_to_add = points_to_add + 11'd1;
     score_sum = {1'b0, score_q} + points_to_add;
   end
 
@@ -71,21 +76,18 @@ module score_combo (
       lines <= 8'd0;
       combo <= 4'd0;
     end else begin
-      if (clear_done) begin
-        if (lines_cleared != 0) begin
-          // Saturate the line count at 255 and the score at six decimal digits.
-          if (lines > (8'd255 - lines_cleared)) lines <= 8'd255;
-          else lines <= lines + lines_cleared;
-          if (piece_locked) combo <= next_combo;
-          if (score_sum > 21'd999999) score_q <= 20'd999999;
-          else score_q <= score_sum[19:0];
-        end else if (piece_locked) begin
-          // A lock that clears no rows breaks the consecutive-clear streak.
-          combo <= 4'd0;
-        end
-      end else if (piece_locked) begin
-        // The lock may arrive one cycle before line_clear reports its result.
-        combo <= 4'd0;
+      if (clear_done && (lines_cleared != 0)) begin
+        // Saturate the line count at 255.
+        if (lines > (8'd255 - lines_cleared)) lines <= 8'd255;
+        else lines <= lines + lines_cleared;
+      end
+      if (piece_locked) begin
+        if (clear_done && (lines_cleared != 0)) combo <= next_combo;
+        else combo <= 4'd0;
+      end
+      if (clear_done || bomb_cell_removed) begin
+        if (score_sum > 21'd999999) score_q <= 20'd999999;
+        else score_q <= score_sum[19:0];
       end
     end
   end
