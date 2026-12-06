@@ -237,6 +237,23 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 
 ## `powerup_controller` — `rtl/game/powerup_controller.v` — owner: Pornnapat
 
+Controller ordering (no port changes):
+- `rst` clears all state synchronously. `playing=0` clears charges, partial-line
+  credit, pending bomb and freeze state for the next game.
+- `clear_done` credits lines and `bomb_done` acknowledges a pending bomb even
+  during pause, since an in-flight LOCK/CLEAR/BOMB operation may finish then.
+- Credit precedes spending on the same clock. Whole awards above MAX_CHARGES
+  are discarded; the remainder below LINES_PER_CHARGE is retained.
+- Pause ignores action pulses and holds freeze time. Requests are not queued.
+- An eligible BOMB has priority over FREEZE on the same clock. A pending bomb
+  or active freeze cannot spend again or extend itself; an ignored busy request
+  does not prevent the other eligible power-up. Bomb and freeze may coexist.
+- FREEZE starts at FREEZE_LEN_S and expires on the fifth subsequent
+  `tick_second`; a tick on the activation edge does not shorten it. These are
+  shared game-second ticks, not a separate wall-clock timer.
+- `no_charge` is asserted for a rejected eligible action pulse, then cleared
+  on the next clock unless another rejected action arrives.
+
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
