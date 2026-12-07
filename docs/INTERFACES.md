@@ -284,7 +284,7 @@ Controller ordering (no port changes):
 | input | 1 | `pause` | level: in FALL ignore actions and hold the piece |
 | input | 1 | `chaos_reverse` | level: swap move_left/move_right |
 | input | 1 | `tick_fall` | 1-cycle pulse from timers |
-| input | 1 | `collide` | from collision for test_x/test_y/test_rot |
+| input | 1 | `collide` | from collision for test_x/test_y/test_rot; registered inside game_fsm and used one clock later (a move/rotate/fall is decided 2 clocks after its pulse, #34) |
 | input | [2:0] | `new_type` | from lfsr |
 | input | 1 | `bomb_req` | level from powerup_controller; served at a safe point in FALL |
 | input | 1 | `clear_shift_req` | 1-cycle pulse from line_clear |
@@ -298,9 +298,9 @@ Controller ordering (no port changes):
 | output | [1:0] | `piece_rot` |  |
 | output | [3:0] | `piece_x` |  |
 | output | [4:0] | `piece_y` |  |
-| output | [4:0] | `test_x` | signed, to collision |
-| output | [4:0] | `test_y` | to collision |
-| output | [1:0] | `test_rot` | to tetromino (test copy) |
+| output | [4:0] | `test_x` | registered; signed, to collision (follows piece_x outside a move check) |
+| output | [4:0] | `test_y` | registered; to collision |
+| output | [1:0] | `test_rot` | registered; to tetromino (test copy) |
 | output | 1 | `board_we` | 1-cycle: write one cell (lock = piece type, bomb = 0) |
 | output | [3:0] | `board_wx` |  |
 | output | [4:0] | `board_wy` |  |

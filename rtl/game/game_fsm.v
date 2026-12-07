@@ -57,6 +57,17 @@ module game_fsm (
   reg piece_locked_q;
   reg bomb_done_q;
   reg lfsr_step_q;
+  // Registered move check (timing, #34): a move/rotate/fall request is
+  // captured into test_* (chk 0), collision settles from registers and is
+  // captured in collide_q (chk 1), then the move is applied (chk 2).
+  reg [1:0] chk_q;
+  reg [1:0] act_q;
+  reg collide_q;
+
+  localparam ACT_ROT   = 2'd0;
+  localparam ACT_LEFT  = 2'd1;
+  localparam ACT_RIGHT = 2'd2;
+  localparam ACT_DOWN  = 2'd3;
 
   wire [15:0] cells;
   wire move_left_eff;
@@ -100,24 +111,6 @@ module game_fsm (
         legal_piece_type = `P_I;
     end
   endfunction
-
-  always @* begin
-    test_x = {1'b0, piece_x_q};
-    test_y = piece_y_q;
-    test_rot = piece_rot_q;
-
-    if (state_q == `S_FALL && !pause) begin
-      if (rotate) begin
-        test_rot = piece_rot_q + 2'd1;
-      end else if (move_left_eff && !move_right_eff) begin
-        test_x = {1'b0, piece_x_q} - 5'd1;
-      end else if (move_right_eff && !move_left_eff) begin
-        test_x = {1'b0, piece_x_q} + 5'd1;
-      end else if (tick_fall) begin
-        test_y = piece_y_q + 5'd1;
-      end
-    end
-  end
 
   always @* begin
     lock_x = {1'b0, piece_x_q} + {3'b000, cells[lock_cell_q*4 + 2 +: 2]};
@@ -164,7 +157,21 @@ module game_fsm (
       bomb_done_q <= 1'b0;
       bomb_cell_removed <= 1'b0;
       lfsr_step_q <= 1'b0;
+      chk_q <= 2'd0;
+      act_q <= ACT_ROT;
+      collide_q <= 1'b0;
+      test_x <= 5'd3;
+      test_y <= 5'd0;
+      test_rot <= 2'd0;
     end else begin
+      collide_q <= collide;
+      // Outside a move check, the test position follows the active piece
+      // (used by the spawn / game-over check).
+      if (chk_q == 2'd0) begin
+        test_x <= {1'b0, piece_x_q};
+        test_y <= piece_y_q;
+        test_rot <= piece_rot_q;
+      end
       start_clear_q <= 1'b0;
       piece_locked_q <= 1'b0;
       bomb_done_q <= 1'b0;
@@ -200,8 +207,12 @@ module game_fsm (
             lfsr_step_q <= 1'b1;
             spawn_stage_q <= 2'd1;
           end else if (spawn_stage_q == 2'd1) begin
+            // test_* now holds the new piece position.
             lfsr_step_q <= 1'b0;
             spawn_stage_q <= 2'd2;
+          end else if (spawn_stage_q == 2'd2) begin
+            // collision settles; collide_q is valid next cycle.
+            spawn_stage_q <= 2'd3;
           end else begin
             spawn_stage_q <= 2'd0;
             if (first_spawn_q) begin
@@ -209,7 +220,7 @@ module game_fsm (
               first_spawn_q <= 1'b0;
               lfsr_step_q <= 1'b1;
             end
-            if (collide) begin
+            if (collide_q) begin
               state_q <= `S_GAME_OVER;
             end else begin
               state_q <= `S_FALL;
@@ -218,27 +229,49 @@ module game_fsm (
         end
 
         `S_FALL: begin
-          if (!pause) begin
+          if (chk_q == 2'd1) begin
+            chk_q <= 2'd2;
+          end else if (chk_q == 2'd2) begin
+            chk_q <= 2'd0;
+            case (act_q)
+              ACT_ROT: begin
+                if (!collide_q)
+                  piece_rot_q <= test_rot;
+              end
+              ACT_LEFT, ACT_RIGHT: begin
+                if (!collide_q)
+                  piece_x_q <= test_x[3:0];
+              end
+              default: begin
+                if (collide_q) begin
+                  lock_cell_q <= 2'd0;
+                  state_q <= `S_LOCK;
+                end else begin
+                  piece_y_q <= test_y;
+                end
+              end
+            endcase
+          end else if (!pause) begin
             if (bomb_req) begin
               bomb_cell_q <= 4'd0;
               bomb_return_q <= 1'b1;
               state_q <= `S_BOMB;
             end else if (rotate) begin
-              if (!collide)
-                piece_rot_q <= piece_rot_q + 2'd1;
+              act_q <= ACT_ROT;
+              test_rot <= piece_rot_q + 2'd1;
+              chk_q <= 2'd1;
             end else if (move_left_eff && !move_right_eff) begin
-              if (!collide)
-                piece_x_q <= test_x[3:0];
+              act_q <= ACT_LEFT;
+              test_x <= {1'b0, piece_x_q} - 5'd1;
+              chk_q <= 2'd1;
             end else if (move_right_eff && !move_left_eff) begin
-              if (!collide)
-                piece_x_q <= test_x[3:0];
+              act_q <= ACT_RIGHT;
+              test_x <= {1'b0, piece_x_q} + 5'd1;
+              chk_q <= 2'd1;
             end else if (tick_fall) begin
-              if (collide) begin
-                lock_cell_q <= 2'd0;
-                state_q <= `S_LOCK;
-              end else begin
-                piece_y_q <= test_y;
-              end
+              act_q <= ACT_DOWN;
+              test_y <= piece_y_q + 5'd1;
+              chk_q <= 2'd1;
             end
           end
         end

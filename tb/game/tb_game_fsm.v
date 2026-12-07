@@ -92,12 +92,22 @@ module tb_game_fsm;
     end
   endtask
 
+  // A move/rotate/fall request is checked over three clocks: capture the
+  // test position, let collision settle into a register, then apply.
+  task finish_check;
+    begin
+      cycle;
+      cycle;
+    end
+  endtask
+
   task start_game;
     begin
       @(negedge clk);
       rotate = 1;
       cycle;
       rotate = 0;
+      cycle;
       cycle;
       cycle;
       cycle;
@@ -128,41 +138,59 @@ module tb_game_fsm;
     @(negedge clk); move_right = 1;
     cycle;
     move_right = 0;
+    finish_check;
     `CHECK(piece_x == 4'd4, "move right advances one column")
     chaos_reverse = 1;
     @(negedge clk); move_right = 1;
     cycle;
     move_right = 0;
+    finish_check;
     chaos_reverse = 0;
     `CHECK(piece_x == 4'd3, "chaos reverses horizontal controls")
     collide = 1;
     @(negedge clk); move_right = 1;
     cycle;
     move_right = 0;
+    finish_check;
     `CHECK(piece_x == 4'd3, "colliding move is cancelled")
     collide = 0;
 
     @(negedge clk); rotate = 1;
     cycle;
     rotate = 0;
+    finish_check;
     `CHECK(piece_rot == 2'd1, "valid rotation advances orientation")
     collide = 1;
     @(negedge clk); rotate = 1;
     cycle;
     rotate = 0;
+    finish_check;
     `CHECK(piece_rot == 2'd1, "colliding rotation is cancelled")
     collide = 0;
 
     @(negedge clk); tick_fall = 1;
     cycle;
     tick_fall = 0;
+    finish_check;
     `CHECK(piece_y == 5'd1 && game_state == `S_FALL, "fall tick advances one row")
+
+    // Registered check (#34): the test position is held in registers and
+    // collide is taken one clock later, not in the request cycle.
+    @(negedge clk); move_left = 1;
+    cycle;
+    move_left = 0;
+    `CHECK(test_x == 5'd2 && piece_x == 4'd3, "move request is captured into test_x")
+    collide = 1;
+    finish_check;
+    collide = 0;
+    `CHECK(piece_x == 4'd3, "move uses collide from the registered test position")
 
     // A blocked fall enters LOCK, which writes exactly four active cells.
     collide = 1;
     @(negedge clk); tick_fall = 1;
     cycle;
     tick_fall = 0;
+    finish_check;
     collide = 0;
     `CHECK(game_state == `S_LOCK, "blocked fall enters lock")
     for (i = 0; i < 4; i = i + 1) begin
@@ -183,6 +211,7 @@ module tb_game_fsm;
     clear_done = 0;
     `CHECK(game_state == `S_SPAWN, "clear completion returns to spawn")
     collide = 1;
+    cycle;
     cycle;
     cycle;
     cycle;
