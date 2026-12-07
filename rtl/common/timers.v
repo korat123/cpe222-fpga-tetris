@@ -31,6 +31,9 @@ module timers #(
   reg [3:0] effective_level;
   reg [5:0] fall_rate_units;
   reg [31:0] fall_period_clks;
+  // Timing (#34): the fall limit is registered, so a level/soft-drop/chaos
+  // change reaches the compare one clock later (no level math in that path).
+  reg [31:0] fall_limit_q;
 
   function [31:0] period_for_rate;
     input [5:0] rate_units;
@@ -81,7 +84,9 @@ module timers #(
       tick_pixel <= 1'b0;
       tick_fall <= 1'b0;
       tick_second <= 1'b0;
+      fall_limit_q <= FALL_BASE_CLKS - 1;
     end else begin
+      fall_limit_q <= fall_period_clks - 32'd1;
       // Pixel timing is always enabled, including during pause and freeze.
       if (pixel_count_q >= PIXEL_PERIOD_CLKS - 1) begin
         pixel_count_q <= 32'd0;
@@ -93,7 +98,7 @@ module timers #(
 
       if (pause || freeze_active) begin
         tick_fall <= 1'b0;
-      end else if (fall_count_q >= fall_period_clks - 1) begin
+      end else if (fall_count_q >= fall_limit_q) begin
         fall_count_q <= 32'd0;
         tick_fall <= 1'b1;
       end else begin
