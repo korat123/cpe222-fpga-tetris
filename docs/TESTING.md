@@ -47,7 +47,7 @@ Not yet tried on the board: level speed-up · bomb/freeze (needs #98) · chaos (
 ## Checks before opening or merging a PR
 1. **Local (before every push)** — same commands as CI: `python3 scripts/ci/check_layout.py` · Verilator lint (see [TOOLS.md](TOOLS.md)) · `bash scripts/sim/run_all.sh` → `result: OK`.
 2. **GitHub CI** — open the PR as Draft, wait for layout · lint · sim · synth to be green, then mark it ready. Merge only when green on the latest commit.
-3. **Vivado timing (every RTL change)** — CI cannot check it. Build, then open `build/out/timing_summary.rpt`: **WNS must be ≥ 0**. A green CI with WNS < 0 can still misbehave on the board.
+3. **Vivado timing (every RTL change)** — CI cannot check it. Build, then run `py scripts/vivado/check_timing.py` (reads `build/out/timing_summary.rpt`, prints the worst path, exits 1 if WNS < 0): **WNS must be ≥ 0**. A green CI with WNS < 0 can still misbehave on the board.
 4. **Board** — run the steps above for anything visible on the board, and again with a bitstream built from main after each merge.
 A bug found on the board gets a testbench case that fails first, then the fix.
 
