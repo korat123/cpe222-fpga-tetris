@@ -16,7 +16,7 @@ module vga_renderer (
   input  wire [2:0]    piece_type,
   input  wire [2:0]    next_type,
   input  wire [1:0]    piece_rot,
-  input  wire [3:0]    piece_x,
+  input  wire [4:0]    piece_x,       // signed: box may hang left of the board
   input  wire [4:0]    piece_y,
   input  wire [23:0]   score_bcd,
   input  wire [3:0]    level,
@@ -147,7 +147,7 @@ module vga_renderer (
             if (
               (piece_type != `P_EMPTY) &&
               (col == (
-                {28'd0, piece_x} +
+                {{27{piece_x[4]}}, piece_x} +
                 {30'd0, active_cells[4*k+2 +: 2]}
               )) &&
               (row == (

@@ -6,13 +6,50 @@ Before opening a PR, try a **mutation test**: break one line of your RTL on purp
 ## Results (finished testbenches)
 | Module | Testbench | Cases covered | Sim | Board |
 |---|---|---|---|---|
-| tetromino | tb_tetromino | all 28 type×rotation entries vs expected 4×4 masks · SRS clockwise rule (and 4 turns = start) · 4 distinct cells · 3×3 pieces stay in 3×3 box · type 0 = empty · 7 distinct spawn shapes | pass | — |
-| board_memory | tb_board_memory | reference model compared after every clock · single write appears after 1 edge · 4 corners by raw bit index · overwrite with 0, we = 0 · out-of-range writes ignored · shift bottom/middle/top row, row 0 empty, rows below unchanged · shift_row ≥ 20 ignored · shift beats same-cycle write · bomb-style 3×3 clear at corners (0,19) and (9,0) · reset clears all | pass | — |
-| collision | tb_collision | real tetromino ROM · hand cases: every wall/floor edge fits vs one step out, negative test_x (box hangs left), x = 15 / −16 and y = 31 never wrap, locked cell next to vs under the piece, all 7 non-zero cell values block, cells (0,0) and (9,19), 4-wide hole · exhaustive: 7 pieces × 4 rotations × 32 x × 32 y on an empty board vs reference model · 3000 random boards/positions vs reference model · 6/6 mutations caught | pass | — |
-| line_clear | tb_line_clear | real board_memory, shift forwarded direct and through 1 register · empty board · rows with holes only · 1/2/3/4 rows with partial rows above dropping · non-adjacent rows 19 + 17 · middle row · top row 0 · 5 scattered rows · start again while busy ignored · 25 random boards per forward mode vs reference model (final board, lines_cleared, number of shift_req) · monitor every clock: shift_req/done 1 cycle, shift_req only while busy, done when busy falls, one done per start · reset mid-run · 7/7 mutations caught | pass | — |
-| uart_rx | tb_uart_rx | `send_byte` drives rx bit by bit · 0x80/0x81/0xBF · back-to-back bytes · bad stop bit → rx_error then recovery · glitch < ½ bit ignored · reset mid-byte · rx_valid is 1 cycle | pass | — |
-| host_input | tb_host_input | real uart_rx in front · after reset keys 0 / link 0 · wrong headers dropped · key combos 0x89/0xBF/0x80 · steady heartbeat never times out · link lost while LEFT held → keys 0 + link 0 exactly TIMEOUT after last good byte (junk does not extend) · link returns · reset | pass | — |
-| button_control | tb_button_control | bouncing button → 1 pulse · board + host together → 1 move · L/R repeat at DELAY then RATE (clock-exact) · rotate no repeat · L+R no move · BTNC+SW1 bomb/freeze, SW1 flip while held → no pulse · host BOMB/FREEZE · link_ok 0 ignores host · release stops repeat · soft_drop level · SW15/SW2 debounced, glitch ignored · actions still sent while paused · reset | pass | — |
+| tetromino | tb_tetromino | all 28 type×rotation entries vs expected 4×4 masks · SRS clockwise rule (and 4 turns = start) · 4 distinct cells · 3×3 pieces stay in 3×3 box · type 0 = empty · 7 distinct spawn shapes | pass | pass 2026-12-08 (T7) |
+| board_memory | tb_board_memory | reference model compared after every clock · single write appears after 1 edge · 4 corners by raw bit index · overwrite with 0, we = 0 · out-of-range writes ignored · shift bottom/middle/top row, row 0 empty, rows below unchanged · shift_row ≥ 20 ignored · shift beats same-cycle write · bomb-style 3×3 clear at corners (0,19) and (9,0) · reset clears all | pass | pass 2026-12-08 (T7) |
+| collision | tb_collision | real tetromino ROM · hand cases: every wall/floor edge fits vs one step out, negative test_x (box hangs left), x = 15 / −16 and y = 31 never wrap, locked cell next to vs under the piece, all 7 non-zero cell values block, cells (0,0) and (9,19), 4-wide hole · exhaustive: 7 pieces × 4 rotations × 32 x × 32 y on an empty board vs reference model · 3000 random boards/positions vs reference model · 6/6 mutations caught | pass | pass 2026-12-08 (T7) |
+| line_clear | tb_line_clear | real board_memory, shift forwarded direct and through 1 register · empty board · rows with holes only · 1/2/3/4 rows with partial rows above dropping · non-adjacent rows 19 + 17 · middle row · top row 0 · 5 scattered rows · start again while busy ignored · 25 random boards per forward mode vs reference model (final board, lines_cleared, number of shift_req) · monitor every clock: shift_req/done 1 cycle, shift_req only while busy, done when busy falls, one done per start · reset mid-run · 7/7 mutations caught | pass | pass 2026-12-08 (T7) |
+| uart_rx | tb_uart_rx | `send_byte` drives rx bit by bit · 0x80/0x81/0xBF · back-to-back bytes · bad stop bit → rx_error then recovery · glitch < ½ bit ignored · reset mid-byte · rx_valid is 1 cycle | pass | pass 2026-12-08 (T7) |
+| host_input | tb_host_input | real uart_rx in front · after reset keys 0 / link 0 · wrong headers dropped · key combos 0x89/0xBF/0x80 · steady heartbeat never times out · link lost while LEFT held → keys 0 + link 0 exactly TIMEOUT after last good byte (junk does not extend) · link returns · reset | pass | pass 2026-12-08 (T7) |
+| button_control | tb_button_control | bouncing button → 1 pulse · board + host together → 1 move · L/R repeat at DELAY then RATE (clock-exact) · rotate no repeat · L+R no move · BTNC+SW1 bomb/freeze, SW1 flip while held → no pulse · host BOMB/FREEZE · link_ok 0 ignores host · release stops repeat · soft_drop level · SW15/SW2 debounced, glitch ignored · actions still sent while paused · reset | pass | pass 2026-12-08 (T7) |
+| game_fsm | tb_game_fsm | start menu → spawn → fall · pause ignores actions · move/reverse/rotate/fall, colliding move cancelled · **registered 3-clock move check (collide taken one clock after the request, #34)** · **signed box x: left move from 0 gives −1, not 15 (#23)** · lock writes 4 cells · clear forwards shifts · blocked spawn → game over · bomb 3×3 writes, occupied-cell count, returns to FALL | pass | pass 2026-12-08 (T7) |
+| timers | tb_timers | pixel period 4 · fall period per level, soft drop, chaos ×2 (registered limit, #34) · freeze/pause hold and resume the counter · normal/demo second | pass | fall speed pass 2026-12-08; level speed-up not yet |
+| vga_renderer | tb_vga_renderer | background, border, board cells, falling T in all rotations · **O at box x = −1 draws in columns 0–1 (#23)** | pass | pass 2026-12-08 (T7) |
+| tetris_top | tb_tetris_top | start → spawn → fall through real FSM, wall-rotation regression, lock 4 cells → clear → next piece · **O at box x = −1 and vertical I at −2 keep falling (#23)** · **7-seg pins CA..CG = seg a..g, live score (#26)** · **VGA_HS/VS registered** | pass | pass 2026-12-08 (T7) |
+
+## Board test 2026-12-08 (Nexys A7-100T + VGA monitor)
+Bitstreams built locally with Vivado 2024.2 (`create_project.tcl` then `build_bitstream.tcl`, separate sessions); not committed.
+
+| Bitstream | Source | WNS | Result on board |
+|---|---|---|---|
+| M | main `d067065` | −3.917 ns (661 failing endpoints) | steps 1–7 below OK · **bug:** O / vertical piece moved to the left wall vanished and a new piece spawned · picture looked broken · 7-seg unreadable ("15E…") |
+| T1–T3 | + #100 commits 1–3 | −2.296 → −1.294 → **+1.272 ns** | not tried (timing builds only) |
+| T5 | + #101 left-wall fix + registered VGA_HS/VS | **+1.398 ns** | steps 1–7 OK · left-wall bug gone · picture better · 7-seg still wrong |
+| T7 | + #101 7-seg pin order + live score + bomb read | **+0.584 ns**, 0 failing | steps 1–7 OK · **7-seg shows the live score** |
+
+Steps tried (M, T5, T7): 1 picture + board frame · 2 BTNU starts, piece falls by itself · 3 BTNL/BTNR/BTNU/BTND move, rotate, soft drop, no passing through walls or pieces, L at the right wall ·
+4 full row clears and score rises · 5 `bridge.py` keyboard play, LED15 on · 6 SW15 pause, SW0 reset · 7 stack to the top → game over.
+
+Bugs found on the board and the test that now reproduces each one (fails on the old code, passes after the fix):
+| Bug | Cause | Fix (PR) | Test |
+|---|---|---|---|
+| Piece vanishes at the left wall | O and vertical pieces have empty left box columns; touching the wall needs box x = −1/−2, but `piece_x` was 4-bit unsigned and wrapped to 15 → next fall locked off-board | `piece_x` → [4:0] signed in game_fsm, tetris_top, vga_renderer (#101) | tb_tetris_top, tb_game_fsm, tb_vga_renderer |
+| Broken picture | VGA_HS/VS came from counter compares straight to the pins and glitched | register VGA_HS/VS (#101). RGB stays combinational: registering it needs a pipelined renderer (~27 ns path, WNS −16.9 ns if registered at 100 MHz) | tb_tetris_top |
+| 7-seg unreadable | `seven_segment.seg` is {g..a} but was wired to {CA..CG} (reversed); top also showed the P2 constant 123456 | `{CG..CA} = seg`, live `score_bcd` (#101) | tb_tetris_top |
+| Timing fails (not visible yet, CI is green) | button → test position → collision over 600 bits → piece/state in one clock; y*10+x multiplies; level → fall period | registered 3-clock move check, mux lookups, registered fall limit (#100), bomb read (#101) | tb_game_fsm + Vivado WNS |
+
+Photos: [T7 — live score 001100 on the 7-seg](../media/board/20261208-t7-live-score-7seg.jpg) ·
+[ALL-preview (main + #101 + #98 + #96 merged locally, WNS +0.452 ns) — game over, score 000300](../media/board/20261208-all-preview-game-over.jpg)
+
+Not yet tried on the board: level speed-up · bomb/freeze (needs #98) · chaos (needs #96) · LED map (#96) · unplug the bridge while holding a key · demo timer SW2.
+
+## Checks before opening or merging a PR
+1. **Local (before every push)** — same commands as CI: `python3 scripts/ci/check_layout.py` · Verilator lint (see [TOOLS.md](TOOLS.md)) · `bash scripts/sim/run_all.sh` → `result: OK`.
+2. **GitHub CI** — open the PR as Draft, wait for layout · lint · sim · synth to be green, then mark it ready. Merge only when green on the latest commit.
+3. **Vivado timing (every RTL change)** — CI cannot check it. Build, then open `build/out/timing_summary.rpt`: **WNS must be ≥ 0**. A green CI with WNS < 0 can still misbehave on the board.
+4. **Board** — run the steps above for anything visible on the board, and again with a bitstream built from main after each merge.
+A bug found on the board gets a testbench case that fails first, then the fix.
 
 ## Planned test cases (CHAOTETRIS)
 Use small timer parameters in testbenches so they finish in < 120 s.

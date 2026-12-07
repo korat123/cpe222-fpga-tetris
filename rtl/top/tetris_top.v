@@ -108,7 +108,7 @@ module tetris_top (
   wire [2:0] piece_type;
   wire [2:0] next_type;
   wire [1:0] piece_rot;
-  wire [3:0] piece_x;
+  wire [4:0] piece_x;   // signed box x
   wire [4:0] piece_y;
   wire [4:0] test_x;
   wire [4:0] test_y;
@@ -254,6 +254,11 @@ module tetris_top (
   // VGA synchronization
   // ------------------------------------------------------------
   wire video_on;
+  wire hsync_c;
+  wire vsync_c;
+  wire [3:0] vga_r_c;
+  wire [3:0] vga_g_c;
+  wire [3:0] vga_b_c;
   wire [9:0] pixel_x;
   wire [9:0] pixel_y;
 
@@ -261,8 +266,8 @@ module tetris_top (
     .clk       (CLK100MHZ),
     .rst       (rst),
     .tick_pixel(tick_pixel),
-    .hsync     (VGA_HS),
-    .vsync     (VGA_VS),
+    .hsync     (hsync_c),
+    .vsync     (vsync_c),
     .video_on  (video_on),
     .pixel_x   (pixel_x),
     .pixel_y   (pixel_y)
@@ -299,10 +304,33 @@ module tetris_top (
     .chaos_remaining (3'd0),
     .paused          (pause),
 
-    .vga_r           (VGA_R),
-    .vga_g           (VGA_G),
-    .vga_b           (VGA_B)
+    .vga_r           (vga_r_c),
+    .vga_g           (vga_g_c),
+    .vga_b           (vga_b_c)
   );
+
+  // VGA sync output registers (board test 2026-12-08): hsync/vsync came
+  // from counter compares and glitched between clock edges, which an analog
+  // monitor sees as a torn/broken picture. They are now registered (10 ns
+  // later, 1/4 pixel). RGB stays combinational: the renderer is a ~27 ns
+  // path that only changes every 4 clocks (tick_pixel), so registering it at
+  // 100 MHz fails timing; it would need a pipelined renderer.
+  reg vga_hs_q;
+  reg vga_vs_q;
+  always @(posedge CLK100MHZ) begin
+    if (rst) begin
+      vga_hs_q <= 1'b1;
+      vga_vs_q <= 1'b1;
+    end else begin
+      vga_hs_q <= hsync_c;
+      vga_vs_q <= vsync_c;
+    end
+  end
+  assign VGA_R  = vga_r_c;
+  assign VGA_G  = vga_g_c;
+  assign VGA_B  = vga_b_c;
+  assign VGA_HS = vga_hs_q;
+  assign VGA_VS = vga_vs_q;
 
   // P2 diagnostics: LEDs[14:6] count accepted input actions; LED[5:0]
   // mirror host key bits {FREEZE, BOMB, SOFT_DROP, ROTATE, RIGHT, LEFT}.
@@ -323,18 +351,19 @@ module tetris_top (
 
   assign LED = {link_ok, press_count_q, host_keys};
 
-  // P2 display check: six decimal digits show 123456 on the board's 7-segment display.
+  // Show the live game score on the board's seven-segment display.
   wire [7:0] seg_an;
   wire [6:0] seg_pattern;
   seven_segment u_seven_segment (
     .clk      (CLK100MHZ),
     .rst      (rst),
-    .score_bcd(24'h123456),
+    .score_bcd(score_bcd),
     .an       (seg_an),
     .seg      (seg_pattern)
   );
 
-  assign {CA, CB, CC, CD, CE, CF, CG} = seg_pattern;
+  // seven_segment.seg is {g,f,e,d,c,b,a} (INTERFACES.md): CA = a = seg[0].
+  assign {CG, CF, CE, CD, CC, CB, CA} = seg_pattern;
   assign DP = 1'b1;
   assign AN = seg_an;
 
