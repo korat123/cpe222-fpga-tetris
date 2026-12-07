@@ -351,18 +351,19 @@ module tetris_top (
 
   assign LED = {link_ok, press_count_q, host_keys};
 
-  // P2 display check: six decimal digits show 123456 on the board's 7-segment display.
+  // Show the live game score on the board's seven-segment display.
   wire [7:0] seg_an;
   wire [6:0] seg_pattern;
   seven_segment u_seven_segment (
     .clk      (CLK100MHZ),
     .rst      (rst),
-    .score_bcd(24'h123456),
+    .score_bcd(score_bcd),
     .an       (seg_an),
     .seg      (seg_pattern)
   );
 
-  assign {CA, CB, CC, CD, CE, CF, CG} = seg_pattern;
+  // seven_segment.seg is {g,f,e,d,c,b,a} (INTERFACES.md): CA = a = seg[0].
+  assign {CG, CF, CE, CD, CC, CB, CA} = seg_pattern;
   assign DP = 1'b1;
   assign AN = seg_an;
 

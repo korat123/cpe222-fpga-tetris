@@ -213,6 +213,14 @@ module tb_tetris_top;
     cycle;
     `CHECK({VGA_HS, VGA_VS} == y[1:0], "VGA sync pins follow vga_sync one clock later")
 
+    // Board test 2026-12-08: the 7-seg showed garbage. seven_segment.seg is
+    // {g,f,e,d,c,b,a}, so CA must be seg[0] and CG seg[6]; it shows the score.
+    `CHECK(CA == dut.seg_pattern[0] && CB == dut.seg_pattern[1] &&
+           CF == dut.seg_pattern[5] && CG == dut.seg_pattern[6],
+           "seven-segment pins CA..CG map to seg a..g")
+    `CHECK(dut.u_seven_segment.score_bcd == dut.score_bcd,
+           "seven-segment display shows the live score")
+
     `TB_FINISH("tb_tetris_top")
   end
 endmodule
