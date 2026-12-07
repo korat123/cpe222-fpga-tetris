@@ -39,6 +39,8 @@ Bugs found on the board and the test that now reproduces each one (fails on the 
 | 7-seg unreadable | `seven_segment.seg` is {g..a} but was wired to {CA..CG} (reversed); top also showed the P2 constant 123456 | `{CG..CA} = seg`, live `score_bcd` (#101) | tb_tetris_top |
 | Timing fails (not visible yet, CI is green) | button → test position → collision over 600 bits → piece/state in one clock; y*10+x multiplies; level → fall period | registered 3-clock move check, mux lookups, registered fall limit (#100), bomb read (#101) | tb_game_fsm + Vivado WNS |
 
+Mutation check of these tests (put each bug back on purpose, run the tbs): renderer box x zero-extended instead of sign-extended → tb_vga_renderer fails · collision reads test_x as unsigned → tb_collision + tb_tetris_top fail · 7-seg pins reversed → tb_tetris_top fails · registered collide ignored → tb_game_fsm + tb_tetris_top fail · fall limit off by one → tb_timers fails. 5/5 caught. Registering the fall limit itself changes only timing (one clock later), so Vivado WNS checks it, not a testbench.
+
 Photos: [T7 — live score 001100 on the 7-seg](../media/board/20261208-t7-live-score-7seg.jpg) ·
 [ALL-preview (main + #101 + #98 + #96 merged locally, WNS +0.452 ns) — game over, score 000300](../media/board/20261208-all-preview-game-over.jpg)
 
