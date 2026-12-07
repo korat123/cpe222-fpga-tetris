@@ -75,6 +75,12 @@ module game_fsm (
   reg [5:0] bomb_x;
   reg [5:0] bomb_y;
   reg bomb_cell_valid;
+  // Timing (#34): one occupied bit per cell, then row/column muxes for the
+  // bomb read (no y*10+x multiply into the 600-bit board).
+  integer oi;
+  reg [`BOARD_W*`BOARD_H-1:0] occupied;
+  reg [`BOARD_W-1:0] bomb_row_bits;
+  reg bomb_cell_occupied;
   reg [4:0] lock_x;
   reg [4:0] lock_y;
 
@@ -119,6 +125,10 @@ module game_fsm (
     bomb_x = {piece_x_q[4], piece_x_q} + 6'd1 + {2'b00, (bomb_cell_q % 4'd3)};
     bomb_y = {1'b0, piece_y_q} + 6'd1 + {2'b00, (bomb_cell_q / 4'd3)};
     bomb_cell_valid = (bomb_x < `BOARD_W) && (bomb_y < `BOARD_H);
+    for (oi = 0; oi < `BOARD_W*`BOARD_H; oi = oi + 1)
+      occupied[oi] = |board[oi*`CELL_BITS +: `CELL_BITS];
+    bomb_row_bits = occupied[bomb_y[4:0]*`BOARD_W +: `BOARD_W];
+    bomb_cell_occupied = bomb_row_bits[bomb_x[3:0]];
 
     board_we = 1'b0;
     board_wx = 4'd0;
@@ -300,8 +310,7 @@ module game_fsm (
         end
 
         `S_BOMB: begin
-          if (bomb_cell_valid &&
-              (board[(bomb_y*`BOARD_W + bomb_x)*`CELL_BITS +: `CELL_BITS] != `P_EMPTY))
+          if (bomb_cell_valid && bomb_cell_occupied)
             bomb_cell_removed <= 1'b1;
           if (bomb_cell_q == 4'd8) begin
             bomb_done_q <= 1'b1;
