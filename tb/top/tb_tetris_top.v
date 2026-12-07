@@ -207,6 +207,13 @@ module tb_tetris_top;
     end
     `CHECK(dut.piece_x == 5'h1e, "vertical I stops at box x=-2 (column 0)")
 
+    // VGA pins are registered copies of the sync/renderer outputs.
+    @(negedge CLK100MHZ);
+    y = {dut.hsync_c, dut.vsync_c, dut.vga_r_c, dut.vga_g_c, dut.vga_b_c};
+    cycle;
+    `CHECK({VGA_HS, VGA_VS, VGA_R, VGA_G, VGA_B} == y[13:0],
+           "VGA pins follow sync/renderer one clock later")
+
     `TB_FINISH("tb_tetris_top")
   end
 endmodule

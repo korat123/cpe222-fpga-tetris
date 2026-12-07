@@ -254,6 +254,11 @@ module tetris_top (
   // VGA synchronization
   // ------------------------------------------------------------
   wire video_on;
+  wire hsync_c;
+  wire vsync_c;
+  wire [3:0] vga_r_c;
+  wire [3:0] vga_g_c;
+  wire [3:0] vga_b_c;
   wire [9:0] pixel_x;
   wire [9:0] pixel_y;
 
@@ -261,8 +266,8 @@ module tetris_top (
     .clk       (CLK100MHZ),
     .rst       (rst),
     .tick_pixel(tick_pixel),
-    .hsync     (VGA_HS),
-    .vsync     (VGA_VS),
+    .hsync     (hsync_c),
+    .vsync     (vsync_c),
     .video_on  (video_on),
     .pixel_x   (pixel_x),
     .pixel_y   (pixel_y)
@@ -299,10 +304,40 @@ module tetris_top (
     .chaos_remaining (3'd0),
     .paused          (pause),
 
-    .vga_r           (VGA_R),
-    .vga_g           (VGA_G),
-    .vga_b           (VGA_B)
+    .vga_r           (vga_r_c),
+    .vga_g           (vga_g_c),
+    .vga_b           (vga_b_c)
   );
+
+  // VGA output registers (board test 2026-12-08): the renderer and sync
+  // compares are combinational and glitch between clock edges; the monitor
+  // sees those glitches as a broken picture. Register all 14 pins together
+  // (1 clock = 1/4 pixel late, so the picture does not move).
+  reg [3:0] vga_r_q;
+  reg [3:0] vga_g_q;
+  reg [3:0] vga_b_q;
+  reg       vga_hs_q;
+  reg       vga_vs_q;
+  always @(posedge CLK100MHZ) begin
+    if (rst) begin
+      vga_r_q  <= 4'd0;
+      vga_g_q  <= 4'd0;
+      vga_b_q  <= 4'd0;
+      vga_hs_q <= 1'b1;
+      vga_vs_q <= 1'b1;
+    end else begin
+      vga_r_q  <= vga_r_c;
+      vga_g_q  <= vga_g_c;
+      vga_b_q  <= vga_b_c;
+      vga_hs_q <= hsync_c;
+      vga_vs_q <= vsync_c;
+    end
+  end
+  assign VGA_R  = vga_r_q;
+  assign VGA_G  = vga_g_q;
+  assign VGA_B  = vga_b_q;
+  assign VGA_HS = vga_hs_q;
+  assign VGA_VS = vga_vs_q;
 
   // P2 diagnostics: LEDs[14:6] count accepted input actions; LED[5:0]
   // mirror host key bits {FREEZE, BOMB, SOFT_DROP, ROTATE, RIGHT, LEFT}.
