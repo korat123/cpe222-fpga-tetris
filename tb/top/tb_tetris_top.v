@@ -162,6 +162,51 @@ module tb_tetris_top;
            "spawned active piece matches next_type shown before lock")
     `CHECK(dut.u_vga_renderer.next_type == dut.next_type,
            "VGA next-piece display receives next_type")
+
+    // Board test 2026-12-08: O (cells dx=1,2) at the left wall needs its box
+    // at x = -1. Moving there must keep the piece alive, not wrap to x=15.
+    wait_cycles = 0;
+    while (dut.game_state != 3'd2 && wait_cycles < 50) begin
+      cycle;
+      wait_cycles = wait_cycles + 1;
+    end
+    dut.u_board_memory.board_q = 600'd0;
+    dut.u_game_fsm.state_q = 3'd2;
+    dut.u_game_fsm.piece_type_q = 3'd2;
+    dut.u_game_fsm.piece_rot_q = 2'd0;
+    dut.u_game_fsm.piece_x_q = 0;
+    dut.u_game_fsm.piece_y_q = 5'd4;
+    cycle;
+    force dut.move_left = 1'b1;
+    cycle;
+    release dut.move_left;
+    repeat (3) cycle;
+    `CHECK(dut.piece_x == 5'h1f, "O moves to box x=-1 at the left wall")
+    force dut.move_left = 1'b1;
+    cycle;
+    release dut.move_left;
+    repeat (3) cycle;
+    `CHECK(dut.piece_x == 5'h1f, "O cannot move past the left wall")
+    force dut.tick_fall = 1'b1;
+    cycle;
+    release dut.tick_fall;
+    repeat (3) cycle;
+    `CHECK(dut.game_state == 3'd2 && dut.piece_y == 5'd5,
+           "O at the left wall keeps falling instead of locking off-board")
+
+    // Vertical I (rot1, cells dx=2) reaches the wall at box x=-2.
+    dut.u_game_fsm.piece_type_q = 3'd1;
+    dut.u_game_fsm.piece_rot_q = 2'd1;
+    dut.u_game_fsm.piece_x_q = 0;
+    cycle;
+    repeat (3) begin
+      force dut.move_left = 1'b1;
+      cycle;
+      release dut.move_left;
+      repeat (3) cycle;
+    end
+    `CHECK(dut.piece_x == 5'h1e, "vertical I stops at box x=-2 (column 0)")
+
     `TB_FINISH("tb_tetris_top")
   end
 endmodule

@@ -24,7 +24,7 @@ module game_fsm (
   output wire [2:0]    piece_type,
   output wire [2:0]    next_type,
   output wire [1:0]    piece_rot,
-  output wire [3:0]    piece_x,
+  output wire [4:0]    piece_x,       // signed: the 4x4 box may hang left of the board (-2..9)
   output wire [4:0]    piece_y,
   output reg  [4:0]    test_x,
   output reg  [4:0]    test_y,
@@ -46,7 +46,7 @@ module game_fsm (
   reg [2:0] piece_type_q;
   reg [2:0] next_type_q;
   reg [1:0] piece_rot_q;
-  reg [3:0] piece_x_q;
+  reg [4:0] piece_x_q;   // signed box x
   reg [4:0] piece_y_q;
   reg [1:0] lock_cell_q;
   reg [3:0] bomb_cell_q;
@@ -113,10 +113,10 @@ module game_fsm (
   endfunction
 
   always @* begin
-    lock_x = {1'b0, piece_x_q} + {3'b000, cells[lock_cell_q*4 + 2 +: 2]};
+    lock_x = piece_x_q + {3'b000, cells[lock_cell_q*4 + 2 +: 2]};
     lock_y = piece_y_q + {3'b000, cells[lock_cell_q*4 +: 2]};
 
-    bomb_x = {2'b00, piece_x_q} + 6'd1 + {2'b00, (bomb_cell_q % 4'd3)};
+    bomb_x = {piece_x_q[4], piece_x_q} + 6'd1 + {2'b00, (bomb_cell_q % 4'd3)};
     bomb_y = {1'b0, piece_y_q} + 6'd1 + {2'b00, (bomb_cell_q / 4'd3)};
     bomb_cell_valid = (bomb_x < `BOARD_W) && (bomb_y < `BOARD_H);
 
@@ -145,7 +145,7 @@ module game_fsm (
       piece_type_q <= `P_I;
       next_type_q <= `P_I;
       piece_rot_q <= 2'd0;
-      piece_x_q <= 4'd3;
+      piece_x_q <= 5'd3;
       piece_y_q <= 5'd0;
       lock_cell_q <= 2'd0;
       bomb_cell_q <= 4'd0;
@@ -168,7 +168,7 @@ module game_fsm (
       // Outside a move check, the test position follows the active piece
       // (used by the spawn / game-over check).
       if (chk_q == 2'd0) begin
-        test_x <= {1'b0, piece_x_q};
+        test_x <= piece_x_q;
         test_y <= piece_y_q;
         test_rot <= piece_rot_q;
       end
@@ -187,7 +187,7 @@ module game_fsm (
           if (rotate) begin
             piece_type_q <= legal_piece_type(new_type);
             piece_rot_q <= 2'd0;
-            piece_x_q <= 4'd3;
+            piece_x_q <= 5'd3;
             piece_y_q <= 5'd0;
             first_spawn_q <= 1'b1;
             spawn_stage_q <= 2'd0;
@@ -201,7 +201,7 @@ module game_fsm (
               piece_type_q <= legal_piece_type(next_type_q);
               next_type_q <= legal_piece_type(new_type);
               piece_rot_q <= 2'd0;
-              piece_x_q <= 4'd3;
+              piece_x_q <= 5'd3;
               piece_y_q <= 5'd0;
             end
             lfsr_step_q <= 1'b1;
@@ -240,7 +240,7 @@ module game_fsm (
               end
               ACT_LEFT, ACT_RIGHT: begin
                 if (!collide_q)
-                  piece_x_q <= test_x[3:0];
+                  piece_x_q <= test_x;
               end
               default: begin
                 if (collide_q) begin
@@ -262,11 +262,11 @@ module game_fsm (
               chk_q <= 2'd1;
             end else if (move_left_eff && !move_right_eff) begin
               act_q <= ACT_LEFT;
-              test_x <= {1'b0, piece_x_q} - 5'd1;
+              test_x <= piece_x_q - 5'd1;
               chk_q <= 2'd1;
             end else if (move_right_eff && !move_left_eff) begin
               act_q <= ACT_RIGHT;
-              test_x <= {1'b0, piece_x_q} + 5'd1;
+              test_x <= piece_x_q + 5'd1;
               chk_q <= 2'd1;
             end else if (tick_fall) begin
               act_q <= ACT_DOWN;

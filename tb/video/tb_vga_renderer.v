@@ -17,7 +17,7 @@ module tb_vga_renderer;
   reg [2:0] piece_type = 0;
   reg [2:0] next_type = 0;
   reg [1:0] piece_rot = 0;
-  reg [3:0] piece_x = 0;
+  reg [4:0] piece_x = 0;
   reg [4:0] piece_y = 0;
   reg [23:0] score_bcd = 0;
   reg [3:0] level = 0;
@@ -148,7 +148,7 @@ module tb_vga_renderer;
     // --------------------------------------------------
     board = 600'd0;
     piece_type = 3'd3;
-    piece_x = 4'd3;
+    piece_x = 5'd3;
     piece_y = 5'd4;
     piece_rot = 2'd0;
 
@@ -234,6 +234,23 @@ module tb_vga_renderer;
 
     check_pixel(BOARD_X + 10, BOARD_Y + 10,
                 12'h2de, "UI inputs do not override locked cells");
+
+    // Board test 2026-12-08: an O piece against the left wall has its 4x4 box
+    // at x = -1 (O cells use dx = 1, 2). It must draw in columns 0 and 1.
+    board = 600'd0;
+    piece_type = 3'd2;
+    piece_rot = 2'd0;
+    piece_x = 5'h1f;   // -1
+    piece_y = 5'd4;
+    check_pixel(BOARD_X + 0*CELL_SIZE + 10,
+                BOARD_Y + 4*CELL_SIZE + 10,
+                12'hfc1, "O at box x=-1 draws in column 0");
+    check_pixel(BOARD_X + 1*CELL_SIZE + 10,
+                BOARD_Y + 5*CELL_SIZE + 10,
+                12'hfc1, "O at box x=-1 draws in column 1");
+    check_pixel(BOARD_X + 2*CELL_SIZE + 10,
+                BOARD_Y + 4*CELL_SIZE + 10,
+                12'h013, "O at box x=-1 leaves column 2 empty");
 
     `TB_FINISH("tb_vga_renderer")
   end

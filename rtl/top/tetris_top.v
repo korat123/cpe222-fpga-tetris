@@ -108,7 +108,7 @@ module tetris_top (
   wire [2:0] piece_type;
   wire [2:0] next_type;
   wire [1:0] piece_rot;
-  wire [3:0] piece_x;
+  wire [4:0] piece_x;   // signed box x
   wire [4:0] piece_y;
   wire [4:0] test_x;
   wire [4:0] test_y;

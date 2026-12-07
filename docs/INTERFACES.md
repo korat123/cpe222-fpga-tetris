@@ -158,7 +158,7 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | input | [2:0] | `piece_type` | active piece |
 | input | [2:0] | `next_type` | next-piece preview |
 | input | [1:0] | `piece_rot` |  |
-| input | [3:0] | `piece_x` |  |
+| input | [4:0] | `piece_x` | signed box x (-2..9); sign-extend before adding dx |
 | input | [4:0] | `piece_y` |  |
 | input | [23:0] | `score_bcd` |  |
 | input | [3:0] | `level` |  |
@@ -296,7 +296,7 @@ Controller ordering (no port changes):
 | output | [2:0] | `piece_type` |  |
 | output | [2:0] | `next_type` |  |
 | output | [1:0] | `piece_rot` |  |
-| output | [3:0] | `piece_x` |  |
+| output | [4:0] | `piece_x` | signed x of the 4x4 box, -2..9: O and vertical pieces have empty left columns, so the box hangs left of the board to touch the wall |
 | output | [4:0] | `piece_y` |  |
 | output | [4:0] | `test_x` | registered; signed, to collision (follows piece_x outside a move check) |
 | output | [4:0] | `test_y` | registered; to collision |

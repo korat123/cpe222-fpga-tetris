@@ -25,7 +25,7 @@ module tb_game_fsm;
   wire [2:0]    piece_type;
   wire [2:0]    next_type;
   wire [1:0]    piece_rot;
-  wire [3:0]    piece_x;
+  wire [4:0]    piece_x;
   wire [4:0]    piece_y;
   wire [4:0]    test_x;
   wire [4:0]    test_y;
@@ -184,6 +184,18 @@ module tb_game_fsm;
     finish_check;
     collide = 0;
     `CHECK(piece_x == 4'd3, "move uses collide from the registered test position")
+
+    // Board test 2026-12-08: the box x is signed. A legal left move from
+    // column 0 must give -1 (5'h1f), not wrap to 15.
+    dut.piece_x_q = 5'd0;
+    cycle;
+    @(negedge clk); move_left = 1;
+    cycle;
+    move_left = 0;
+    finish_check;
+    `CHECK(piece_x == 5'h1f, "left move from box x=0 gives signed -1")
+    dut.piece_x_q = 5'd3;
+    cycle;
 
     // A blocked fall enters LOCK, which writes exactly four active cells.
     collide = 1;
