@@ -309,33 +309,26 @@ module tetris_top (
     .vga_b           (vga_b_c)
   );
 
-  // VGA output registers (board test 2026-12-08): the renderer and sync
-  // compares are combinational and glitch between clock edges; the monitor
-  // sees those glitches as a broken picture. Register all 14 pins together
-  // (1 clock = 1/4 pixel late, so the picture does not move).
-  reg [3:0] vga_r_q;
-  reg [3:0] vga_g_q;
-  reg [3:0] vga_b_q;
-  reg       vga_hs_q;
-  reg       vga_vs_q;
+  // VGA sync output registers (board test 2026-12-08): hsync/vsync came
+  // from counter compares and glitched between clock edges, which an analog
+  // monitor sees as a torn/broken picture. They are now registered (10 ns
+  // later, 1/4 pixel). RGB stays combinational: the renderer is a ~27 ns
+  // path that only changes every 4 clocks (tick_pixel), so registering it at
+  // 100 MHz fails timing; it would need a pipelined renderer.
+  reg vga_hs_q;
+  reg vga_vs_q;
   always @(posedge CLK100MHZ) begin
     if (rst) begin
-      vga_r_q  <= 4'd0;
-      vga_g_q  <= 4'd0;
-      vga_b_q  <= 4'd0;
       vga_hs_q <= 1'b1;
       vga_vs_q <= 1'b1;
     end else begin
-      vga_r_q  <= vga_r_c;
-      vga_g_q  <= vga_g_c;
-      vga_b_q  <= vga_b_c;
       vga_hs_q <= hsync_c;
       vga_vs_q <= vsync_c;
     end
   end
-  assign VGA_R  = vga_r_q;
-  assign VGA_G  = vga_g_q;
-  assign VGA_B  = vga_b_q;
+  assign VGA_R  = vga_r_c;
+  assign VGA_G  = vga_g_c;
+  assign VGA_B  = vga_b_c;
   assign VGA_HS = vga_hs_q;
   assign VGA_VS = vga_vs_q;
 
