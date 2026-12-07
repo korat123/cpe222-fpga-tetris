@@ -545,7 +545,7 @@ collide = |(oob | occ);   <span class="c">// OR-reduce of 8 bits</span></pre>
     </div>
     <div>
       <div class="panel" id="spChart"></div>
-      <p class="muted" style="font-size:.88rem;margin-top:10px"><span class="th">เลเวล = 1 + ⌊lines / 10⌋ สูงสุด 15 · COMBO: ชิ้นที่ลบแถวติดกันได้ +50 × combo, ชิ้นที่ล็อกโดยไม่ลบแถว → combo = 0 · timers เร่ง tick_fall ตามเลเวล, CHAOS ×2, FREEZE หยุด · กราฟเป็นค่าตัวอย่าง [TBD: ค่าจริงจาก timers]</span><span class="en">Level = 1 + ⌊lines / 10⌋, max 15 · COMBO: each consecutive clearing piece adds 50 × combo; a lock with no clear resets it · timers speeds up tick_fall per level, CHAOS doubles it, FREEZE stops it · chart values are illustrative [TBD: real rates from timers]</span></p>
+      <p class="muted" style="font-size:.88rem;margin-top:10px"><span class="th">เลเวล = 1 + ⌊lines / 10⌋ สูงสุด 15 · COMBO: ชิ้นที่ลบแถวติดกันได้ +50 × combo, ชิ้นที่ล็อกโดยไม่ลบแถว → combo = 0 · timers เร่ง tick_fall ตามเลเวล, CHAOS ×2, FREEZE หยุด · กราฟเป็นค่าจริงจาก timers.v: 500 ms ÷ (1 + 3 × (level − 1)) — soft drop +6 หน่วย</span><span class="en">Level = 1 + ⌊lines / 10⌋, max 15 · COMBO: each consecutive clearing piece adds 50 × combo; a lock with no clear resets it · timers speeds up tick_fall per level, CHAOS doubles it, FREEZE stops it · real values from timers.v: 500 ms ÷ (1 + 3 × (level − 1)); soft drop adds 6 units</span></p>
     </div>
   </div>
 </div></section>
@@ -704,7 +704,7 @@ function glossTip(){
 // ===== Behavioural model of the proposed hardware (JS stand-in for the Verilog) =====
 const W=10, H=20;
 const STATES=['START_MENU','SPAWN','FALL','LOCK','CLEAR','GAME_OVER'];
-const SPEED_MS=[1000,850,700,580,470,380,300,230,170,120,100]; // level 1..11+
+const SPEED_MS=[500,125,71,50,38,31,26,22,20,18,16]; // real: timers.v 500 ms / (1 + 3*(level-1)), level 1..11+
 const LINE_PTS=[0,100,300,500,800];
 function speedFor(level){ return SPEED_MS[Math.min(level-1,SPEED_MS.length-1)]; }
 
@@ -1451,10 +1451,10 @@ function initSeven(){
 function initScore(){
   let sb={score:0,lines:0,combo:0};
   const chart=$('#spChart'); const svg=s('svg',{viewBox:'0 0 560 230',width:'100%'}); chart.appendChild(svg);
-  const bars=SPEED_MS.map((ms,i)=>{ const x=50+i*45, hh=ms/1000*170; const r=s('rect',{x,y:190-hh,width:32,height:hh,rx:4,fill:'#26345a'},svg); s('text',{x:x+16,y:206,'text-anchor':'middle',fill:'#c6d0e8','font-size':11,class:'mono'},svg).textContent='L'+(i+1)+(i===10?'+':''); s('text',{x:x+16,y:185-hh,'text-anchor':'middle',fill:'#c6d0e8','font-size':10,class:'mono'},svg).textContent=ms; return r; });
+  const bars=SPEED_MS.map((ms,i)=>{ const x=50+i*45, hh=ms/500*170; const r=s('rect',{x,y:190-hh,width:32,height:hh,rx:4,fill:'#26345a'},svg); s('text',{x:x+16,y:206,'text-anchor':'middle',fill:'#c6d0e8','font-size':11,class:'mono'},svg).textContent='L'+(i+1)+(i===10?'+':''); s('text',{x:x+16,y:185-hh,'text-anchor':'middle',fill:'#c6d0e8','font-size':10,class:'mono'},svg).textContent=ms; return r; });
   s('text',{x:556,y:14,'text-anchor':'end',fill:'#a7b4d6','font-size':11,class:'mono'},svg).textContent='ms / row';
   function render(){ const lvl=Math.min(15,1+Math.floor(sb.lines/10)); const ms=speedFor(lvl); bars.forEach((b,i)=>b.setAttribute('fill',i===Math.min(lvl-1,10)?'#22d3ee':'#26345a'));
-    $('#spState').innerHTML=`score = <b>${sb.score}</b> &nbsp; lines = <b>${sb.lines}</b> &nbsp; combo = <b>${sb.combo}</b> &nbsp; level = min(15, 1 + ⌊${sb.lines}/10⌋) = <b>${lvl}</b><br>tick_fall ${L({th:'ประมาณทุก',en:'about every'})} <b>${ms} ms</b> <span class="dim">(${L({th:'ค่าตัวอย่าง',en:'illustrative'})})</span>`;
+    $('#spState').innerHTML=`score = <b>${sb.score}</b> &nbsp; lines = <b>${sb.lines}</b> &nbsp; combo = <b>${sb.combo}</b> &nbsp; level = min(15, 1 + ⌊${sb.lines}/10⌋) = <b>${lvl}</b><br>tick_fall ${L({th:'ประมาณทุก',en:'about every'})} <b>${ms} ms</b> <span class="dim">(timers.v)</span>`;
     $('#spLines').value=sb.lines; }
   [1,2,3,4].forEach(n=>$(`#sp${n}`).onclick=()=>{ sb.combo++; sb.score+=LINE_PTS[n]+50*sb.combo; sb.lines+=n; render(); $$('#spTable tr').forEach((r,i)=>r.classList.toggle('hl',i===n)); });
   $('#spLines').addEventListener('input',e=>{ sb.lines=+e.target.value; render(); });
@@ -1464,17 +1464,17 @@ function initScore(){
 
 // ===== Verification, risks, team, QA, glossary =====
 const VERIFY=[
-  {t:'UNIT TESTBENCHES',th:'ทุกโมดูลมี testbench ที่ตรวจตัวเอง พิมพ์ TB_PASS / TB_FAIL',en:'Every module has a self-checking testbench printing TB_PASS / TB_FAIL',c:{th:['17 testbench รันใน CI ทุก PR','ที่ตรวจจริงแล้ว: tetromino, board_memory, collision, line_clear, uart_rx, host_input, button_control, seven_segment, vga_sync','ที่เหลือยังเป็น stub [TBD]'],en:['17 testbenches run in CI on every PR','Real checks today: tetromino, board_memory, collision, line_clear, uart_rx, host_input, button_control, seven_segment, vga_sync','The rest are still stubs [TBD]']}},
+  {t:'UNIT TESTBENCHES',th:'ทุกโมดูลมี testbench ที่ตรวจตัวเอง พิมพ์ TB_PASS / TB_FAIL',en:'Every module has a self-checking testbench printing TB_PASS / TB_FAIL',c:{th:['17 testbench รันใน CI ทุก PR','เริ่มจาก: tetromino, board_memory, collision, line_clear, uart_rx, host_input, button_control, seven_segment, vga_sync','ครบทุกโมดูลแล้ว ไม่มี stub เหลือ (8 ธ.ค.) + เทสต์ใหม่จากบั๊กที่เจอบนบอร์ด'],en:['17 testbenches run in CI on every PR','First: tetromino, board_memory, collision, line_clear, uart_rx, host_input, button_control, seven_segment, vga_sync','Every module now has real checks, no stubs left (Dec 8) + new tests for the bugs found on the board']}},
   {t:'LINT + LAYOUT',th:'Verilator lint และตรวจตำแหน่งไฟล์ใน CI',en:'Verilator lint and a file-layout check in CI',c:{th:['ห้ามมี latch / clock จาก logic','ทุกไฟล์ default_nettype none','CI ต้องเขียวก่อน merge'],en:['No latches, no logic-generated clocks','default_nettype none in every file','CI must be green before merge']}},
   {t:'TEST-FIRST FIXES',th:'บั๊กต้องมี test ที่ fail ก่อนแก้ และลองใส่บั๊กดูว่า test จับได้',en:'Every bug fix starts with a failing test; mutation checks prove tests catch bugs',c:{th:['collision: กำแพง พื้น บล็อก','line_clear: 1–4 แถว แถวไม่ติดกัน','button_control: debounce + auto-repeat + host keys'],en:['collision: walls, floor, blocks','line_clear: 1–4 rows, non-adjacent rows','button_control: debounce + auto-repeat + host keys']}},
   {t:'BOARD BRING-UP',th:'2 ธ.ค.: bitstream ทดลองบนบอร์ดจริง ผ่านทุกข้อ',en:'Dec 2: experimental bitstream on the real board — every item passed',c:{th:['VGA 640×480 แถบสี 8 สี + กล่องเลื่อนได้','ปุ่ม/สวิตช์ → LED, 7-seg นับการกด','bridge.py → UART → LED15 ติด และดับเมื่อหยุดส่ง','Vivado timing ผ่าน WNS +3.5 ns'],en:['VGA 640×480 colour bars + a movable box','Buttons/switches → LEDs, 7-seg press counters','bridge.py → UART → LED15 on, off when the bridge stops','Vivado timing met, WNS +3.5 ns']}},
-  {t:'SYSTEM + DEMO',th:'testbench ระดับระบบและ checklist บนบอร์ด [TBD]',en:'System testbench and the board checklist [TBD]',c:{th:['สคริปต์กดปุ่มเล่น 1 รอบ แล้วตรวจ board + score (#27)','checklist บนบอร์ด P3/P4 (#28)','ซ้อมเดโม ≤ 7 นาที'],en:['Scripted button sequence plays one game, checks board + score (#27)','Board checklist for P3/P4 (#28)','Demo rehearsal ≤ 7 min']}},
+  {t:'FULL-GAME BOARD TEST',th:'8 ธ.ค.: เกมเต็มบนบอร์ดจริง เจอ 3 บั๊กที่ CI ไม่เห็น แก้แล้วพร้อมเทสต์',en:'Dec 8: the full game on the real board found 3 bugs CI could not see — fixed, each with a test',c:{th:['เล่นได้ครบ: เลื่อน หมุน ตกเร็ว ลบแถว คะแนน 7-seg คีย์บอร์ดผ่าน bridge, pause, reset, game over','บั๊ก: ชิ้นหายที่ขอบซ้าย (piece_x 4 bit วนเป็น 15) → piece_x 5 bit มีเครื่องหมาย','บั๊ก: ภาพแตก (HS/VS glitch) → register ขา sync · 7-seg อ่านไม่ออก (ขากลับด้าน) → ต่อ a..g ใหม่ + คะแนนจริง','timing: Vivado WNS −3.9 ns ทั้งที่ CI เขียว → แยกเช็คชน 3 จังหวะ + mux แทนการคูณ → +0.58 ns'+'<br><img src="../../media/board/20261208-t7-live-score-7seg.jpg" alt="board" style="max-height:170px;border-radius:8px;margin-top:6px">'],en:['Playable end to end: move, rotate, soft drop, line clear, 7-seg score, keyboard via bridge, pause, reset, game over','Bug: piece vanished at the left wall (4-bit piece_x wrapped to 15) → signed 5-bit piece_x','Bug: broken picture (HS/VS glitches) → registered sync pins · unreadable 7-seg (reversed pins) → a..g in order + live score','Timing: Vivado WNS −3.9 ns while CI was green → 3-step registered move check + muxes instead of multiplies → +0.58 ns'+'<br><img src="../../media/board/20261208-t7-live-score-7seg.jpg" alt="board" style="max-height:170px;border-radius:8px;margin-top:6px">']}},
 ];
 const RISKS=[
   {k:'core',th:['รวมระบบช้า (โมดูลหลักยังไม่เสร็จ)','ทำ board bring-up ไว้ก่อน (VGA, input, 7-seg ผ่านแล้ว) และล็อก port ใน INTERFACES.md'],en:['Late integration (core modules still in progress)','Board bring-up done early (VGA, input, 7-seg proven) and ports frozen in INTERFACES.md']},
   {k:'core',th:['bridge / laptop มีปัญหาวันเดโม','ปุ่มบนบอร์ดใช้ได้พร้อมกันเสมอ เป็นทางสำรอง'],en:['Bridge / laptop fails on demo day','Board buttons always work in parallel as the backup']},
   {k:'core',th:['ปุ่มเด้ง / สัญญาณไม่ sync','sync + debounce ที่ button_control ที่เดียว'],en:['Button bounce / unsynchronized inputs','Sync + debounce in button_control only']},
-  {k:'core',th:['Timing closure','clock เดียว + enable, line clear หลาย clock — bring-up ได้ WNS +3.5 ns'],en:['Timing closure','One clock + enables, multi-cycle line clear — bring-up met timing with WNS +3.5 ns']},
+  {k:'core',th:['Timing closure','clock เดียว + enable · เกมเต็มเคยติดลบ WNS −3.9 ns (CI ไม่ตรวจ timing) → แก้แล้ว +0.58 ns และมีสคริปต์ check_timing.py ให้เช็คก่อน PR'],en:['Timing closure','One clock + enables · the full game once failed at WNS −3.9 ns (CI does not check timing) → fixed to +0.58 ns, and check_timing.py now runs before a PR']},
   {k:'core',th:['กติกาไม่ชัด ทำให้แต่ละคนเดาต่างกัน','ตัดสินใน issue (#43, #16) แล้วบันทึกใน INTERFACES.md'],en:['Unclear rules make people guess differently','Decide in issues (#43, #16) and record them in INTERFACES.md']},
   {k:'core',th:['เวลาไม่พอ (ช่วงสอบ)','feature freeze ที่ P4, ส่วนเสริมอยู่ใน rtl/features/ ปิดได้ด้วย parameter'],en:['Running out of time (exam period)','Feature freeze at P4; optional features live in rtl/features/ and switch off by a parameter']},
 ];
