@@ -49,10 +49,14 @@ queued next-piece spawning, display wiring, game over and reset.
 
 - The real FSM and power-up controller dependencies are merged into main.
 - The BOMB per-cell scoring interface is present and connected.
-- Local layout check passes. Windows Application Control blocks Icarus and generated
-  Verilator executables, including outside the sandbox. Compilation is not a pass.
-- Run the Linux CI simulation and require `TB_PASS tb_tetris_top` before accepting
-  #27. Full-suite results will be recorded in the PR.
+- PR [#98](https://github.com/korat123/cpe222-fpga-tetris/pull/98), commit `374dbfb`:
+  Linux CI **layout, lint, sim and generic synthesis PASS**.
+  The [simulation job](https://github.com/korat123/cpe222-fpga-tetris/actions/runs/47780246627/job/146497181860)
+  reports `PASS tb_tetris_top` and `17 testbenches, 0 still stubs, result: OK`.
+  The system test runs in about three seconds, within the 120-second limit.
+- Local layout and Verilog-2001 RTL lint/system-test elaboration pass (nonfatal
+  warnings). Windows Application Control blocks Icarus and generated Verilator
+  executables, including outside the sandbox; simulation evidence is from Linux CI.
 - PR #90 remains a separate renderer change. Reconcile its interface when it lands.
 - LED mapping and chaos integration are separate teammate tasks; the existing
   diagnostic LED mapping and disabled chaos wiring are retained here.
