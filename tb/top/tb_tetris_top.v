@@ -84,7 +84,7 @@ module tb_tetris_top;
     force dut.rotate = 1'b1;
     cycle;
     release dut.rotate;
-    repeat (3) cycle;
+    repeat (4) cycle;  // spawn: place piece, step LFSR, settle collide, check
     `CHECK(dut.game_state == 3'd2 && dut.piece_y == 0,
            "start action spawns a piece at the top in FALL")
     `CHECK(dut.piece_type >= 1 && dut.piece_type <= 7,
@@ -95,6 +95,7 @@ module tb_tetris_top;
     force dut.tick_fall = 1'b1;
     cycle;
     release dut.tick_fall;
+    repeat (2) cycle;  // registered collision check (#34)
     `CHECK(dut.piece_y == 1, "tick_fall advances the active piece one row")
     repeat (2) cycle;
     `CHECK(dut.piece_y == 1, "piece holds position between fall ticks")
@@ -108,10 +109,10 @@ module tb_tetris_top;
     dut.u_game_fsm.piece_x_q = 4'd7;
     dut.u_game_fsm.piece_y_q = 5'd4;
     force dut.rotate = 1'b1;
-    #1;
-    `CHECK(dut.collide, "candidate rotation beyond wall is detected")
     cycle;
     release dut.rotate;
+    `CHECK(dut.test_rot == 2'd2 && dut.collide, "candidate rotation beyond wall is detected")
+    repeat (2) cycle;
     `CHECK(dut.piece_rot == 2'd1 && dut.piece_x == 4'd7,
            "wall collision cancels rotation without moving the piece")
 
@@ -130,6 +131,7 @@ module tb_tetris_top;
     force dut.tick_fall = 1'b1;
     cycle;
     release dut.tick_fall;
+    repeat (2) cycle;  // collide is sampled one clock after the request
     release dut.collide;
     `CHECK(dut.game_state == 3'd3, "blocked fall enters LOCK")
 

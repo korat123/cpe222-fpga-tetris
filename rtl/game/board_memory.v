@@ -34,6 +34,7 @@ module board_memory (
 
   reg [599:0] board_q;
   integer y;
+  integer x;
 
   always @(posedge clk) begin
     if (rst) begin
@@ -44,8 +45,12 @@ module board_memory (
         if (y <= shift_row)
           board_q[y*ROW_BITS +: ROW_BITS] <= board_q[(y-1)*ROW_BITS +: ROW_BITS];
       board_q[0 +: ROW_BITS] <= {ROW_BITS{1'b0}};
-    end else if (we && wx < `BOARD_W && wy < `BOARD_H) begin
-      board_q[(wy*`BOARD_W + wx)*`CELL_BITS +: `CELL_BITS] <= wdata;
+    end else if (we) begin
+      // Timing (#34): decode row and column separately (no wy*10+wx multiply).
+      for (y = 0; y < `BOARD_H; y = y + 1)
+        for (x = 0; x < `BOARD_W; x = x + 1)
+          if (wy == y[4:0] && wx == x[3:0])
+            board_q[(y*`BOARD_W + x)*`CELL_BITS +: `CELL_BITS] <= wdata;
     end
   end
 

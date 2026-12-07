@@ -21,23 +21,32 @@ module collision (
 );
 
   integer k;
+  integer i;
   reg signed [5:0] cell_x;
   reg        [5:0] cell_y;
-  reg        [8:0] cell_idx;   // y*10 + x, 0..199
+  reg      [199:0] occupied;   // 1 bit per cell: (x, y) = occupied[y*10 + x]
+  reg        [9:0] row_bits;   // the 10 occupancy bits of row cell_y
+
+  // Timing (#34): reduce each 3-bit cell to one occupied bit first, then pick
+  // the row and the column with plain muxes (no y*10+x multiply in the path).
+  always @* begin
+    for (i = 0; i < `BOARD_W * `BOARD_H; i = i + 1)
+      occupied[i] = |board[i*3 +: 3];
+  end
 
   always @* begin
     collide  = 1'b0;
     cell_x   = 6'sd0;
     cell_y   = 6'd0;
-    cell_idx = 9'd0;
+    row_bits = 10'd0;
     for (k = 0; k < 4; k = k + 1) begin
       cell_x = $signed({test_x[4], test_x}) + $signed({4'b0000, cells[4*k+2 +: 2]});
       cell_y = {1'b0, test_y} + {4'b0000, cells[4*k +: 2]};
       if (cell_x < 0 || cell_x > `BOARD_W - 1 || cell_y > `BOARD_H - 1) begin
         collide = 1'b1;
       end else begin
-        cell_idx = cell_y[4:0] * 4'd10 + {5'd0, cell_x[3:0]};
-        if (board[cell_idx*3 +: 3] != 3'd0)
+        row_bits = occupied[cell_y[4:0]*`BOARD_W +: `BOARD_W];
+        if (row_bits[cell_x[3:0]])
           collide = 1'b1;
       end
     end
