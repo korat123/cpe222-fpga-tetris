@@ -50,17 +50,19 @@ module line_clear #(
   assign lines_cleared = count_q;
 
   // is row row_q full? (all 10 cells non-zero)
+  // Timing (#34): find every full row in parallel, then pick row_q with a mux.
   integer x;
-  reg [8:0] cell_idx;   // row_q * 10 + x, 0..199
-  reg       row_is_full;
+  integer y;
+  reg [`BOARD_H-1:0] full_rows;
+  reg                row_is_full;
   always @* begin
-    cell_idx    = 9'd0;
-    row_is_full = 1'b1;
-    for (x = 0; x < `BOARD_W; x = x + 1) begin
-      cell_idx = row_q * 4'd10 + x[8:0];
-      if (board[cell_idx*3 +: 3] == 3'd0)
-        row_is_full = 1'b0;
+    for (y = 0; y < `BOARD_H; y = y + 1) begin
+      full_rows[y] = 1'b1;
+      for (x = 0; x < `BOARD_W; x = x + 1)
+        if (board[(y*`BOARD_W + x)*3 +: 3] == 3'd0)
+          full_rows[y] = 1'b0;
     end
+    row_is_full = (row_q < `BOARD_H) ? full_rows[row_q] : 1'b0;
   end
 
   always @(posedge clk) begin
