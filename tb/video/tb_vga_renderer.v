@@ -86,6 +86,20 @@ module tb_vga_renderer;
 
   always #5 clk = ~clk;
 
+  reg [11:0] pc;
+  reg [2:0]  saved_piece_type;               // colour read by read_pixel
+  task read_pixel;
+    input integer x;
+    input integer y;
+    begin
+      pixel_x = x;
+      pixel_y = y;
+      repeat (4) @(posedge clk);
+      #1;
+      pc = {vga_r, vga_g, vga_b};
+    end
+  endtask
+
   task check_pixel;
     input integer x;
     input integer y;
@@ -321,6 +335,65 @@ module tb_vga_renderer;
     check_pixel( 4*16 + 2, 16*16,      12'h8ef, "FREEZE S after a space");
     freeze_active = 1'b0;
     check_pixel( 2*16,     15*16,      12'h012, "FREEZE label hidden when inactive");
+
+    // FREEZE effect (mockup freeze-C, 2026-12-09): ice-blue empty cells, white-
+    // blue frame, icicles and frost on the board edge, falling 2x2 snowflakes
+    // on empty cells only.
+    begin : freeze_fx
+      integer x, y, flakes, wrong, fx, fy, f0, blocks_hit;
+      saved_piece_type = piece_type;
+      piece_type = 3'd0;
+      board = 600'd0;
+      for (x = 0; x < 10; x = x + 1) board[(10*10 + x)*3 +: 3] = 3'd1;   // row 10 full of I
+      freeze_active = 1'b1;
+      check_pixel(218,       100,        12'hbef, "freeze board frame white-blue");
+      check_pixel(551,       120,        12'hbef, "freeze NEXT frame white-blue");
+      check_pixel(221,       50,         12'hfff, "icicle root white at the top edge");
+      check_pixel(220,       50,         12'hfff, "frost in the top-left corner");
+      check_pixel(220,       151,        12'hcef, "frost on the left edge");
+      check_pixel(419,       153,        12'hcef, "frost on the right edge");
+      // Scan cell interiors of rows 2..5: only ice-blue or snow colours, some snow.
+      flakes = 0; wrong = 0; fx = -1; fy = -1;
+      for (y = 50 + 2*20 + 1; y < 50 + 6*20; y = y + 1)
+        for (x = 220 + 21; x < 220 + 179; x = x + 3) begin
+          if (((x - 220) % 20) != 0 && ((x - 220) % 20) != 19 &&
+              ((y - 50) % 20) != 0 && ((y - 50) % 20) != 19) begin
+            read_pixel(x, y);
+            if (pc == 12'hfff || pc == 12'hcef) begin
+              flakes = flakes + 1;
+              if (fx < 0 && ((y + 1 - 50) % 20) < 19) begin fx = x; fy = y; end
+            end else if (pc != 12'h135) wrong = wrong + 1;
+          end
+        end
+      `CHECK(wrong == 0, "freeze empty cells are ice blue (12'h135)")
+      `CHECK(flakes > 10, "snowflakes appear on empty cells")
+      // Next frame: the same flake is one pixel lower.
+      f0 = dut.frame_q;
+      read_pixel(5, 0);
+      read_pixel(5, 5);
+      `CHECK(dut.frame_q == f0 + 1, "frame counter steps when pixel_y returns to 0")
+      read_pixel(fx, fy + 1);
+      `CHECK(pc == 12'hfff || pc == 12'hcef, "snowflake moved down one pixel next frame")
+      // No snow on locked blocks.
+      blocks_hit = 0;
+      for (x = 220 + 4; x < 220 + 196; x = x + 2)   // skip the 3 px edge frost
+        if (((x - 220) % 20) != 0 && ((x - 220) % 20) != 19) begin
+          read_pixel(x, 50 + 10*20 + 9);
+          if (pc != 12'h2de) blocks_hit = blocks_hit + 1;
+        end
+      `CHECK(blocks_hit == 0, "locked blocks stay clear of snow")
+      // FREEZE during CHAOS: icy red cells by band, frame still white-blue.
+      chaos_reverse = 1'b1;
+      check_pixel(218,       100,        12'hbef, "freeze frame wins over the chaos frame");
+      read_pixel(230 + 1, 60);
+      `CHECK(pc == 12'h423 || pc == 12'hfff || pc == 12'hcef, "freeze + chaos empty cell top band 12'h423")
+      chaos_reverse = 1'b0;
+      freeze_active = 1'b0;
+      check_pixel(218,       100,        12'h79b, "normal frame when freeze ends");
+      check_pixel(230 + 1,   60 + 1,     12'h013, "normal empty cell when freeze ends");
+      piece_type = saved_piece_type;
+      board = 600'd0;
+    end
 
     // CHAOS: countdown, then REVERSE / FAST with seconds left.
     chaos_countdown = 5'd12;

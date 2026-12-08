@@ -228,6 +228,20 @@ module vga_renderer #(
     end
   endfunction
 
+  // FREEZE over the CHAOS theme: icy red empty cells by band.
+  function [11:0] ice_fire_empty;
+    input [2:0] b;
+    begin
+      case (b)
+        3'd0, 3'd1, 3'd2: ice_fire_empty = 12'h423;
+        3'd3, 3'd4:       ice_fire_empty = 12'h523;
+        3'd5:             ice_fire_empty = 12'h534;
+        3'd6:             ice_fire_empty = 12'h634;
+        default:          ice_fire_empty = 12'h734;
+      endcase
+    end
+  endfunction
+
   // Bomb sprite (mockup 3b-B): a rainbow disc with diagonal stripes, a white
   // rim and a spark on top, drawn inside one 20 px cell (offsets ox, oy).
   function [8:0] sq5;            // a*a for 0..19
@@ -319,9 +333,51 @@ module vga_renderer #(
   wire box_edge = (pixel_x < BOX_X0 + 10'd2) || (pixel_x >= BOX_X1 - 10'd2) ||
                   (pixel_y < BOX_Y0 + 10'd2) || (pixel_y >= box_y1 - 10'd2);
 
+  // ---- FREEZE effect geometry (mockup freeze-C) ----
+  // Frame counter: +1 each time pixel_y returns to 0 (one step per frame).
+  reg [9:0] frame_q;
+  reg       top_d;
+  always @(posedge clk) begin
+    if (rst) begin
+      frame_q <= 10'd0;
+      top_d   <= 1'b0;
+    end else begin
+      top_d <= (pixel_y == 10'd0);
+      if (pixel_y == 10'd0 && !top_d) frame_q <= frame_q + 10'd1;
+    end
+  end
+  // Snow: the screen is cut into 8x8 tiles that move down 1 px per frame;
+  // a hash of the tile picks whether it holds a 2x2 flake and where.
+  wire [9:0] snow_y = pixel_y - frame_q;
+  wire [9:0] snow_x = pixel_x + {9'd0, snow_y[4]};       // slight zig-zag
+  // Frost: icicles hang from the top edge in 4 px groups (lengths 2..9 px),
+  // short spikes on the side edges, and a triangle in each corner.
+  wire [5:0] ic_g   = bx[7:2];
+  wire [3:0] ic_len = 4'd2 + {1'b0, ic_g[0] ^ ic_g[3], ic_g[1] ^ ic_g[5], ic_g[2] ^ ic_g[4]};
+  wire       ic_on  = ((bx[1:0] == 2'd1) && (by < {5'd0, ic_len})) ||
+                      ((bx[1:0] == 2'd2) && (by + 9'd2 < {5'd0, ic_len}));
+  wire [6:0] fk     = by[8:2];
+  wire [1:0] fl_v   = {fk[1] ^ fk[4], fk[0] ^ fk[3]};
+  wire [1:0] fr_v   = {fk[2] ^ fk[5], fk[1] ^ fk[6]};
+  wire [1:0] fl_len = (fl_v == 2'd3) ? 2'd1 : fl_v + 2'd1;  // 1..3
+  wire [1:0] fr_len = (fr_v == 2'd3) ? 2'd1 : fr_v + 2'd1;
+  wire [7:0] bx_r   = 8'd199 - bx;
+  wire [8:0] by_b   = 9'd399 - by;
+  wire       fr_l   = (by[1:0] == 2'd1) && (bx < {6'd0, fl_len});
+  wire       fr_r   = (by[1:0] == 2'd3) && (bx_r < {6'd0, fr_len});
+  wire [7:0] c_ax   = (bx < 8'd100) ? bx : bx_r;
+  wire [8:0] c_ay   = (by < 9'd200) ? by : by_b;
+  wire [9:0] c_sum  = {2'b00, c_ax} + {1'b0, c_ay};
+  wire       corner = (c_ax < 8'd7) && (c_ay < 9'd7) && (c_sum < 10'd7);
+  wire       frost_w = (ic_on && by < 9'd2) || (corner && c_sum < 10'd4);
+  wire       frost_on = ic_on || fr_l || fr_r || corner;
+
   reg        s1_on, s1_inb, s1_frame, s1_innext, s1_nfrm, s1_gap, s1_ngap, s1_box, s1_edge;
   reg [4:0]  s1_ox, s1_oy;   // pixel offset inside the 20 px cell
   reg [2:0]  s1_band;        // 64 px band for the CHAOS theme
+  reg [6:0]  s1_scx, s1_scy; // snow tile
+  reg [2:0]  s1_slx, s1_sly; // pixel inside the snow tile
+  reg [1:0]  s1_frost;       // 0 none, 1 frost (light), 2 frost (white)
   reg [4:0]  s1_row;
   reg [3:0]  s1_col;
   reg [1:0]  s1_ncx, s1_ncy;
@@ -341,6 +397,11 @@ module vga_renderer #(
     s1_gap    <= cell_gap;
     s1_ox     <= {cxr, 2'b00} + {3'b000, bx[1:0]};
     s1_band   <= pixel_y[8:6];
+    s1_scx    <= snow_x[9:3];
+    s1_scy    <= snow_y[9:3];
+    s1_slx    <= snow_x[2:0];
+    s1_sly    <= snow_y[2:0];
+    s1_frost  <= !frost_on ? 2'd0 : frost_w ? 2'd2 : 2'd1;
     s1_oy     <= {cyr, 2'b00} + {3'b000, by[1:0]};
     s1_ngap   <= next_gap;
     s1_row    <= row;
@@ -383,6 +444,18 @@ module vga_renderer #(
         if (active_cells[4*ki+2 +: 2] == adx[1:0] && active_cells[4*ki +: 2] == ady[1:0])
           active_hit = 1'b1;
   end
+
+  // Snow flake: xor-shift hash of the tile; 1 tile in 8 holds a flake.
+  wire [13:0] sh0 = {s1_scy, s1_scx} ^ 14'h2a5b;
+  wire [13:0] sh1 = sh0 ^ {sh0[8:0], 5'd0};
+  wire [13:0] sh2 = sh1 ^ {7'd0, sh1[13:7]};
+  wire [13:0] sh  = sh2 ^ {sh2[10:0], 3'd0};
+  wire [2:0]  fl_ox = {1'b0, sh[5:4]} + {2'b00, sh[6]};    // 0..4
+  wire [2:0]  fl_oy = {1'b0, sh[9:8]} + {2'b00, sh[10]};
+  wire unused_sh = &{1'b0, sh[13], sh[11], sh[7], sh[3]};
+  wire        flake = (sh[2:0] == 3'd0) &&
+                      (s1_slx == fl_ox || s1_slx == fl_ox + 3'd1) &&
+                      (s1_sly == fl_oy || s1_sly == fl_oy + 3'd1);
 
   // Bomb cell and sprite colour.
   wire       bomb_hit = bomb_active && (s1_col == piece_x[3:0]) && (s1_row == piece_y);
@@ -571,6 +644,8 @@ module vga_renderer #(
   reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash;
   reg [11:0] s2_bcol;
   reg [2:0]  s2_band;
+  reg        s2_snow, s2_snow_w;
+  reg [1:0]  s2_frost;
   reg [7:0]  s2_ch, s2_bch;
   reg [3:0]  s2_csel;
   reg [2:0]  s2_gx, s2_gy, s2_bgx, s2_bgy;
@@ -591,6 +666,9 @@ module vga_renderer #(
     s2_bomb   <= bomb_hit && bomb_px;
     s2_bcol   <= bomb_col;
     s2_band   <= s1_band;
+    s2_snow   <= flake;
+    s2_snow_w <= sh[12];
+    s2_frost  <= s1_frost;
     s2_flash  <= flash_hit;
     s2_nhit   <= next_hit;
     s2_ch     <= ch;
@@ -624,6 +702,8 @@ module vga_renderer #(
   reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash;
   reg [11:0] s3_bcol;
   reg [2:0]  s3_band;
+  reg        s3_snow, s3_snow_w;
+  reg [1:0]  s3_frost;
   always @(posedge clk) begin
     if (rst) s3_on <= 1'b0;
     else     s3_on <= s2_on;
@@ -641,6 +721,9 @@ module vga_renderer #(
     s3_bomb   <= s2_bomb;
     s3_bcol   <= s2_bcol;
     s3_band   <= s2_band;
+    s3_snow   <= s2_snow;
+    s3_snow_w <= s2_snow_w;
+    s3_frost  <= s2_frost;
     s3_flash  <= s2_flash;
     s3_nhit   <= s2_nhit;
     s3_otext  <= s2_otext;
@@ -653,19 +736,24 @@ module vga_renderer #(
   // ==================================================================
   // Theme colours: normal blue, or the fire bands while CHAOS is on.
   wire [11:0] bg_c     = chaos_on ? fire_bg(s3_band)    : COLOR_BG;
-  wire [11:0] empty_c  = chaos_on ? fire_empty(s3_band) : COLOR_EMPTY;
-  wire [11:0] border_c = chaos_on ? 12'hf60             : COLOR_BORDER;
+  wire [11:0] empty_c  = freeze_active ? (chaos_on ? ice_fire_empty(s3_band) : 12'h135) :
+                         chaos_on ? fire_empty(s3_band) : COLOR_EMPTY;
+  wire [11:0] border_c = freeze_active ? 12'hbef : chaos_on ? 12'hf60 : COLOR_BORDER;
+  wire [11:0] snow_c   = s3_snow_w ? 12'hfff : 12'hcef;
 
   // Colour under the status box (board, frame, side text).
   reg [11:0] base_color;
   always @* begin
     if (s3_inb && s3_flash)
       base_color = 12'hfff;
+    else if (s3_inb && freeze_active && s3_frost != 2'd0)
+      base_color = (s3_frost == 2'd2) ? 12'hfff : 12'hcef;
     else if (s3_inb)
       base_color = s3_gap ? bg_c :
                    s3_bomb ? s3_bcol :
                    s3_active ? piece_color(piece_type) :
-                   (s3_cell != 3'd0) ? piece_color(s3_cell) : empty_c;
+                   (s3_cell != 3'd0) ? piece_color(s3_cell) :
+                   (freeze_active && s3_snow) ? snow_c : empty_c;
     else if (s3_frame)
       base_color = border_c;
     else if (s3_innext)
