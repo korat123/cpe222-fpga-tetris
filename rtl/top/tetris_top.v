@@ -422,15 +422,21 @@ module tetris_top (
   host_status u_host_status (
     .clk            (CLK100MHZ),
     .rst            (rst),
-    .line_clear     (clear_done && lines_cleared != 3'd0),
+    // lock_pending_q tells a piece's row scan from the post-bomb scan (no sound there).
+    .line_clear     (clear_done && lock_pending_q && lines_cleared != 3'd0),
+    .lock           (clear_done && lock_pending_q && lines_cleared == 3'd0),
     .explode        (bomb_done),
+    .combo          (combo),
+    .level          (level),
     .bomb           (bomb_active),
+    .freeze         (freeze_active),
     .chaos          (chaos_reverse | chaos_fast),
     .paused         (pause),
     .over           (game_state == `S_GAME_OVER),
     .menu           (game_state == `S_START_MENU),
     .playing        (playing),
     .chaos_countdown(chaos_countdown),
+    .chaos_remaining(chaos_remaining),
     .tx_busy        (status_busy),
     .tx_data        (status_byte),
     .tx_start       (status_start)

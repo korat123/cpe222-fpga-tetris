@@ -153,9 +153,14 @@ resulting interval; it is clamped to at least one clock.
 
 ## `host_status` — `rtl/io/host_status.v` — owner: Korat
 
-Game status for the laptop bridge (sound). Byte type by the top two bits:
-`00` event `{0000, explode, line_clear}` (sent as soon as the line is free; events are queued, never lost);
-`01` flags `{bomb, chaos, paused, over, menu, playing}` and `11` `{0, chaos_countdown}`, one of the two every `PERIOD_CLKS`, alternating.
+Game status for the laptop bridge (sound). Byte type by the top two bits (protocol v2):
+
+- `00` + `kind[2:0]` + `arg[2:0]`: event, sent as soon as the line is free. Each kind has its own
+  pending bit (none is lost); order when several wait: game over, explode, clear, level up, bomb start, freeze, lock.
+  kind 0 lock without a clear · 1 line clear (arg = combo after the clear, 7 = 7 or more) · 2 bomb start ·
+  3 bomb explodes · 4 FREEZE starts · 5 level up (only upwards, only while playing) · 6 game over.
+- `01` + `{bomb, chaos, paused, over, menu, playing}` and `11` + `{freeze, time[4:0]}` (time =
+  `chaos_remaining` while chaos runs, else `chaos_countdown`): one of the two every `PERIOD_CLKS`, alternating.
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -165,15 +170,20 @@ Game status for the laptop bridge (sound). Byte type by the top two bits:
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
 | input | 1 | `rst` | sync, active-high |
-| input | 1 | `line_clear` | 1-cycle pulse: rows were cleared (`clear_done && lines_cleared != 0`) |
+| input | 1 | `line_clear` | 1-cycle pulse: a piece cleared rows (`clear_done && lock_pending_q && lines_cleared != 0`; the post-bomb scan is not sent) |
+| input | 1 | `lock` | 1-cycle pulse: a piece locked and cleared nothing (`clear_done && lock_pending_q && lines_cleared == 0`) |
 | input | 1 | `explode` | 1-cycle pulse: a bomb went off (`bomb_done`) |
-| input | 1 | `bomb` | level: bomb is being steered (`bomb_active`) |
+| input | [3:0] | `combo` | from score_combo, read when the clear byte is sent (updated one clock after `clear_done`) |
+| input | [3:0] | `level` | from score_combo; a rise while playing sends level up |
+| input | 1 | `bomb` | level: bomb is being steered (`bomb_active`); rising edge sends bomb start |
+| input | 1 | `freeze` | level: `freeze_active`; rising edge sends FREEZE start |
 | input | 1 | `chaos` | level: `chaos_reverse \| chaos_fast` |
 | input | 1 | `paused` | level: SW15 pause |
-| input | 1 | `over` | level: game over |
+| input | 1 | `over` | level: game over; rising edge sends game over |
 | input | 1 | `menu` | level: start menu |
 | input | 1 | `playing` | level: a game is running |
 | input | [4:0] | `chaos_countdown` | seconds until the next chaos event |
+| input | [2:0] | `chaos_remaining` | seconds left in the active chaos event |
 | input | 1 | `tx_busy` | from uart_tx |
 | output | [7:0] | `tx_data` | byte for uart_tx, valid with `tx_start` |
 | output | 1 | `tx_start` | 1-cycle pulse to uart_tx |

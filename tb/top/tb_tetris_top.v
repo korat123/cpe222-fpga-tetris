@@ -26,7 +26,7 @@ module tb_tetris_top;
   reg [599:0] fixture, expected;
   reg [7:0] first_types_seen;
   integer trial;
-  integer before_lc, before_ex;
+  integer before_lc, before_ex, before_lk, before_bs;
 
   tetris_top dut (
     .CLK100MHZ(clk), .CPU_RESETN(reset_n), .BTNC(btn_c), .BTNU(btn_u),
@@ -39,15 +39,19 @@ module tb_tetris_top;
   wire       uart_out;
   wire [7:0] mon_data;
   wire       mon_valid, mon_err;
-  integer    lc_events = 0, ex_events = 0;
+  integer    lc_events = 0, ex_events = 0, lk_events = 0, bs_events = 0;
   reg  [7:0] last_flags = 8'h00;
+  reg  [2:0] last_clear_arg = 3'd0;
   uart_rx #(.CLKS_PER_BIT(8)) u_status_monitor (
     .clk(clk), .rst(!reset_n), .rx(uart_out), .rx_data(mon_data), .rx_valid(mon_valid), .rx_error(mon_err)
   );
   always @(posedge clk)
     if (mon_valid) begin
-      if (mon_data[7:6] == 2'b00 && mon_data[0]) lc_events = lc_events + 1;
-      if (mon_data[7:6] == 2'b00 && mon_data[1]) ex_events = ex_events + 1;
+      // protocol v2 event byte: 00 kind[2:0] arg[2:0]
+      if (mon_data[7:3] == 5'b00_000) lk_events = lk_events + 1;
+      if (mon_data[7:3] == 5'b00_001) begin lc_events = lc_events + 1; last_clear_arg = mon_data[2:0]; end
+      if (mon_data[7:3] == 5'b00_010) bs_events = bs_events + 1;
+      if (mon_data[7:3] == 5'b00_011) ex_events = ex_events + 1;
       if (mon_data[7:6] == 2'b01) last_flags = mon_data;
     end
   defparam dut.u_uart_tx.CLKS_PER_BIT = 8;
@@ -191,6 +195,7 @@ module tb_tetris_top;
       `CHECK(dut.board === expected, "one-to-four clears compact exact expected cells")
       cycles(400);
       `CHECK(lc_events == before_lc + 1, "line clear sends one sound event to the laptop")
+      `CHECK(last_clear_arg == 3'd1, "clear event carries the on-screen combo (1)")
       cycles(4000);
       `CHECK(last_flags == 8'b01_000001, "status byte reports playing")
       repeat (50) @(posedge clk); #1;   // score_bcd converts in ~21 clocks
@@ -240,6 +245,9 @@ module tb_tetris_top;
       @(negedge clk); dut.u_board_memory.board_q=fixture;
       before_count=bomb_count;
       before_ex=ex_events;
+      before_bs=bs_events;
+      before_lc=lc_events;
+      before_lk=lk_events;
       board_key(4); cycles(12);
       `CHECK(dut.bomb_active && dut.piece_x == cx[4:0] && dut.piece_y == by[4:0] + 5'd1,
              "BOMB turns the O into a bomb at its centre cell")
@@ -260,6 +268,8 @@ module tb_tetris_top;
       `CHECK(dut.total_lines == 6, "bomb does not count erased cells as lines")
       cycles(300);
       `CHECK(ex_events == before_ex + 1, "explosion sends one sound event to the laptop")
+      `CHECK(bs_events == before_bs + 1, "bomb start sends one sound event")
+      `CHECK(lc_events == before_lc && lk_events == before_lk, "the post-bomb row scan sends no clear/lock sound")
     end
   endtask
 
@@ -293,8 +303,11 @@ module tb_tetris_top;
     expected[(18*10+4)*3 +: 3]=`P_O; expected[(18*10+5)*3 +: 3]=`P_O;
     expected[(19*10+4)*3 +: 3]=`P_O; expected[(19*10+5)*3 +: 3]=`P_O;
     `CHECK(dut.board === expected, "locked O occupies exactly four floor cells")
+    before_lk = lk_events;
     await_clear;
     `CHECK(dut.score_bcd == 0 && dut.combo == 0, "non-clearing lock scores zero")
+    cycles(400);
+    `CHECK(lk_events == before_lk + 1, "lock without a clear sends one lock sound event")
 
     clear_case(1,24'h000150); clear_case(2,24'h000350);
     clear_case(3,24'h000550); clear_case(4,24'h000850);
