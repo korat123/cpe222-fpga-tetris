@@ -48,6 +48,24 @@ Photos: [T7 — live score 001100 on the 7-seg](../media/board/20261208-t7-live-
 
 **Board test 2026-12-09 (integration PR #106 = `INTEG-d16d6c2.bit`, WNS +0.462 ns):** game plays to GAME OVER; GAME OVER and PAUSED text are clear; score/level/lines/combo appear but the digits are **hard to read** (segments missing/garbled). Cause: the renderer's combinational path to the RGB pins is 56.9 ns (47 logic levels) but a pixel lasts 40 ns, so the colour has not settled (measured from the routed checkpoint with a temporary 40 ns max-delay; Vivado does not time unconstrained pins). Fix planned in the UI-hint PR (#56): shorter renderer paths.
 
+**Board test (UI hints #56 = `UI2-3a71dd6.bit`, WNS +0.721 ns):** thin bars after LEVEL/LINES/COMBO are gone (pipelined renderer), digits read clearly, START/PAUSED/GAME OVER boxes are easy to read, level speed follows the guideline curve, D-pad up no longer rotates (an old bridge.py copy was used at first). **Found:** no sign when a power-up is usable; BOMB spent a charge with no visible effect → READY label (`READY-c909feb.bit`) and steerable bomb (`BOMB-f28ecae.bit`).
+
+### Board checklist v2 (tick ✔ / ✘ on the board)
+| # | Check | Result |
+|---|---|---|
+| 1 | No charge: BOMB/FREEZE/X/Y grey, CLEAR 5 LINES shown, no READY | |
+| 2 | After 5 lines: READY (yellow) next to the charge slots, BOMB rainbow letters, FREEZE/Y ice blue | |
+| 3 | BTNC tap moves the arrow BOMB ↔ FREEZE; hold 0.4 s uses the selected one | |
+| 4 | Controller X / keyboard B: piece turns into a round rainbow bomb at its centre | |
+| 5 | Bomb moves left/right, soft drop works, rotate (A / BTNU) does nothing | |
+| 6 | Bomb lands on blocks: white 3x3 flash ~0.25 s, then that 3x3 is empty, score +1 per cell | |
+| 7 | Bomb on the floor and at the left/right wall: only cells inside the board vanish | |
+| 8 | After the blast the same piece starts again at the top; NEXT unchanged | |
+| 9 | Pressing BOMB again while the bomb falls does nothing and keeps the charges | |
+| 10 | SW15 pause while the bomb falls: it stops, then continues | |
+| 11 | CHAOS reverse while the bomb falls: left/right swapped | |
+| 12 | FREEZE (Y): bomb/piece stops falling 5 s, FREEZE 4 S countdown shown | |
+
 Not yet tried on the board: level speed-up · bomb/freeze (needs #98) · chaos (needs #96) · LED map (#96) · unplug the bridge while holding a key · demo timer SW2.
 
 ## Checks before opening or merging a PR
