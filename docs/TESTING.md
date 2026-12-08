@@ -39,6 +39,8 @@ Bugs found on the board and the test that now reproduces each one (fails on the 
 | 7-seg unreadable | `seven_segment.seg` is {g..a} but was wired to {CA..CG} (reversed); top also showed the P2 constant 123456 | `{CG..CA} = seg`, live `score_bcd` (#101) | tb_tetris_top |
 | Timing fails (not visible yet, CI is green) | button → test position → collision over 600 bits → piece/state in one clock; y*10+x multiplies; level → fall period | registered 3-clock move check, mux lookups, registered fall limit (#100), bomb read (#101) | tb_game_fsm + Vivado WNS |
 
+Mutation check of these tests (put each bug back on purpose, run the tbs): renderer box x zero-extended instead of sign-extended → tb_vga_renderer fails · collision reads test_x as unsigned → tb_collision + tb_tetris_top fail · 7-seg pins reversed → tb_tetris_top fails · registered collide ignored → tb_game_fsm + tb_tetris_top fail · fall limit off by one → tb_timers fails. 5/5 caught. Registering the fall limit itself changes only timing (one clock later), so Vivado WNS checks it, not a testbench.
+
 Photos: [T7 — live score 001100 on the 7-seg](../media/board/20261208-t7-live-score-7seg.jpg) ·
 [ALL-preview (main + #101 + #98 + #96 merged locally, WNS +0.452 ns) — game over, score 000300](../media/board/20261208-all-preview-game-over.jpg)
 
@@ -47,7 +49,7 @@ Not yet tried on the board: level speed-up · bomb/freeze (needs #98) · chaos (
 ## Checks before opening or merging a PR
 1. **Local (before every push)** — same commands as CI: `python3 scripts/ci/check_layout.py` · Verilator lint (see [TOOLS.md](TOOLS.md)) · `bash scripts/sim/run_all.sh` → `result: OK`.
 2. **GitHub CI** — open the PR as Draft, wait for layout · lint · sim · synth to be green, then mark it ready. Merge only when green on the latest commit.
-3. **Vivado timing (every RTL change)** — CI cannot check it. Build, then open `build/out/timing_summary.rpt`: **WNS must be ≥ 0**. A green CI with WNS < 0 can still misbehave on the board.
+3. **Vivado timing (every RTL change)** — CI cannot check it. Build, then run `py scripts/vivado/check_timing.py` (reads `build/out/timing_summary.rpt`, prints the worst path, exits 1 if WNS < 0): **WNS must be ≥ 0**. A green CI with WNS < 0 can still misbehave on the board.
 4. **Board** — run the steps above for anything visible on the board, and again with a bitstream built from main after each merge.
 A bug found on the board gets a testbench case that fails first, then the fix.
 

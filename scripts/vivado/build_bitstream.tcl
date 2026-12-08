@@ -9,4 +9,5 @@ open_run impl_1
 file mkdir [file join $root build out]
 report_timing_summary -file [file join $root build out timing_summary.rpt]
 file copy -force [glob [file join $root build vivado tetris.runs impl_1 *.bit]] [file join $root build out tetris_top.bit]
-puts "Bitstream: [file join $root build out tetris_top.bit]  (check WNS >= 0 in build/out/timing_summary.rpt)"
+puts "Bitstream: [file join $root build out tetris_top.bit]"
+puts "Next: py scripts/vivado/check_timing.py   (fails if WNS < 0)"

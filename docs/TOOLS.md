@@ -29,6 +29,7 @@ when you are debugging.
    py -m pip install pygame pyserial
    ```
 4. **Vivado**: see `scripts/vivado/` and CONTRIBUTING §5. Never commit the Vivado project; it lives in `build/`.
+   After `build_bitstream.tcl`, run `py scripts/vivado/check_timing.py` — it exits 1 if timing fails (WNS < 0).
 
 ## 3. Run the tests
 Run these in **Git Bash** from the repo folder.
