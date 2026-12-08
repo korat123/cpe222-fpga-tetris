@@ -5,11 +5,11 @@
 // Pipeline (board test 2026-12-09): v4 drove RGB combinationally, so at each
 // 16 px tile edge the new column (fast path) met the old character (slow path)
 // for ~20 ns and a thin bar appeared after LEVEL/LINES/COMBO. v5 computes the
-// colour in three registered stages at 100 MHz and drives RGB from a flip-flop:
-//   S1 geometry (cell row/col, tile, box flags)  -> S2 lookups (board cell,
-//   piece hits, characters) -> S3 glyph bits + colour -> rgb_q -> pins.
-// pixel_x/pixel_y hold for 4 clocks (tick_pixel), so the 3-clock latency shows
-// each pixel for a full, glitch-free pixel time, 3/4 pixel after HS/VS.
+// colour in four registered stages at 100 MHz and drives RGB from a flip-flop:
+//   S1 geometry (cell row/col, tile, box flags) -> S2 board row, piece hits,
+//   characters -> S3 board column, glyph bits -> S4 colour = rgb_q -> pins.
+// pixel_x/pixel_y hold for 4 clocks (tick_pixel), so the 4-clock latency shows
+// each pixel for a full, glitch-free pixel time, one pixel after HS/VS.
 // Text: 16 px tiles (5x7 glyph at 2x), tile = pixel_x[9:4], pixel_y[8:4];
 // box titles: 32 px tiles (glyph at 4x).
 `default_nettype none
@@ -296,16 +296,12 @@ module vga_renderer (
   // ==================================================================
   // S2: board cell, piece hits and characters.
   // ==================================================================
-  reg [29:0] row_cells;
-  reg [2:0]  cell_type;
+  reg [29:0] row_cells;       // S2 picks the board row, S3 the column
   integer ri;
   always @* begin
     row_cells = 30'd0;
     for (ri = 0; ri < `BOARD_H; ri = ri + 1)
       if (s1_row == ri[4:0]) row_cells = board[ri*30 +: 30];
-    cell_type = 3'd0;
-    for (ri = 0; ri < `BOARD_W; ri = ri + 1)
-      if (s1_col == ri[3:0]) cell_type = row_cells[ri*3 +: 3];
   end
 
   wire [15:0] active_cells;
@@ -461,7 +457,8 @@ module vga_renderer (
   end
 
   reg        s2_on, s2_inb, s2_frame, s2_innext, s2_nfrm, s2_gap, s2_ngap, s2_box, s2_edge;
-  reg [2:0]  s2_cell;
+  reg [29:0] s2_rowc;
+  reg [3:0]  s2_col;
   reg        s2_active, s2_nhit, s2_otext;
   reg [7:0]  s2_ch, s2_bch;
   reg [2:0]  s2_csel, s2_gx, s2_gy, s2_bgx, s2_bgy;
@@ -476,7 +473,8 @@ module vga_renderer (
     s2_ngap   <= s1_ngap;
     s2_box    <= s1_box;
     s2_edge   <= s1_edge;
-    s2_cell   <= cell_type;
+    s2_rowc   <= row_cells;
+    s2_col    <= s1_col;
     s2_active <= active_hit;
     s2_nhit   <= next_hit;
     s2_ch     <= ch;
@@ -490,28 +488,61 @@ module vga_renderer (
   end
 
   // ==================================================================
-  // S3: glyph bits and final colour.
+  // S3: board column, glyph bits.
   // ==================================================================
+  reg [2:0] cell_type;
+  integer ci;
+  always @* begin
+    cell_type = 3'd0;
+    for (ci = 0; ci < `BOARD_W; ci = ci + 1)
+      if (s2_col == ci[3:0]) cell_type = s2_rowc[ci*3 +: 3];
+  end
   wire [4:0] grow    = glyph_row(s2_ch, s2_gy);
   wire       text_on = (s2_gx < 3'd5) && (s2_gy < 3'd7) && grow[3'd4 - s2_gx];
   wire [4:0] brow    = glyph_row(s2_bch, s2_bgy);
   wire       big_on  = (s2_bgx < 3'd5) && (s2_bgy < 3'd7) && brow[3'd4 - s2_bgx];
 
+  reg        s3_on, s3_inb, s3_frame, s3_innext, s3_nfrm, s3_gap, s3_ngap, s3_box, s3_edge;
+  reg [2:0]  s3_cell, s3_csel;
+  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big;
+  always @(posedge clk) begin
+    if (rst) s3_on <= 1'b0;
+    else     s3_on <= s2_on;
+    s3_inb    <= s2_inb;
+    s3_frame  <= s2_frame;
+    s3_innext <= s2_innext;
+    s3_nfrm   <= s2_nfrm;
+    s3_gap    <= s2_gap;
+    s3_ngap   <= s2_ngap;
+    s3_box    <= s2_box;
+    s3_edge   <= s2_edge;
+    s3_cell   <= cell_type;
+    s3_csel   <= s2_csel;
+    s3_active <= s2_active;
+    s3_nhit   <= s2_nhit;
+    s3_otext  <= s2_otext;
+    s3_text   <= text_on;
+    s3_big    <= big_on;
+  end
+
+  // ==================================================================
+  // S4: final colour -> rgb_q.
+  // ==================================================================
   // Colour under the status box (board, frame, side text).
   reg [11:0] base_color;
   always @* begin
-    if (s2_inb)
-      base_color = s2_gap ? COLOR_BG :
-                   s2_active ? piece_color(piece_type) :
-                   (s2_cell != 3'd0) ? piece_color(s2_cell) : COLOR_EMPTY;
-    else if (s2_frame)
+    if (s3_inb)
+      base_color = s3_gap ? COLOR_BG :
+                   s3_active ? piece_color(piece_type) :
+                   (s3_cell != 3'd0) ? piece_color(s3_cell) : COLOR_EMPTY;
+    else if (s3_frame)
       base_color = COLOR_BORDER;
-    else if (s2_innext)
-      base_color = (s2_nhit && !s2_ngap) ? piece_color(next_type) : COLOR_EMPTY;
-    else if (s2_nfrm)
+    else if (s3_innext)
+      base_color = (s3_nhit && !s3_ngap) ? piece_color(next_type) : COLOR_EMPTY;
+    else if (s3_nfrm)
       base_color = COLOR_BORDER;
-    else if (text_on && !s2_otext)
-      base_color = text_color(s2_csel);
+    else if (s3_text && !s3_otext)
+      base_color = text_color(s3_csel);
     else
       base_color = COLOR_BG;
   end
@@ -522,11 +553,11 @@ module vga_renderer (
   wire [11:0] dimmed = {2'b00, base_color[11:10], 2'b00, base_color[7:6], 2'b00, base_color[3:2]} + 12'h012;
   reg  [11:0] pixel_color;
   always @* begin
-    if (!s2_on)
+    if (!s3_on)
       pixel_color = 12'h000;
-    else if (s2_box)
-      pixel_color = (s2_edge || big_on) ? text_color(C_STATUS) :
-                    (text_on && s2_otext) ? text_color(C_WHITE) : dimmed;
+    else if (s3_box)
+      pixel_color = (s3_edge || s3_big) ? text_color(C_STATUS) :
+                    (s3_text && s3_otext) ? text_color(C_WHITE) : dimmed;
     else
       pixel_color = base_color;
   end
