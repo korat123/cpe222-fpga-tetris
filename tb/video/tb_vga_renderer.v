@@ -283,18 +283,30 @@ module tb_vga_renderer;
     check_pixel( 4*16,      6*16,      12'h346, "charge slot 3 empty outline");
     check_pixel( 4*16 + 4,  6*16 + 4,  12'h012, "charge slot 3 empty inside");
     check_pixel( 1*16 + 2,  8*16,      12'hfff, "arrow points at BOMB");
-    check_pixel( 2*16,      8*16,      12'hfff, "selected BOMB is white");
-    check_pixel( 2*16,      9*16,      12'h8ab, "unselected FREEZE is dim");
+    // Ready (mockup 3b-A, 2026-12-09): READY next to the charges, BOMB in
+    // rainbow letters, FREEZE and Y in ice blue, X white.
+    check_pixel( 8*16,      6*16,      12'hfc1, "READY shown next to the charges");
+    check_pixel( 2*16,      8*16,      12'hf22, "ready BOMB letter B red");
+    check_pixel( 3*16 + 2,  8*16,      12'hf81, "ready BOMB letter O orange");
+    check_pixel( 4*16,      8*16,      12'hfe2, "ready BOMB letter M yellow");
+    check_pixel( 5*16,      8*16,      12'h2d4, "ready BOMB letter B green");
+    check_pixel( 2*16,      9*16,      12'h8ef, "ready FREEZE ice blue");
+    check_pixel( 9*16,      8*16,      12'hfff, "controller key X white");
+    check_pixel( 9*16,      9*16,      12'h8ef, "controller key Y ice blue");
     check_pixel( 2*16 + 2, 12*16,      12'h012, "no earn hint while charges > 0");
-    check_pixel( 9*16,      8*16,      12'hfff, "controller key X next to selected BOMB");
-    check_pixel( 9*16,      9*16,      12'h8ab, "controller key Y dim when FREEZE not selected");
     check_pixel( 2*16 + 2, 10*16,      12'h012, "no SW1 SELECT line any more");
     select_level = 1'b1;
     check_pixel( 1*16 + 2,  9*16,      12'hfff, "arrow points at FREEZE");
-    check_pixel( 2*16,      9*16,      12'hfff, "selected FREEZE is white");
     check_pixel( 1*16 + 2,  8*16,      12'h012, "no arrow at BOMB");
+    check_pixel( 2*16,      8*16,      12'hf22, "BOMB keeps its ready colour when not selected");
     charges = 4'd0;
     check_pixel( 2*16 + 2, 12*16,      12'h8ab, "earn hint CLEAR 5 LINES when no charge");
+    check_pixel( 8*16,      6*16,      12'h012, "no READY without a charge");
+    check_pixel( 2*16,      8*16,      12'h8ab, "BOMB dim without a charge");
+    check_pixel( 2*16,      9*16,      12'h8ab, "FREEZE dim without a charge");
+    check_pixel( 9*16,      8*16,      12'h8ab, "X dim without a charge");
+    check_pixel( 9*16,      9*16,      12'h8ab, "Y dim without a charge");
+    check_pixel( 1*16 + 2,  9*16,      12'hfff, "arrow still white without a charge");
 
     // FREEZE active with 4 s left.
     freeze_active = 1'b1;

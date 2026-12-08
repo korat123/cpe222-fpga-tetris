@@ -64,8 +64,10 @@ module vga_renderer (
   localparam [11:0] COLOR_J = 12'h38f;
   localparam [11:0] COLOR_L = 12'hf71;
   // Text colours (index used by the tile map).
-  localparam [2:0] C_DIM = 3'd0, C_WHITE = 3'd1, C_STATUS = 3'd2, C_WARN = 3'd3,
-                   C_ICE = 3'd4, C_CHARGE = 3'd5, C_SLOT = 3'd6;
+  localparam [3:0] C_DIM = 4'd0, C_WHITE = 4'd1, C_STATUS = 4'd2, C_WARN = 4'd3,
+                   C_ICE = 4'd4, C_CHARGE = 4'd5, C_SLOT = 4'd6,
+                   // BOMB letters while a charge is ready (rainbow, mockup 3b-A)
+                   C_RED = 4'd7, C_ORANGE = 4'd8, C_YELLOW = 4'd9, C_GREEN = 4'd10;
 
   function [11:0] piece_color;
     input [2:0] t;
@@ -84,10 +86,14 @@ module vga_renderer (
   endfunction
 
   function [11:0] text_color;
-    input [2:0] c;
+    input [3:0] c;
     begin
       case (c)
         C_WHITE:  text_color = 12'hfff;
+        C_RED:    text_color = 12'hf22;
+        C_ORANGE: text_color = 12'hf81;
+        C_YELLOW: text_color = 12'hfe2;
+        C_GREEN:  text_color = 12'h2d4;
         C_STATUS: text_color = 12'hfc1;
         C_WARN:   text_color = 12'hf3c;
         C_ICE:    text_color = 12'h8ef;
@@ -205,6 +211,7 @@ module vga_renderer (
   wire [4:0] chaos_o5    = chaos_countdown % 5'd10;
   wire unused_hi = &{1'b0, lines_h8[7:4], lines_t8[7:4], lines_o8[7:4], chaos_t5[4], chaos_o5[4]};
   wire       chaos_on    = chaos_reverse | chaos_fast;
+  wire       ready       = (charges != 4'd0);   // a power-up can be used now
   wire       in_menu     = (game_state == `S_START_MENU);
   wire       in_over     = (game_state == `S_GAME_OVER);
 
@@ -334,7 +341,7 @@ module vga_renderer (
   wire [5:0] tcol = s1_tcol;
   wire [4:0] trow = s1_trow;
   reg [7:0] ch;
-  reg [2:0] csel;
+  reg [3:0] csel;
   reg       otext;
   always @* begin
     ch = " ";
@@ -358,6 +365,9 @@ module vga_renderer (
           if ({2'b00, charges} > tcol - 6'd2) begin ch = 8'h01; csel = C_CHARGE; end
           else begin ch = 8'h02; csel = C_SLOT; end
         end
+        if (ready && tcol >= 6'd8 && tcol < 6'd13) begin
+          ch = str_ch("READY", 4'd5, tcol - 6'd8); csel = C_STATUS;
+        end
         if (tcol == 6'd27) begin ch = digit_ch(level_tens); csel = C_WHITE; end
         if (tcol == 6'd28) begin ch = digit_ch(level_ones); csel = C_WHITE; end
       end
@@ -365,18 +375,19 @@ module vga_renderer (
         if (tcol == 6'd1 && !select_level) begin ch = ">"; csel = C_WHITE; end
         if (tcol >= 6'd2 && tcol < 6'd6) begin
           ch = str_ch("BOMB", 4'd4, tcol - 6'd2);
-          csel = select_level ? C_DIM : C_WHITE;
+          csel = !ready ? C_DIM : (tcol == 6'd2) ? C_RED : (tcol == 6'd3) ? C_ORANGE :
+                 (tcol == 6'd4) ? C_YELLOW : C_GREEN;
         end
-        if (tcol == 6'd9) begin ch = "X"; csel = select_level ? C_DIM : C_WHITE; end
+        if (tcol == 6'd9) begin ch = "X"; csel = ready ? C_WHITE : C_DIM; end
         if (tcol >= 6'd27 && tcol < 6'd32) ch = str_ch("LINES", 4'd5, tcol - 6'd27);
       end
       5'd9: begin                                   // >FREEZE Y
         if (tcol == 6'd1 && select_level) begin ch = ">"; csel = C_WHITE; end
         if (tcol >= 6'd2 && tcol < 6'd8) begin
           ch = str_ch("FREEZE", 4'd6, tcol - 6'd2);
-          csel = select_level ? C_WHITE : C_DIM;
+          csel = ready ? C_ICE : C_DIM;
         end
-        if (tcol == 6'd9) begin ch = "Y"; csel = select_level ? C_WHITE : C_DIM; end
+        if (tcol == 6'd9) begin ch = "Y"; csel = ready ? C_ICE : C_DIM; end
         if (tcol == 6'd27) begin ch = digit_ch(lines_h8[3:0]); csel = C_WHITE; end
         if (tcol == 6'd28) begin ch = digit_ch(lines_t8[3:0]); csel = C_WHITE; end
         if (tcol == 6'd29) begin ch = digit_ch(lines_o8[3:0]); csel = C_WHITE; end
@@ -461,7 +472,8 @@ module vga_renderer (
   reg [3:0]  s2_col;
   reg        s2_active, s2_nhit, s2_otext;
   reg [7:0]  s2_ch, s2_bch;
-  reg [2:0]  s2_csel, s2_gx, s2_gy, s2_bgx, s2_bgy;
+  reg [3:0]  s2_csel;
+  reg [2:0]  s2_gx, s2_gy, s2_bgx, s2_bgy;
   always @(posedge clk) begin
     if (rst) s2_on <= 1'b0;
     else     s2_on <= s1_on;
@@ -503,7 +515,8 @@ module vga_renderer (
   wire       big_on  = (s2_bgx < 3'd5) && (s2_bgy < 3'd7) && brow[3'd4 - s2_bgx];
 
   reg        s3_on, s3_inb, s3_frame, s3_innext, s3_nfrm, s3_gap, s3_ngap, s3_box, s3_edge;
-  reg [2:0]  s3_cell, s3_csel;
+  reg [2:0]  s3_cell;
+  reg [3:0]  s3_csel;
   reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big;
   always @(posedge clk) begin
     if (rst) s3_on <= 1'b0;
