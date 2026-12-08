@@ -44,6 +44,8 @@ Mutation check of these tests (put each bug back on purpose, run the tbs): rende
 Photos: [T7 — live score 001100 on the 7-seg](../media/board/20261208-t7-live-score-7seg.jpg) ·
 [ALL-preview (main + #101 + #98 + #96 merged locally, WNS +0.452 ns) — game over, score 000300](../media/board/20261208-all-preview-game-over.jpg)
 
+**Board test 2026-12-09 (main `e032bc7` = `MAIN-e032bc7.bit`, WNS +0.584 ns):** checklist items 1–14 all pass (picture, 7-seg, start, move, left/right wall with O and vertical I, rotate, soft drop, stacking, line clear + score, bridge keyboard + LED15, SW15 pause, SW0 reset, game over). **Found:** the first piece was always I and the start menu showed an I piece → fixed in #103 (LFSR steps in the menu; piece types reset to empty), each with a tb_tetris_top case that fails on the old code. `FIX25-random-first.bit` (+0.589 ns): first piece random ✔ · `FIX25b-empty-menu.bit` (+0.667 ns): empty board in the menu, normal play ✔.
+
 Not yet tried on the board: level speed-up · bomb/freeze (needs #98) · chaos (needs #96) · LED map (#96) · unplug the bridge while holding a key · demo timer SW2.
 
 ## Checks before opening or merging a PR

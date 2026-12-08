@@ -35,6 +35,8 @@ module tb_tetris_top;
   integer y;
   integer wait_cycles;
   reg [2:0] expected_next_piece;
+  reg [7:0] first_types_seen;
+  integer trial;
 
   task cycle;
     begin
@@ -79,6 +81,10 @@ module tb_tetris_top;
     CPU_RESETN = 1;
     cycle;
     `CHECK(dut.game_state == 3'd7, "reset leaves game in start menu")
+    // Board test 2026-12-09 (#25): the menu showed an I piece at the top.
+    // No active or next piece exists until start is pressed.
+    `CHECK(dut.piece_type == 3'd0 && dut.next_type == 3'd0,
+           "start menu shows an empty board (no active or next piece)")
 
     // Drive the conditioned action at the top boundary, then exercise the real FSM path.
     force dut.rotate = 1'b1;
@@ -220,6 +226,25 @@ module tb_tetris_top;
            "seven-segment pins CA..CG map to seg a..g")
     `CHECK(dut.u_seven_segment.score_bcd == dut.score_bcd,
            "seven-segment display shows the live score")
+
+    // Board test 2026-12-09 (#25): the first piece was always I, because the
+    // FSM read the LFSR before its first step. Start after different menu
+    // waits; the first piece must come from the running LFSR, not reset value.
+    first_types_seen = 8'd0;
+    for (trial = 0; trial < 8; trial = trial + 1) begin
+      CPU_RESETN = 0;
+      repeat (3) cycle;
+      CPU_RESETN = 1;
+      repeat (5 + trial * 3) cycle;
+      force dut.rotate = 1'b1;
+      cycle;
+      release dut.rotate;
+      repeat (4) cycle;
+      first_types_seen[dut.piece_type] = 1'b1;
+    end
+    `CHECK(first_types_seen[0] == 1'b0, "first piece is always a legal tetromino")
+    `CHECK(first_types_seen != 8'b0000_0010,
+           "first piece is not always I: it depends on when start is pressed")
 
     `TB_FINISH("tb_tetris_top")
   end

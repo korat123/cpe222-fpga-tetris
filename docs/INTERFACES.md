@@ -19,7 +19,7 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 
 ## Gameplay rules (decided)
 - Reset enters `S_START_MENU`; press rotate/start (BTNU or host rotate) to begin. The first piece
-  appears only after that press. The existing `rotate` input is interpreted as start while in the menu.
+  appears only after that press; the menu shows an empty board (no active or next piece). The existing `rotate` input is interpreted as start while in the menu.
 - A clearing piece advances the combo and adds `50 × combo` points to its normal line-clear score.
   A locked piece that clears no line resets combo to zero.
 - Level is `1 + floor(total_lines / 10)`, capped at 15. `FALL_SPEED_PER_LEVEL=3` adds three
@@ -217,7 +217,7 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | input | 1 | `rst` | sync, active-high |
 | input | 1 | `seed_load` | 1-cycle pulse |
 | input | [15:0] | `seed` | from free-running counter at start |
-| input | 1 | `step` | 1-cycle pulse: next piece |
+| input | 1 | `step` | 1 = advance `piece_type`: 1-cycle pulse per spawn, held high in the start menu |
 | output | [2:0] | `piece_type` | always 1-7 |
 | output | [1:0] | `rand_bits` | free-running random bits for chaos_controller |
 
@@ -293,8 +293,8 @@ Controller ordering (no port changes):
 | input | [599:0] | `board` | current board bus from board_memory; used to detect occupied bomb cells before their writes |
 | output | [2:0] | `game_state` | S_RESET S_START_MENU S_SPAWN S_FALL S_LOCK S_CLEAR S_GAME_OVER S_BOMB |
 | output | 1 | `playing` | level: game has started (not RESET / START_MENU / GAME_OVER) |
-| output | [2:0] | `piece_type` |  |
-| output | [2:0] | `next_type` |  |
+| output | [2:0] | `piece_type` | 0 (none) in `S_START_MENU`; 1-7 once play starts |
+| output | [2:0] | `next_type` | 0 (none) in `S_START_MENU`; 1-7 after the first spawn |
 | output | [1:0] | `piece_rot` |  |
 | output | [4:0] | `piece_x` | signed x of the 4x4 box, -2..9: O and vertical pieces have empty left columns, so the box hangs left of the board to touch the wall |
 | output | [4:0] | `piece_y` |  |
@@ -311,7 +311,7 @@ Controller ordering (no port changes):
 | output | 1 | `piece_locked` | 1-cycle pulse per locked piece (score_combo) |
 | output | 1 | `bomb_done` | 1-cycle pulse to powerup_controller |
 | output | 1 | `bomb_cell_removed` | 1-cycle pulse for each occupied in-board cell cleared by the bomb; connect to score_combo |
-| output | 1 | `lfsr_step` | 1-cycle pulse |
+| output | 1 | `lfsr_step` | 1-cycle pulse per spawn; held high in `S_START_MENU` so the first piece depends on when start is pressed (#25) |
 
 ## `line_clear` — `rtl/game/line_clear.v` — owner: Korat
 

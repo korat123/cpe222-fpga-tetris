@@ -152,8 +152,8 @@ module game_fsm (
   always @(posedge clk) begin
     if (rst) begin
       state_q <= `S_START_MENU;
-      piece_type_q <= `P_I;
-      next_type_q <= `P_I;
+      piece_type_q <= `P_EMPTY;  // menu shows an empty board (#25)
+      next_type_q <= `P_EMPTY;
       piece_rot_q <= 2'd0;
       piece_x_q <= 5'd3;
       piece_y_q <= 5'd0;
@@ -194,6 +194,9 @@ module game_fsm (
         end
 
         `S_START_MENU: begin
+          // Keep the LFSR output moving while waiting, so the first piece
+          // depends on when start is pressed, not the reset value (#25).
+          lfsr_step_q <= 1'b1;
           if (rotate) begin
             piece_type_q <= legal_piece_type(new_type);
             piece_rot_q <= 2'd0;
