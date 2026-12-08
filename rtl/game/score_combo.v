@@ -20,6 +20,8 @@ module score_combo (
   reg [10:0] base_points;
   reg [10:0] points_to_add;
   reg [20:0] score_sum;
+  reg lock_pending_q;
+  wire normal_piece_clear;
   wire [7:0] level_steps;
 
   // Convert the internal binary score to six decimal digits for the display.
@@ -38,6 +40,9 @@ module score_combo (
   endfunction
 
   assign score_bcd = binary_to_bcd(score_q);
+  // game_fsm pulses piece_locked when it starts the clear pass; clear_done
+  // arrives later, after line_clear has determined whether any rows were full.
+  assign normal_piece_clear = clear_done && (piece_locked || lock_pending_q);
   // One level step is earned per LINES_PER_LEVEL cleared rows; level starts at 1.
   assign level_steps = lines / `LINES_PER_LEVEL;
   // The 4-bit level output tops out at 15 (140 or more lines with current settings).
@@ -55,7 +60,7 @@ module score_combo (
 
     // A normal piece clear advances combo and earns the bonus. A post-bomb
     // clear_done has no piece_locked pulse, so it earns base points only.
-    if (clear_done && (lines_cleared != 0) && piece_locked) begin
+    if (normal_piece_clear && (lines_cleared != 0)) begin
       if (combo == 4'hf) next_combo = 4'hf;
       else next_combo = combo + 1'b1;
       points_to_add = base_points + (`COMBO_BONUS_PER_COMBO * next_combo);
@@ -75,14 +80,18 @@ module score_combo (
       score_q <= 20'd0;
       lines <= 8'd0;
       combo <= 4'd0;
+      lock_pending_q <= 1'b0;
     end else begin
+      if (piece_locked) lock_pending_q <= 1'b1;
+      if (clear_done && (piece_locked || lock_pending_q))
+        lock_pending_q <= 1'b0;
       if (clear_done && (lines_cleared != 0)) begin
         // Saturate the line count at 255.
         if (lines > (8'd255 - lines_cleared)) lines <= 8'd255;
         else lines <= lines + lines_cleared;
       end
-      if (piece_locked) begin
-        if (clear_done && (lines_cleared != 0)) combo <= next_combo;
+      if (normal_piece_clear) begin
+        if (lines_cleared != 0) combo <= next_combo;
         else combo <= 4'd0;
       end
       if (clear_done || bomb_cell_removed) begin
