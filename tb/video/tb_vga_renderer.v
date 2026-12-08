@@ -161,13 +161,31 @@ module tb_vga_renderer;
                 12'h012, "left cell inset is background");
 
     check_pixel(BOARD_X - 1, BOARD_Y + 100,
-                12'h346, "left border color");
+                12'h79b, "left border color");
 
     check_pixel(BOARD_X + 100, BOARD_Y - 1,
-                12'h346, "top border color");
+                12'h79b, "top border color");
 
     check_pixel(100, 100,
                 12'h012, "outside board background");
+
+    // Cell edges: 20 px cells, offset 0 and 19 are the 1 px gap (#56 timing
+    // rewrite uses a /5 table on x>>2, so check every edge case of it).
+    board[3*3 +: 3] = 3'd1;                      // column 3, row 0 = I
+    check_pixel(BOARD_X + 60,  BOARD_Y + 10, 12'h012, "cell col3 offset 0 is gap");
+    check_pixel(BOARD_X + 61,  BOARD_Y + 10, 12'h2de, "cell col3 offset 1 is filled");
+    check_pixel(BOARD_X + 78,  BOARD_Y + 10, 12'h2de, "cell col3 offset 18 is filled");
+    check_pixel(BOARD_X + 79,  BOARD_Y + 10, 12'h012, "cell col3 offset 19 is gap");
+    check_pixel(BOARD_X + 70,  BOARD_Y + 19, 12'h012, "cell row0 y offset 19 is gap");
+    check_pixel(BOARD_X + 70,  BOARD_Y + 18, 12'h2de, "cell row0 y offset 18 is filled");
+    board[(19*10 + 9)*3 +: 3] = 3'd2;            // last cell = O
+    check_pixel(BOARD_X + 181, BOARD_Y + 381, 12'hfc1, "row 19 col 9 first inner pixel");
+    check_pixel(BOARD_X + 198, BOARD_Y + 398, 12'hfc1, "row 19 col 9 last inner pixel");
+    check_pixel(BOARD_X + 199, BOARD_Y + 398, 12'h012, "row 19 col 9 right gap");
+    check_pixel(BOARD_X + 200, BOARD_Y + 398, 12'h79b, "right frame after last column");
+    check_pixel(BOARD_X + 190, BOARD_Y + 400, 12'h79b, "bottom frame after last row");
+    board[(19*10 + 9)*3 +: 3] = 3'd0;
+    board[3*3 +: 3] = 3'd0;
 
     // --------------------------------------------------
     // Issue #24: Falling T piece, rotation 0.
@@ -232,65 +250,91 @@ module tb_vga_renderer;
                 12'ha5f, "falling piece overrides locked cell");
 
     // --------------------------------------------------
-    // Issue #31: Score, level, lines and combo.
+    // v4 UI on the 16 px tile grid (layout A, #31 #56 #30).
+    // A glyph bit (gx, gy) of the character in tile (row, col) is the pixel
+    // (col*16 + 2*gx, row*16 + 2*gy).
     // --------------------------------------------------
     board = 600'd0;
     piece_type = 3'd0;
-
     score_bcd = 24'h123456;
     level = 4'd9;
     lines = 8'd123;
     combo = 4'd4;
-
     game_state = `S_FALL;
     paused = 1'b0;
 
-    // Score first digit = 1.
-    // Its upper-right segment should be illuminated.
-    check_pixel(BOARD_X + 10, 17,
-                12'hfff, "score digit 1 upper-right");
+    check_pixel(15*16 + 4, 1*16, 12'hfff, "score digit 1 (tile 1,15)");
+    check_pixel(16*16 + 2, 1*16, 12'hfff, "score digit 2 (tile 1,16)");
+    check_pixel( 8*16 + 2, 1*16, 12'h8ab, "SCORE label is dim");
+    check_pixel(27*16 + 2, 6*16, 12'hfff, "level tens 0");
+    check_pixel(28*16 + 2, 6*16, 12'hfff, "level ones 9");
+    check_pixel(27*16 + 4, 9*16, 12'hfff, "lines hundreds 1");
+    check_pixel(29*16 + 0, 9*16, 12'hfff, "lines ones 3");
+    check_pixel(28*16 + 6, 12*16, 12'hfff, "combo ones 4");
+    check_pixel(27*16 + 0, 5*16, 12'h8ab, "LEVEL label");
 
-    // Score second digit = 2.
-    // Its top horizontal segment should be illuminated.
-    check_pixel(BOARD_X + 16 + 5, 12,
-                12'hfff, "score digit 2 top segment");
+    // Power-up hints: 2 of 5 charges, BOMB selected.
+    charges = 4'd2;
+    select_level = 1'b0;
+    check_pixel( 2*16,      6*16,      12'hfc1, "charge slot 1 filled");
+    check_pixel( 4*16,      6*16,      12'h346, "charge slot 3 empty outline");
+    check_pixel( 4*16 + 4,  6*16 + 4,  12'h012, "charge slot 3 empty inside");
+    check_pixel( 1*16 + 2,  8*16,      12'hfff, "arrow points at BOMB");
+    check_pixel( 2*16,      8*16,      12'hfff, "selected BOMB is white");
+    check_pixel( 2*16,      9*16,      12'h8ab, "unselected FREEZE is dim");
+    check_pixel( 2*16 + 2, 12*16,      12'h012, "no earn hint while charges > 0");
+    select_level = 1'b1;
+    check_pixel( 1*16 + 2,  9*16,      12'hfff, "arrow points at FREEZE");
+    check_pixel( 2*16,      9*16,      12'hfff, "selected FREEZE is white");
+    check_pixel( 1*16 + 2,  8*16,      12'h012, "no arrow at BOMB");
+    charges = 4'd0;
+    check_pixel( 2*16 + 2, 12*16,      12'h8ab, "earn hint CLEAR 5 LINES when no charge");
 
-    // Level = 09.
-    // First digit (0), top segment.
-    check_pixel(440 + 5, 102,
-                12'hfff, "level tens zero top segment");
+    // FREEZE active with 4 s left.
+    freeze_active = 1'b1;
+    freeze_remaining = 3'd4;
+    check_pixel( 2*16,     15*16,      12'h8ef, "FREEZE active label");
+    check_pixel( 2*16 + 6, 16*16,      12'h8ef, "FREEZE seconds 4");
+    freeze_active = 1'b0;
+    check_pixel( 2*16,     15*16,      12'h012, "FREEZE label hidden when inactive");
 
-    // Lines = 123.
-    // First digit (1), upper-right segment.
-    check_pixel(440 + 10, 167,
-                12'hfff, "lines hundreds digit");
+    // CHAOS: countdown, then REVERSE / FAST with seconds left.
+    chaos_countdown = 5'd12;
+    check_pixel(27*16 + 4, 16*16,      12'hfff, "chaos countdown tens 1");
+    check_pixel(27*16 + 2, 15*16,      12'h8ab, "CHAOS IN label dim");
+    chaos_reverse = 1'b1;
+    chaos_remaining = 3'd3;
+    check_pixel(27*16 + 2, 15*16,      12'hf3c, "CHAOS label warns while active");
+    check_pixel(27*16,     16*16,      12'hf3c, "REVERSE shown");
+    check_pixel(27*16,     17*16,      12'hf3c, "chaos seconds left 3");
+    chaos_reverse = 1'b0;
+    chaos_fast = 1'b1;
+    check_pixel(27*16,     16*16,      12'hf3c, "FAST shown");
+    chaos_fast = 1'b0;
 
-    // Combo = 04.
-    // Ones digit (4), upper-left segment.
-    check_pixel(440 + 16 + 1, 227,
-                12'hfff, "combo ones digit");
+    // Next piece box: T at rotation 0 -> cell (1,0) filled, (0,0) empty.
+    next_type = 3'd3;
+    check_pixel(552 + 16 + 8, 104 + 8, 12'ha5f, "next T top cell");
+    check_pixel(552 + 8,      104 + 8, 12'h013, "next T empty corner");
+    check_pixel(552 + 16,     104 + 8, 12'h013, "next cell gap");
+    check_pixel(551,          120,     12'h79b, "next box frame");
+    next_type = 3'd0;
+    check_pixel(552 + 16 + 8, 104 + 8, 12'h013, "next box empty with no next piece");
 
-    // --------------------------------------------------
-    // PAUSED status.
-    // --------------------------------------------------
+    // Start menu: text over the board on a dark band.
+    game_state = `S_START_MENU;
+    check_pixel(14*16,     13*16,      12'hfc1, "PRESS BTNU over the board");
+    check_pixel(19*16 + 4, 13*16 + 2,  12'h012, "status band hides board behind text");
+    check_pixel(15*16,     15*16,      12'hfc1, "TO START");
+
+    // PAUSED, then GAME OVER (priority) with the reset hint.
+    game_state = `S_FALL;
     paused = 1'b1;
-
-    check_pixel(260 + 2, 461,
-                12'hfc1, "paused message first glyph");
-
-    // --------------------------------------------------
-    // GAME OVER status.
-    // GAME OVER must take priority over PAUSED.
-    // --------------------------------------------------
+    check_pixel(16*16,     14*16,      12'hfc1, "PAUSED over the board");
     game_state = `S_GAME_OVER;
-
-    check_pixel(220 + 2, 461,
-                12'hfc1, "game over message first glyph");
-
-    // Check the R glyph at the end of GAME OVER.
-    // R starts at x = 220 + 8*12.
-    check_pixel(220 + 8*12 + 2, 461,
-                12'hfc1, "game over final R glyph");
+    check_pixel(15*16 + 2, 14*16,      12'hfc1, "GAME OVER over the board");
+    check_pixel(15*16 + 2, 16*16,      12'hfc1, "SW0 RESET hint");
+    paused = 1'b0;
 
     // --------------------------------------------------
     // UI must not override board cells.
