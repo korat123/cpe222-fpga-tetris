@@ -228,6 +228,20 @@ module vga_renderer #(
     end
   endfunction
 
+  // CHAOS grid lines: one red step darker than the empty cell of the same
+  // band, so the grid shows in every band.
+  function [11:0] fire_line;
+    input [2:0] b;
+    begin
+      case (b)
+        3'd0, 3'd1, 3'd2: fire_line = 12'h200;
+        3'd3, 3'd4, 3'd5: fire_line = 12'h300;
+        3'd6:             fire_line = 12'h400;
+        default:          fire_line = 12'h500;
+      endcase
+    end
+  endfunction
+
   // FREEZE over the CHAOS theme: icy red empty cells by band.
   function [11:0] ice_fire_empty;
     input [2:0] b;
@@ -739,6 +753,7 @@ module vga_renderer #(
   wire [11:0] empty_c  = freeze_active ? (chaos_on ? ice_fire_empty(s3_band) : 12'h135) :
                          chaos_on ? fire_empty(s3_band) : COLOR_EMPTY;
   wire [11:0] border_c = freeze_active ? 12'hbef : chaos_on ? 12'hf60 : COLOR_BORDER;
+  wire [11:0] line_c   = chaos_on ? fire_line(s3_band) : COLOR_BG;   // board grid
   wire [11:0] snow_c   = s3_snow_w ? 12'hfff : 12'hcef;
 
   // Colour under the status box (board, frame, side text).
@@ -749,7 +764,7 @@ module vga_renderer #(
     else if (s3_inb && freeze_active && s3_frost != 2'd0)
       base_color = (s3_frost == 2'd2) ? 12'hfff : 12'hcef;
     else if (s3_inb)
-      base_color = s3_gap ? bg_c :
+      base_color = s3_gap ? line_c :
                    s3_bomb ? s3_bcol :
                    s3_active ? piece_color(piece_type) :
                    (s3_cell != 3'd0) ? piece_color(s3_cell) :

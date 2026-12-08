@@ -418,7 +418,14 @@ module tb_vga_renderer;
     check_pixel(5,         470,        12'h830, "chaos background bottom band orange");
     check_pixel(230,       60,         12'h300, "chaos empty cell top band");
     check_pixel(230,       432,        12'h510, "chaos empty cell band 6");
-    check_pixel(220,       432,        12'h620, "chaos cell gap uses the band background");
+    // Grid lines stay darker than the empty cells in every band (board 2026-12-09:
+    // bands 2 and 4 had line = cell colour, so the grid vanished there).
+    check_pixel(220,       432,        12'h400, "chaos grid line band 6 darker than the cell");
+    check_pixel(220,       155,        12'h200, "chaos grid line band 2");
+    check_pixel(230,       155,        12'h300, "chaos empty cell band 2");
+    check_pixel(220,       295,        12'h300, "chaos grid line band 4");
+    check_pixel(230,       295,        12'h400, "chaos empty cell band 4");
+    check_pixel(220,       60,         12'h200, "chaos grid line band 0");
     check_pixel(218,       100,        12'hf60, "chaos board frame orange");
     check_pixel(551,       120,        12'hf60, "chaos NEXT frame orange");
     chaos_fast = 1'b0;
