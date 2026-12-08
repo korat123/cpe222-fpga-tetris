@@ -433,6 +433,37 @@ normal clearing scan increments it. This adapter changes no module ports.
 | output | [3:0] | `level` | 1 + total_lines/LINES_PER_LEVEL (10), max 15 |
 | output | [3:0] | `combo` | consecutive clearing pieces |
 
+## `menu_control` — `rtl/game/menu_control.v` — owner: Korat
+
+Main menu (START GAME / QUIT), game over choices (RESTART / MAIN MENU), QUIT screen-off and the high
+score. game_fsm is unchanged: it starts on a rotate pulse in `S_START_MENU`; this module decides when
+that pulse reaches it, and resets the game modules for RESTART / MAIN MENU / SW0. Each screen opens on
+its upper option; down moves the arrow (wraps), rotate picks. RESTART = game reset, then a start pulse
+as soon as the FSM is back in the menu.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `SETTLE_CLKS` | 64 | clocks after entering game over before `score_bcd` is compared (serial BCD needs ~21) |
+
+| Dir | Width | Port | Meaning |
+|---|---|---|---|
+| input | 1 | `clk` | 100 MHz system clock |
+| input | 1 | `rst` | hard reset (CPU_RESET): clears everything, including the high score |
+| input | 1 | `sw_reset` | synchronized SW0 level: game held in reset, back to the menu, high score kept |
+| input | [2:0] | `game_state` | from game_fsm |
+| input | [23:0] | `score_bcd` | from score_combo |
+| input | 1 | `down` | level (button_control `soft_drop`); each new press moves the arrow |
+| input | 1 | `select` | rotate pulse from button_control |
+| input | 1 | `any_key` | pulse: any key pressed (wakes the screen after QUIT; does not start a game) |
+| output | 1 | `game_rst` | reset for the game modules: 1 clock for RESTART / MAIN MENU, level while SW0 is on |
+| output | 1 | `fsm_rotate` | rotate for game_fsm: `select` while playing; one start pulse in the menu |
+| output | 1 | `menu_sel` | 0 = START GAME / RESTART, 1 = QUIT / MAIN MENU |
+| output | 1 | `quit` | 1 after QUIT: tetris_top blanks VGA, LEDs and 7-seg |
+| output | [23:0] | `high_bcd` | best score since CPU_RESET (BCD) |
+| output | 1 | `new_record` | 1 on the game over screen when this game beat the old high score |
+| output | 1 | `menu_move` | 1-clock pulse: arrow moved (host_status UI sound) |
+| output | 1 | `menu_select` | 1-clock pulse: option picked (host_status UI sound) |
+
 ## `tetris_top` — `rtl/top/tetris_top.v` — owner: Pholawath
 
 Only module that touches board pins. Pins come only from Digilent's master XDC (see constraints/README.md).
