@@ -10,7 +10,7 @@ Laptop keyboard ─┐
 Game controller ─┴─► scripts/host/bridge.py ──UART 115200 (micro-USB เส้นเดิม)──► uart_rx ─► host_input ─┐
                                                                                                          ├─► button_control ─► game_fsm / powerup_controller
 Board buttons BTNL/R/U/D/C (สำรองเสมอ) ──────────────────────────────────────────────────────────────────┘
-Board switches: SW0 reset · SW2 demo timer · SW15 pause (SW1 ไม่ใช้แล้ว)
+Board switches: SW0 กลับเมนู (เก็บ high score) · SW2 demo timer · SW15 pause (SW1 ไม่ใช้แล้ว)
 ```
 
 - สาย micro-USB เส้นเดียวใช้ได้ทั้งโปรแกรมบอร์ด (JTAG) และส่งข้อมูล (UART) พร้อมกัน

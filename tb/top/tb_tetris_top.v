@@ -39,7 +39,7 @@ module tb_tetris_top;
   wire       uart_out;
   wire [7:0] mon_data;
   wire       mon_valid, mon_err;
-  integer    lc_events = 0, ex_events = 0, lk_events = 0, bs_events = 0, pz_events = 0, rs_events = 0;
+  integer    lc_events = 0, ex_events = 0, lk_events = 0, bs_events = 0, pz_events = 0, rs_events = 0, mv_events = 0, sl_events = 0;
   reg  [7:0] last_flags = 8'h00;
   reg  [2:0] last_clear_arg = 3'd0;
   uart_rx #(.CLKS_PER_BIT(8)) u_status_monitor (
@@ -54,6 +54,8 @@ module tb_tetris_top;
       if (mon_data[7:3] == 5'b00_011) ex_events = ex_events + 1;
       if (mon_data == 8'b00_111_000) pz_events = pz_events + 1;
       if (mon_data == 8'b00_111_001) rs_events = rs_events + 1;
+      if (mon_data == 8'b00_111_010) mv_events = mv_events + 1;
+      if (mon_data == 8'b00_111_011) sl_events = sl_events + 1;
       if (mon_data[7:6] == 2'b01) last_flags = mon_data;
     end
   defparam dut.u_uart_tx.CLKS_PER_BIT = 8;
@@ -373,9 +375,57 @@ module tb_tetris_top;
     n=0;
     while (!dut.piece_locked && n<10000) begin cycle; n=n+1; end
     @(negedge clk); btn_d=0;
+    force dut.score_bcd = 24'h001234;                    // this game's final score
     dut.u_board_memory.board_q[4*3 +: 3]=`P_J;
     cycles(100);
     `CHECK(dut.game_state == `S_GAME_OVER && !dut.playing, "blocked spawn enters game over")
+
+    // ---- menu plan 2026-12-09: high score, RESTART, MAIN MENU, QUIT, SW0 ----
+    cycles(200);
+    release dut.score_bcd;
+    `CHECK(dut.high_bcd == 24'h001234 && dut.new_record && dut.menu_sel == 1'b0,
+           "game over records the high score, NEW RECORD, RESTART highlighted")
+    before_lk = sl_events;
+    board_key(2);                                        // RESTART
+    cycles(50);
+    `CHECK(dut.game_state == `S_FALL && dut.playing && dut.score_bcd == 24'd0,
+           "RESTART starts a fresh game at once")
+    `CHECK(dut.high_bcd == 24'h001234, "RESTART keeps the high score")
+    cycles(400);
+    `CHECK(sl_events == before_lk + 1, "RESTART sends one select sound")
+    // second game over: lower score, choose MAIN MENU
+    @(negedge clk); dut.u_board_memory.board_q[4*3 +: 3]=`P_J;
+    @(negedge clk); btn_d=1;
+    n=0;
+    while (dut.game_state != `S_GAME_OVER && n<20000) begin cycle; n=n+1; end
+    @(negedge clk); btn_d=0;
+    cycles(200);
+    `CHECK(dut.game_state == `S_GAME_OVER && !dut.new_record && dut.high_bcd == 24'h001234,
+           "lower score: no NEW RECORD, high score unchanged")
+    before_bs = mv_events;
+    board_key(3);                                        // down -> MAIN MENU
+    `CHECK(dut.menu_sel == 1'b1, "down moves to MAIN MENU")
+    board_key(2);
+    cycles(50);
+    `CHECK(dut.game_state == `S_START_MENU && dut.board === 600'd0, "MAIN MENU returns to an empty menu")
+    cycles(400);
+    `CHECK(mv_events == before_bs + 1, "moving the arrow sends one move sound")
+    // QUIT: blank everything, any key wakes up without starting
+    board_key(3); board_key(2);
+    cycles(20);
+    `CHECK(dut.quit && {red,green,blue} == 12'h000 && led == 16'h0000 && an == 8'hFF,
+           "QUIT blanks the screen, LEDs and 7-seg")
+    board_key(0);
+    `CHECK(!dut.quit && dut.game_state == `S_START_MENU && dut.menu_sel == 1'b0,
+           "any key wakes up to the menu without starting a game")
+    // SW0: back to the menu, high score kept; CPU_RESET clears it
+    board_key(2);
+    `CHECK(dut.game_state == `S_FALL, "START GAME from the menu")
+    @(negedge clk); sw[0]=1; cycles(20);
+    @(negedge clk); sw[0]=0; cycles(20);
+    `CHECK(dut.game_state == `S_START_MENU && dut.high_bcd == 24'h001234, "SW0 returns to the menu and keeps the high score")
+    @(negedge clk); reset_n=0; cycles(4); @(negedge clk); reset_n=1; cycles(12);
+    `CHECK(dut.high_bcd == 24'h000000, "CPU_RESET clears the high score")
     release dut.lfsr_piece_type;
     reset_game;
     // Exercise the real LFSR queue, with no piece-source fixture.

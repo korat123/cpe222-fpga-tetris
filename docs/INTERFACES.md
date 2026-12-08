@@ -6,7 +6,7 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 ## Conventions
 - One clock `clk` (100 MHz). Slower rates are 1-cycle enables from `timers`:
   `tick_pixel` (25 MHz, never gated), `tick_fall` (gravity), `tick_second` (game seconds).
-- Reset `rst`: synchronous, active-high. Only `tetris_top` makes it, from `CPU_RESETN` (active-low) OR `SW[0]`.
+- Reset `rst`: synchronous, active-high. Only `tetris_top` makes it: `hard_rst` from `CPU_RESETN` (active-low) for I/O, menu_control and the high score; game modules get `rst` = `hard_rst` OR `menu_control.game_rst` (RESTART / MAIN MENU / SW0).
 - **pulse** = high for exactly 1 `clk` cycle · **level** = holds its value until it changes.
 - Board: x 0–9 (left→right), y 0–19 (top→bottom); `board` bus index = (y*10 + x)*3, 3 bits per cell.
 - Piece type 0 = empty, 1–7 = I O T S Z J L. Rotation 0–3 clockwise. Score is BCD (6 digits).
@@ -477,9 +477,9 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | input | 1 | `BTNL` | move left (backup input) |
 | input | 1 | `BTNR` | move right (backup input) |
 | input | 1 | `BTND` | soft drop (backup input) |
-| input | [15:0] | `SW` | SW0 reset · SW2 demo timer · SW15 pause (SW1 unused) |
+| input | [15:0] | `SW` | SW0 back to the menu (game reset, high score kept; synchronized in tetris_top) · SW2 demo timer · SW15 pause (SW1 unused) |
 | input | 1 | `UART_TXD_IN` | UART laptop → FPGA (115200 8N1), idle 1 |
-| output | [15:0] | `LED` | LED15 host link; LED[3:0] charge count; LED4 freeze active; LED5 chaos active; LED[14:6] reserved low |
+| output | [15:0] | `LED` | LED15 host link; LED[3:0] charge count; LED4 freeze active; LED5 chaos active; LED[14:6] reserved low; all off after QUIT |
 | output | 1 | `CA` | 7-seg segment a, active-low |
 | output | 1 | `CB` | segment b |
 | output | 1 | `CC` | segment c |

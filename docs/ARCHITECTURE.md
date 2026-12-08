@@ -7,7 +7,7 @@ Gameplay values and rules are recorded in [INTERFACES.md](INTERFACES.md).
 - **Clock:** one 100 MHz `clk`. `timers` makes 1-cycle enables: `tick_pixel` (every 4 clocks → 25 MHz VGA,
   never gated), `tick_fall` (gravity; speed from `level`, faster with `soft_drop`, ×2 with `chaos_fast`)
   and `tick_second` (game seconds; faster when SW2 demo timer is ON).
-- **Reset:** `tetris_top` turns `CPU_RESETN` (active-low) OR `SW[0]` into synchronous active-high `rst`.
+- **Reset:** two synchronous active-high resets made in `tetris_top`. `hard_rst` = `CPU_RESETN` (active-low): everything, including the high score and the laptop link. `rst` = `hard_rst` OR `menu_control.game_rst` (RESTART / MAIN MENU / synchronized SW0): only the game modules (game_fsm, board_memory, line_clear, score_combo, powerup, chaos, timers, renderer); UART, button_control, lfsr, vga_sync, 7-seg, host_status and menu_control stay on `hard_rst`.
   Reset has priority over everything.
 
 ## Hierarchy (`tetris_top`)
@@ -77,7 +77,7 @@ powerup_controller → game_fsm (bomb_req), timers (freeze_active), vga_renderer
   `move_left` / `move_right`; the input layer does not know the game state.
 
 ## Request priority (highest first)
-1. Reset (`CPU_RESETN`, SW0).
+1. Reset (`CPU_RESETN`; SW0 = game reset back to the menu).
 2. Pause (SW15) — see below.
 3. Finish work already started: LOCK, CLEAR, an active bomb.
 4. `bomb_req`, served only in `S_FALL` at a safe update boundary (no move/rotate in the same cycle);
@@ -93,7 +93,7 @@ When freeze overlaps double-speed chaos, freeze takes priority for automatic fal
 - `game_fsm` pauses only in `S_FALL`; LOCK / CLEAR / bomb finish first.
 - While paused, all action pulses (move, rotate, bomb, freeze) are ignored and not queued.
 - Fall is blocked when paused OR `freeze_active`; freeze and chaos timers count only when not paused.
-- SW0 reset has priority. SW15 ON right after reset = the game starts paused.
+- SW0 (game reset, back to the menu, high score kept) has priority. SW15 ON right after reset = the game starts paused.
 - The renderer shows **"PAUSED - SW15 OFF to resume"**.
 
 ## Display
