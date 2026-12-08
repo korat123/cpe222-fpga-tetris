@@ -26,7 +26,7 @@ tb/<same area>/tb_<module>.v               self-checking testbenches; tb/vectors
 constraints/nexys_a7_100t.xdc              the ONLY XDC
 scripts/{vivado,sim,ci,github,host}/       automation; host/ = laptop bridge (Python)
 docs/INTERFACES.md                         port contract (source of truth for module ports)
-docs/{ARCHITECTURE,TESTING,CONTRIBUTIONS}.md, docs/{decisions,meetings,diagrams,proposal,report,slides}/
+docs/{ARCHITECTURE,TESTING,CONTRIBUTIONS}.md, docs/{decisions,meetings,diagrams,proposal,report,slides,research}/
 media/{waveforms/<module>,board,ui}/       small images only; videos are links in media/VIDEOS.md
 build/                                     generated output — ignored, never commit
 
