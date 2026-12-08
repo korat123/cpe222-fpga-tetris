@@ -90,6 +90,9 @@ module tb_vga_renderer;
     begin
       pixel_x = x;
       pixel_y = y;
+      // v5 renderer is a 3-stage pipeline with a registered output; pixel
+      // coordinates hold for 4 clocks on the board, so wait 4 clocks here.
+      repeat (4) @(posedge clk);
       #1;
       `CHECK({vga_r, vga_g, vga_b} === expected, message)
     end
@@ -283,6 +286,9 @@ module tb_vga_renderer;
     check_pixel( 2*16,      8*16,      12'hfff, "selected BOMB is white");
     check_pixel( 2*16,      9*16,      12'h8ab, "unselected FREEZE is dim");
     check_pixel( 2*16 + 2, 12*16,      12'h012, "no earn hint while charges > 0");
+    check_pixel( 9*16,      8*16,      12'hfff, "controller key X next to selected BOMB");
+    check_pixel( 9*16,      9*16,      12'h8ab, "controller key Y dim when FREEZE not selected");
+    check_pixel( 2*16 + 2, 10*16,      12'h012, "no SW1 SELECT line any more");
     select_level = 1'b1;
     check_pixel( 1*16 + 2,  9*16,      12'hfff, "arrow points at FREEZE");
     check_pixel( 2*16,      9*16,      12'hfff, "selected FREEZE is white");
@@ -295,6 +301,8 @@ module tb_vga_renderer;
     freeze_remaining = 3'd4;
     check_pixel( 2*16,     15*16,      12'h8ef, "FREEZE active label");
     check_pixel( 2*16 + 6, 16*16,      12'h8ef, "FREEZE seconds 4");
+    check_pixel( 3*16 + 2, 16*16,      12'h012, "space between FREEZE digit and S");
+    check_pixel( 4*16 + 2, 16*16,      12'h8ef, "FREEZE S after a space");
     freeze_active = 1'b0;
     check_pixel( 2*16,     15*16,      12'h012, "FREEZE label hidden when inactive");
 
@@ -302,11 +310,15 @@ module tb_vga_renderer;
     chaos_countdown = 5'd12;
     check_pixel(27*16 + 4, 16*16,      12'hfff, "chaos countdown tens 1");
     check_pixel(27*16 + 2, 15*16,      12'h8ab, "CHAOS IN label dim");
+    check_pixel(29*16 + 2, 16*16,      12'h012, "space between countdown and S");
+    check_pixel(30*16 + 2, 16*16,      12'hfff, "countdown S after a space (12 S)");
     chaos_reverse = 1'b1;
     chaos_remaining = 3'd3;
     check_pixel(27*16 + 2, 15*16,      12'hf3c, "CHAOS label warns while active");
     check_pixel(27*16,     16*16,      12'hf3c, "REVERSE shown");
     check_pixel(27*16,     17*16,      12'hf3c, "chaos seconds left 3");
+    check_pixel(28*16 + 2, 17*16,      12'h012, "space between seconds left and S");
+    check_pixel(29*16 + 2, 17*16,      12'hf3c, "seconds-left S after a space (3 S)");
     chaos_reverse = 1'b0;
     chaos_fast = 1'b1;
     check_pixel(27*16,     16*16,      12'hf3c, "FAST shown");
@@ -321,19 +333,28 @@ module tb_vga_renderer;
     next_type = 3'd0;
     check_pixel(552 + 16 + 8, 104 + 8, 12'h013, "next box empty with no next piece");
 
-    // Start menu: text over the board on a dark band.
+    // Status box (layout A, 2026-12-09): yellow border + 4x title + white hint,
+    // board behind at 25 % + tint 12'h012. Locked I at row 6 col 4 sits under it.
+    board = 600'd0;
+    board[(6*10 + 4)*3 +: 3] = 3'd1;
+    game_state = `S_FALL;
+    paused = 1'b0;
+    check_pixel(310,       185,        12'h2de, "no box while playing: board shows normally");
     game_state = `S_START_MENU;
-    check_pixel(14*16,     13*16,      12'hfc1, "PRESS BTNU over the board");
-    check_pixel(19*16 + 4, 13*16 + 2,  12'h012, "status band hides board behind text");
-    check_pixel(15*16,     15*16,      12'hfc1, "TO START");
-
-    // PAUSED, then GAME OVER (priority) with the reset hint.
+    check_pixel(216,       200,        12'hfc1, "START box left border");
+    check_pixel(310,       185,        12'h045, "board under the box is dimmed (2de -> 045)");
+    check_pixel(244,       192,        12'hfc1, "START title S at 4x");
+    check_pixel(15*16,     15*16,      12'hfff, "PRESS BTNU hint in white");
+    check_pixel(218,       280,        12'h79b, "START box ends at y 271 (board frame below)");
     game_state = `S_FALL;
     paused = 1'b1;
-    check_pixel(16*16,     14*16,      12'hfc1, "PAUSED over the board");
-    game_state = `S_GAME_OVER;
-    check_pixel(15*16 + 2, 14*16,      12'hfc1, "GAME OVER over the board");
-    check_pixel(15*16 + 2, 16*16,      12'hfc1, "SW0 RESET hint");
+    check_pixel(224,       192,        12'hfc1, "PAUSED title P at 4x");
+    check_pixel(14*16 + 2, 15*16,      12'hfff, "SW15 RESUME hint");
+    game_state = `S_GAME_OVER;                     // game over wins over pause
+    check_pixel(260,       192,        12'hfc1, "GAME title");
+    check_pixel(260,       224,        12'hfc1, "OVER title on the second line");
+    check_pixel(300,       302,        12'hfc1, "GAME OVER box bottom border at y 302");
+    check_pixel(15*16 + 2, 17*16,      12'hfff, "SW0 RESET hint");
     paused = 1'b0;
 
     // --------------------------------------------------

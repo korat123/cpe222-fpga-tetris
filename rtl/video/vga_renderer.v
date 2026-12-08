@@ -1,12 +1,17 @@
-// vga_renderer.v — v4: board, falling piece, next piece, score/status UI and
-// power-up / CHAOS / FREEZE hints (layout A, docs/research/falling-block-ui.md).
+// vga_renderer.v — v5: board, falling piece, next piece, score/status UI,
+// power-up / CHAOS / FREEZE hints and a centred status box (layout A,
+// docs/research/falling-block-ui.md).
 //
-// RGB is combinational from pixel_x/pixel_y and must settle inside one pixel
-// (40 ns at tick_pixel = 25 MHz). v3 used 32-bit integer / and % and reached
-// 56.9 ns, so on-screen digits were garbled on the board (2026-12-09). v4 keeps
-// every coordinate narrow and puts all text on a 16x16 px tile grid:
-//   tile column = pixel_x[9:4], tile row = pixel_y[8:4]   (shifts, no divide)
-//   glyph = 5x7 font drawn at 2x (10x14 px) inside each tile.
+// Pipeline (board test 2026-12-09): v4 drove RGB combinationally, so at each
+// 16 px tile edge the new column (fast path) met the old character (slow path)
+// for ~20 ns and a thin bar appeared after LEVEL/LINES/COMBO. v5 computes the
+// colour in three registered stages at 100 MHz and drives RGB from a flip-flop:
+//   S1 geometry (cell row/col, tile, box flags)  -> S2 lookups (board cell,
+//   piece hits, characters) -> S3 glyph bits + colour -> rgb_q -> pins.
+// pixel_x/pixel_y hold for 4 clocks (tick_pixel), so the 3-clock latency shows
+// each pixel for a full, glitch-free pixel time, 3/4 pixel after HS/VS.
+// Text: 16 px tiles (5x7 glyph at 2x), tile = pixel_x[9:4], pixel_y[8:4];
+// box titles: 32 px tiles (glyph at 4x).
 `default_nettype none
 `include "tetris_defs.vh"
 
@@ -132,6 +137,7 @@ module vga_renderer (
         "V": g = 35'b10001_10001_10001_10001_10001_01010_00100;
         "W": g = 35'b10001_10001_10001_10101_10101_11011_10001;
         "X": g = 35'b10001_10001_01010_00100_01010_10001_10001;
+        "Y": g = 35'b10001_10001_01010_00100_00100_00100_00100;
         "Z": g = 35'b11111_00001_00010_00100_01000_10000_11111;
         ">": g = 35'b01000_00100_00010_00001_00010_00100_01000;
         8'h01: g = 35'b11111_11111_11111_11111_11111_11111_11111;
@@ -144,7 +150,7 @@ module vga_renderer (
 
   // Character i (0-based) of a string literal of n characters.
   function [7:0] str_ch;
-    input [8*10-1:0] s;
+    input [8*12-1:0] s;
     input [3:0] n;
     input [5:0] i;
     begin
@@ -185,7 +191,7 @@ module vga_renderer (
   endfunction
 
   // ------------------------------------------------------------------
-  // Small binary -> decimal conversions (narrow constant divides).
+  // Small binary -> decimal conversions (inputs change slowly).
   // ------------------------------------------------------------------
   wire [3:0] level_tens  = (level >= 4'd10) ? 4'd1 : 4'd0;
   wire [3:0] level_ones  = (level >= 4'd10) ? level - 4'd10 : level;
@@ -199,10 +205,21 @@ module vga_renderer (
   wire [4:0] chaos_o5    = chaos_countdown % 5'd10;
   wire unused_hi = &{1'b0, lines_h8[7:4], lines_t8[7:4], lines_o8[7:4], chaos_t5[4], chaos_o5[4]};
   wire       chaos_on    = chaos_reverse | chaos_fast;
+  wire       in_menu     = (game_state == `S_START_MENU);
+  wire       in_over     = (game_state == `S_GAME_OVER);
 
-  // ------------------------------------------------------------------
-  // Board geometry (narrow arithmetic).
-  // ------------------------------------------------------------------
+  // Status box mode: game over > paused > start menu.
+  localparam [1:0] M_NONE = 2'd0, M_START = 2'd1, M_PAUSE = 2'd2, M_OVER = 2'd3;
+  wire [1:0] box_mode = in_over ? M_OVER : (paused && !in_menu) ? M_PAUSE :
+                        in_menu ? M_START : M_NONE;
+  // Box: x 216..423 (board 220..419 plus 4 px), y 176..271 (one title line)
+  // or 176..303 (GAME / OVER); 2 px border.
+  localparam [9:0] BOX_X0 = 10'd216, BOX_X1 = 10'd424, BOX_Y0 = 10'd176;
+  wire [9:0] box_y1 = (box_mode == M_OVER) ? 10'd304 : 10'd272;
+
+  // ==================================================================
+  // S1: geometry from pixel_x / pixel_y.
+  // ==================================================================
   wire       in_board_x = (pixel_x >= BOARD_X) && (pixel_x < BOARD_X + 10'd200);
   wire       in_board_y = (pixel_y >= BOARD_Y) && (pixel_y < BOARD_Y + 10'd400);
   wire       in_frame   = (pixel_x >= BOARD_X - 10'd2) && (pixel_x < BOARD_X + 10'd202) &&
@@ -211,38 +228,90 @@ module vga_renderer (
   wire [9:0] by10 = pixel_y - BOARD_Y;
   wire [7:0] bx   = bx10[7:0];               // 0..199 inside the board
   wire [8:0] by   = by10[8:0];               // 0..399 inside the board
-  // v / 20 = (v >> 2) / 5. A table on (v >> 2) maps to 1-2 LUT levels; a
-  // plain "/ 20" became a long carry chain (most of v3's 56.9 ns).
+  // v / 20 = (v >> 2) / 5 as a table: 1-2 LUT levels instead of a carry chain.
   wire [6:0] bx4 = {1'b0, bx[7:2]};
   wire [6:0] by4 = by[8:2];
   wire [4:0] col5 = div5_q(bx4);
   wire [2:0] cxr  = div5_r(bx4);
   wire [4:0] row  = div5_q(by4);
   wire [2:0] cyr  = div5_r(by4);
-  wire [3:0] col  = col5[3:0];
   // Gap = first or last pixel of a 20 px cell (offset 0 or 19).
   wire cell_gap = (cxr == 3'd0 && bx[1:0] == 2'd0) || (cxr == 3'd4 && bx[1:0] == 2'd3) ||
                   (cyr == 3'd0 && by[1:0] == 2'd0) || (cyr == 3'd4 && by[1:0] == 2'd3);
   wire unused_div = &{1'b0, col5[4], bx10[9:8], by10[9]};
 
-  // Locked cell: pick the row (30 bits), then the column (3 bits).
+  wire [9:0] nx10 = pixel_x - NEXT_X;
+  wire [9:0] ny10 = pixel_y - NEXT_Y;
+  wire in_next  = (pixel_x >= NEXT_X) && (pixel_x < NEXT_X + 10'd64) &&
+                  (pixel_y >= NEXT_Y) && (pixel_y < NEXT_Y + 10'd64);
+  wire in_nfrm  = (pixel_x >= NEXT_X - 10'd2) && (pixel_x < NEXT_X + 10'd66) &&
+                  (pixel_y >= NEXT_Y - 10'd2) && (pixel_y < NEXT_Y + 10'd66);
+  wire unused_nxt = &{1'b0, nx10[9:6], ny10[9:6]};
+  wire next_gap = (nx10[3:0] == 4'd0) || (nx10[3:0] == 4'd15) ||
+                  (ny10[3:0] == 4'd0) || (ny10[3:0] == 4'd15);
+
+  // Big (4x) title tiles; "START" (5 letters) is shifted 16 px to centre it.
+  wire [9:0] big_x = pixel_x + ((box_mode == M_START) ? 10'd16 : 10'd0);
+  wire unused_bx = &{1'b0, big_x[1:0]};
+  wire in_box  = (box_mode != M_NONE) && (pixel_x >= BOX_X0) && (pixel_x < BOX_X1) &&
+                 (pixel_y >= BOX_Y0) && (pixel_y < box_y1);
+  wire box_edge = (pixel_x < BOX_X0 + 10'd2) || (pixel_x >= BOX_X1 - 10'd2) ||
+                  (pixel_y < BOX_Y0 + 10'd2) || (pixel_y >= box_y1 - 10'd2);
+
+  reg        s1_on, s1_inb, s1_frame, s1_innext, s1_nfrm, s1_gap, s1_ngap, s1_box, s1_edge;
+  reg [4:0]  s1_row;
+  reg [3:0]  s1_col;
+  reg [1:0]  s1_ncx, s1_ncy;
+  reg [5:0]  s1_tcol;
+  reg [4:0]  s1_trow;
+  reg [2:0]  s1_gx, s1_gy;
+  reg [4:0]  s1_bcol;
+  reg [3:0]  s1_brow;
+  reg [2:0]  s1_bgx, s1_bgy;
+  always @(posedge clk) begin
+    if (rst) s1_on <= 1'b0;
+    else     s1_on <= video_on;
+    s1_inb    <= in_board_x && in_board_y;
+    s1_frame  <= in_frame;
+    s1_innext <= in_next;
+    s1_nfrm   <= in_nfrm;
+    s1_gap    <= cell_gap;
+    s1_ngap   <= next_gap;
+    s1_row    <= row;
+    s1_col    <= col5[3:0];
+    s1_ncx    <= nx10[5:4];
+    s1_ncy    <= ny10[5:4];
+    s1_tcol   <= pixel_x[9:4];
+    s1_trow   <= pixel_y[8:4];
+    s1_gx     <= pixel_x[3:1];
+    s1_gy     <= pixel_y[3:1];
+    s1_bcol   <= big_x[9:5];
+    s1_brow   <= pixel_y[8:5];
+    s1_bgx    <= big_x[4:2];
+    s1_bgy    <= pixel_y[4:2];
+    s1_box    <= in_box;
+    s1_edge   <= box_edge;
+  end
+
+  // ==================================================================
+  // S2: board cell, piece hits and characters.
+  // ==================================================================
   reg [29:0] row_cells;
   reg [2:0]  cell_type;
   integer ri;
   always @* begin
     row_cells = 30'd0;
     for (ri = 0; ri < `BOARD_H; ri = ri + 1)
-      if (row == ri[4:0]) row_cells = board[ri*30 +: 30];
+      if (s1_row == ri[4:0]) row_cells = board[ri*30 +: 30];
     cell_type = 3'd0;
     for (ri = 0; ri < `BOARD_W; ri = ri + 1)
-      if (col == ri[3:0]) cell_type = row_cells[ri*3 +: 3];
+      if (s1_col == ri[3:0]) cell_type = row_cells[ri*3 +: 3];
   end
 
-  // Falling piece: offset of this cell inside the piece's 4x4 box.
   wire [15:0] active_cells;
   tetromino u_active_shape (.piece_type(piece_type), .piece_rot(piece_rot), .cells(active_cells));
-  wire [5:0] adx = {2'b00, col} - {piece_x[4], piece_x};   // signed difference
-  wire [5:0] ady = {1'b0, row} - {1'b0, piece_y};
+  wire [5:0] adx = {2'b00, s1_col} - {piece_x[4], piece_x};   // signed difference
+  wire [5:0] ady = {1'b0, s1_row} - {1'b0, piece_y};
   reg active_hit;
   integer ki;
   always @* begin
@@ -253,45 +322,28 @@ module vga_renderer (
           active_hit = 1'b1;
   end
 
-  // Next piece box.
   wire [15:0] next_cells;
   tetromino u_next_shape (.piece_type(next_type), .piece_rot(2'd0), .cells(next_cells));
-  wire [9:0] nx10 = pixel_x - NEXT_X;
-  wire [9:0] ny10 = pixel_y - NEXT_Y;
-  wire in_next  = (pixel_x >= NEXT_X) && (pixel_x < NEXT_X + 10'd64) &&
-                  (pixel_y >= NEXT_Y) && (pixel_y < NEXT_Y + 10'd64);
-  wire in_nfrm  = (pixel_x >= NEXT_X - 10'd2) && (pixel_x < NEXT_X + 10'd66) &&
-                  (pixel_y >= NEXT_Y - 10'd2) && (pixel_y < NEXT_Y + 10'd66);
-  wire unused_nxt = &{1'b0, nx10[9:6], ny10[9:6]};
-  wire next_gap = (nx10[3:0] == 4'd0) || (nx10[3:0] == 4'd15) ||
-                  (ny10[3:0] == 4'd0) || (ny10[3:0] == 4'd15);
   reg next_hit;
   integer ni;
   always @* begin
     next_hit = 1'b0;
     if (next_type != `P_EMPTY)
       for (ni = 0; ni < 4; ni = ni + 1)
-        if (next_cells[4*ni+2 +: 2] == nx10[5:4] && next_cells[4*ni +: 2] == ny10[5:4])
+        if (next_cells[4*ni+2 +: 2] == s1_ncx && next_cells[4*ni +: 2] == s1_ncy)
           next_hit = 1'b1;
   end
 
-  // ------------------------------------------------------------------
-  // Text tile map: which character (and colour) is in tile (trow, tcol).
-  // ------------------------------------------------------------------
-  wire [5:0] tcol = pixel_x[9:4];
-  wire [4:0] trow = pixel_y[8:4];
-  wire [2:0] gx   = pixel_x[3:1];
-  wire [2:0] gy   = pixel_y[3:1];
-  wire in_menu    = (game_state == `S_START_MENU);
-  wire in_over    = (game_state == `S_GAME_OVER);
-
+  // Small text tile map. otext = the character belongs to the status box.
+  wire [5:0] tcol = s1_tcol;
+  wire [4:0] trow = s1_trow;
   reg [7:0] ch;
   reg [2:0] csel;
-  reg       status_tile;   // text drawn over the board on a dark band
+  reg       otext;
   always @* begin
     ch = " ";
     csel = C_DIM;
-    status_tile = 1'b0;
+    otext = 1'b0;
     case (trow)
       5'd1: begin                                   // SCORE 123456
         if (tcol >= 6'd8 && tcol < 6'd13) ch = str_ch("SCORE", 4'd5, tcol - 6'd8);
@@ -313,26 +365,25 @@ module vga_renderer (
         if (tcol == 6'd27) begin ch = digit_ch(level_tens); csel = C_WHITE; end
         if (tcol == 6'd28) begin ch = digit_ch(level_ones); csel = C_WHITE; end
       end
-      5'd8: begin
+      5'd8: begin                                   // >BOMB   X  (controller key)
         if (tcol == 6'd1 && !select_level) begin ch = ">"; csel = C_WHITE; end
         if (tcol >= 6'd2 && tcol < 6'd6) begin
           ch = str_ch("BOMB", 4'd4, tcol - 6'd2);
           csel = select_level ? C_DIM : C_WHITE;
         end
+        if (tcol == 6'd9) begin ch = "X"; csel = select_level ? C_DIM : C_WHITE; end
         if (tcol >= 6'd27 && tcol < 6'd32) ch = str_ch("LINES", 4'd5, tcol - 6'd27);
       end
-      5'd9: begin
+      5'd9: begin                                   // >FREEZE Y
         if (tcol == 6'd1 && select_level) begin ch = ">"; csel = C_WHITE; end
         if (tcol >= 6'd2 && tcol < 6'd8) begin
           ch = str_ch("FREEZE", 4'd6, tcol - 6'd2);
           csel = select_level ? C_WHITE : C_DIM;
         end
+        if (tcol == 6'd9) begin ch = "Y"; csel = select_level ? C_WHITE : C_DIM; end
         if (tcol == 6'd27) begin ch = digit_ch(lines_h8[3:0]); csel = C_WHITE; end
         if (tcol == 6'd28) begin ch = digit_ch(lines_t8[3:0]); csel = C_WHITE; end
         if (tcol == 6'd29) begin ch = digit_ch(lines_o8[3:0]); csel = C_WHITE; end
-      end
-      5'd10: begin
-        if (tcol >= 6'd2 && tcol < 6'd12) ch = str_ch("SW1 SELECT", 4'd10, tcol - 6'd2);
       end
       5'd11: begin
         if (tcol >= 6'd27 && tcol < 6'd32) ch = str_ch("COMBO", 4'd5, tcol - 6'd27);
@@ -346,16 +397,6 @@ module vga_renderer (
       5'd13: begin
         if (tcol >= 6'd2 && tcol < 6'd7 && charges == 4'd0)
           ch = str_ch("LINES", 4'd5, tcol - 6'd2);
-        if (in_menu && tcol >= 6'd14 && tcol < 6'd24) begin
-          ch = str_ch("PRESS BTNU", 4'd10, tcol - 6'd14); csel = C_STATUS; status_tile = 1'b1;
-        end
-      end
-      5'd14: begin
-        if (in_over && tcol >= 6'd15 && tcol < 6'd24) begin
-          ch = str_ch("GAME OVER", 4'd9, tcol - 6'd15); csel = C_STATUS; status_tile = 1'b1;
-        end else if (paused && !in_menu && tcol >= 6'd16 && tcol < 6'd22) begin
-          ch = str_ch("PAUSED", 4'd6, tcol - 6'd16); csel = C_STATUS; status_tile = 1'b1;
-        end
       end
       5'd15: begin
         if (freeze_active && tcol >= 6'd2 && tcol < 6'd8) begin
@@ -367,13 +408,16 @@ module vga_renderer (
           end else
             ch = str_ch("CHAOS IN", 4'd8, tcol - 6'd27);
         end
-        if (in_menu && tcol >= 6'd15 && tcol < 6'd23) begin
-          ch = str_ch("TO START", 4'd8, tcol - 6'd15); csel = C_STATUS; status_tile = 1'b1;
+        if (box_mode == M_START && tcol >= 6'd15 && tcol < 6'd25) begin
+          ch = str_ch("PRESS BTNU", 4'd10, tcol - 6'd15); csel = C_WHITE; otext = 1'b1;
+        end
+        if (box_mode == M_PAUSE && tcol >= 6'd14 && tcol < 6'd25) begin
+          ch = str_ch("SW15 RESUME", 4'd11, tcol - 6'd14); csel = C_WHITE; otext = 1'b1;
         end
       end
-      5'd16: begin
+      5'd16: begin                                  // "4 S", "12 S"
         if (freeze_active && tcol == 6'd2) begin ch = digit_ch({1'b0, freeze_remaining}); csel = C_ICE; end
-        if (freeze_active && tcol == 6'd3) begin ch = "S"; csel = C_ICE; end
+        if (freeze_active && tcol == 6'd4) begin ch = "S"; csel = C_ICE; end
         if (chaos_on) begin
           if (chaos_reverse && tcol >= 6'd27 && tcol < 6'd34) begin
             ch = str_ch("REVERSE", 4'd7, tcol - 6'd27); csel = C_WARN;
@@ -383,51 +427,116 @@ module vga_renderer (
         end else begin
           if (tcol == 6'd27) begin ch = digit_ch(chaos_t5[3:0]); csel = C_WHITE; end
           if (tcol == 6'd28) begin ch = digit_ch(chaos_o5[3:0]); csel = C_WHITE; end
-          if (tcol == 6'd29) begin ch = "S"; csel = C_WHITE; end
-        end
-        if (in_over && tcol >= 6'd15 && tcol < 6'd24) begin
-          ch = str_ch("SW0 RESET", 4'd9, tcol - 6'd15); csel = C_STATUS; status_tile = 1'b1;
+          if (tcol == 6'd30) begin ch = "S"; csel = C_WHITE; end
         end
       end
-      5'd17: begin
+      5'd17: begin                                  // "3 S"
         if (chaos_on && tcol == 6'd27) begin ch = digit_ch({1'b0, chaos_remaining}); csel = C_WARN; end
-        if (chaos_on && tcol == 6'd28) begin ch = "S"; csel = C_WARN; end
+        if (chaos_on && tcol == 6'd29) begin ch = "S"; csel = C_WARN; end
+        if (box_mode == M_OVER && tcol >= 6'd15 && tcol < 6'd24) begin
+          ch = str_ch("SW0 RESET", 4'd9, tcol - 6'd15); csel = C_WHITE; otext = 1'b1;
+        end
       end
       default: ;
     endcase
   end
 
-  wire [4:0] grow    = glyph_row(ch, gy);
-  wire       text_on = (gx < 3'd5) && (gy < 3'd7) && grow[3'd4 - gx];
-
-  // ------------------------------------------------------------------
-  // Final colour (priority: status band > board > next box > text > bg).
-  // ------------------------------------------------------------------
-  reg [11:0] pixel_color;
+  // Big title characters (32 px tiles): row 6 (y 192..223), row 7 (224..255).
+  reg [7:0] bch;
   always @* begin
-    if (rst || !video_on)
-      pixel_color = 12'h000;
-    else if (status_tile)
-      pixel_color = text_on ? text_color(csel) : COLOR_BG;
-    else if (in_board_x && in_board_y)
-      pixel_color = cell_gap ? COLOR_BG :
-                    active_hit ? piece_color(piece_type) :
-                    (cell_type != 3'd0) ? piece_color(cell_type) : COLOR_EMPTY;
-    else if (in_frame)
-      pixel_color = COLOR_BORDER;
-    else if (in_next)
-      pixel_color = (next_hit && !next_gap) ? piece_color(next_type) : COLOR_EMPTY;
-    else if (in_nfrm)
-      pixel_color = COLOR_BORDER;
-    else if (text_on)
-      pixel_color = text_color(csel);
-    else
-      pixel_color = COLOR_BG;
+    bch = " ";
+    case (box_mode)
+      M_START: if (s1_brow == 4'd6 && s1_bcol >= 5'd8 && s1_bcol < 5'd13)
+                 bch = str_ch("START", 4'd5, {1'b0, s1_bcol - 5'd8});
+      M_PAUSE: if (s1_brow == 4'd6 && s1_bcol >= 5'd7 && s1_bcol < 5'd13)
+                 bch = str_ch("PAUSED", 4'd6, {1'b0, s1_bcol - 5'd7});
+      M_OVER: begin
+        if (s1_brow == 4'd6 && s1_bcol >= 5'd8 && s1_bcol < 5'd12)
+          bch = str_ch("GAME", 4'd4, {1'b0, s1_bcol - 5'd8});
+        if (s1_brow == 4'd7 && s1_bcol >= 5'd8 && s1_bcol < 5'd12)
+          bch = str_ch("OVER", 4'd4, {1'b0, s1_bcol - 5'd8});
+      end
+      default: ;
+    endcase
   end
 
-  assign {vga_r, vga_g, vga_b} = pixel_color;
+  reg        s2_on, s2_inb, s2_frame, s2_innext, s2_nfrm, s2_gap, s2_ngap, s2_box, s2_edge;
+  reg [2:0]  s2_cell;
+  reg        s2_active, s2_nhit, s2_otext;
+  reg [7:0]  s2_ch, s2_bch;
+  reg [2:0]  s2_csel, s2_gx, s2_gy, s2_bgx, s2_bgy;
+  always @(posedge clk) begin
+    if (rst) s2_on <= 1'b0;
+    else     s2_on <= s1_on;
+    s2_inb    <= s1_inb;
+    s2_frame  <= s1_frame;
+    s2_innext <= s1_innext;
+    s2_nfrm   <= s1_nfrm;
+    s2_gap    <= s1_gap;
+    s2_ngap   <= s1_ngap;
+    s2_box    <= s1_box;
+    s2_edge   <= s1_edge;
+    s2_cell   <= cell_type;
+    s2_active <= active_hit;
+    s2_nhit   <= next_hit;
+    s2_ch     <= ch;
+    s2_csel   <= csel;
+    s2_otext  <= otext;
+    s2_bch    <= bch;
+    s2_gx     <= s1_gx;
+    s2_gy     <= s1_gy;
+    s2_bgx    <= s1_bgx;
+    s2_bgy    <= s1_bgy;
+  end
 
-  // clk is unused: the renderer is combinational (see header).
-  wire unused_ok = &{1'b0, clk};
+  // ==================================================================
+  // S3: glyph bits and final colour.
+  // ==================================================================
+  wire [4:0] grow    = glyph_row(s2_ch, s2_gy);
+  wire       text_on = (s2_gx < 3'd5) && (s2_gy < 3'd7) && grow[3'd4 - s2_gx];
+  wire [4:0] brow    = glyph_row(s2_bch, s2_bgy);
+  wire       big_on  = (s2_bgx < 3'd5) && (s2_bgy < 3'd7) && brow[3'd4 - s2_bgx];
+
+  // Colour under the status box (board, frame, side text).
+  reg [11:0] base_color;
+  always @* begin
+    if (s2_inb)
+      base_color = s2_gap ? COLOR_BG :
+                   s2_active ? piece_color(piece_type) :
+                   (s2_cell != 3'd0) ? piece_color(s2_cell) : COLOR_EMPTY;
+    else if (s2_frame)
+      base_color = COLOR_BORDER;
+    else if (s2_innext)
+      base_color = (s2_nhit && !s2_ngap) ? piece_color(next_type) : COLOR_EMPTY;
+    else if (s2_nfrm)
+      base_color = COLOR_BORDER;
+    else if (text_on && !s2_otext)
+      base_color = text_color(s2_csel);
+    else
+      base_color = COLOR_BG;
+  end
+
+  // Status box: border and title in the status colour, hint in white, and the
+  // board behind it at 25 % plus a dark blue tint (12'h012), so the grid shows
+  // through but text keeps >= 4.5:1 contrast (mockup 2026-12-09, layout A).
+  wire [11:0] dimmed = {2'b00, base_color[11:10], 2'b00, base_color[7:6], 2'b00, base_color[3:2]} + 12'h012;
+  reg  [11:0] pixel_color;
+  always @* begin
+    if (!s2_on)
+      pixel_color = 12'h000;
+    else if (s2_box)
+      pixel_color = (s2_edge || big_on) ? text_color(C_STATUS) :
+                    (text_on && s2_otext) ? text_color(C_WHITE) : dimmed;
+    else
+      pixel_color = base_color;
+  end
+
+  reg [11:0] rgb_q;
+  always @(posedge clk) begin
+    if (rst) rgb_q <= 12'h000;
+    else     rgb_q <= pixel_color;
+  end
+
+  assign {vga_r, vga_g, vga_b} = rgb_q;
 endmodule
 `default_nettype wire
