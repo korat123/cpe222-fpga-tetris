@@ -348,6 +348,7 @@ module tetris_top (
     .piece_y         (piece_y),
     .score_bcd       (score_bcd),
     .level           (level),
+    .lines           (total_lines),
     .combo            (combo),
     .game_state      (game_state),
     .charges         (charges),

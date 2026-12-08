@@ -169,6 +169,7 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | input | [4:0] | `piece_y` |  |
 | input | [23:0] | `score_bcd` |  |
 | input | [3:0] | `level` |  |
+| input | [7:0] | `lines` | total cleared lines from score_combo (shown as 3 digits, #90) |
 | input | [3:0] | `combo` | from score_combo |
 | input | [2:0] | `game_state` | S_* from tetris_defs.vh (GAME OVER text) |
 | input | [3:0] | `charges` | power-up charges |
