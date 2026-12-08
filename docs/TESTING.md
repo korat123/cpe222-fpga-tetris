@@ -16,7 +16,7 @@ Before opening a PR, try a **mutation test**: break one line of your RTL on purp
 | game_fsm | tb_game_fsm | start menu → spawn → fall · pause ignores actions · move/reverse/rotate/fall, colliding move cancelled · **registered 3-clock move check (collide taken one clock after the request, #34)** · **signed box x: left move from 0 gives −1, not 15 (#23)** · lock writes 4 cells · clear forwards shifts · blocked spawn → game over · bomb 3×3 writes, occupied-cell count, returns to FALL | pass | pass 2026-12-08 (T7) |
 | timers | tb_timers | pixel period 4 · fall period per level, soft drop, chaos ×2 (registered limit, #34) · freeze/pause hold and resume the counter · normal/demo second | pass | fall speed pass 2026-12-08; level speed-up not yet |
 | vga_renderer | tb_vga_renderer | background, border, board cells, falling T in all rotations · **O at box x = −1 draws in columns 0–1 (#23)** | pass | pass 2026-12-08 (T7) |
-| menu_control | tb_menu_control | menu down moves once per press and wraps · START GAME sends one start pulse · QUIT, any key wakes without starting · rotate passes through while playing · first game over = NEW RECORD · RESTART resets then starts · lower / equal score no record · BCD compare 10000 > 2400 · score read after it settles · SW0 keeps the high score · CPU_RESET clears it · 3 mutations caught | pass | not yet |
+| menu_control | tb_menu_control | menu down moves once per press and wraps · START GAME sends one start pulse · QUIT, any key wakes without starting · rotate passes through while playing · first game over = NEW RECORD · RESTART resets then starts · lower / equal score no record · BCD compare 10000 > 2400 · score read after it settles · SW0 keeps the high score · CPU_RESET clears it · 3 mutations caught | pass | pass (MENU-1f16b01) |
 | tetris_top | tb_tetris_top | start → spawn → fall through real FSM, wall-rotation regression, lock 4 cells → clear → next piece · **O at box x = −1 and vertical I at −2 keep falling (#23)** · **7-seg pins CA..CG = seg a..g, live score (#26)** · **VGA_HS/VS registered** | pass | pass 2026-12-08 (T7) |
 
 ## Board test 2026-12-08 (Nexys A7-100T + VGA monitor)
@@ -85,20 +85,20 @@ Photos: [T7 — live score 001100 on the 7-seg](../media/board/20261208-t7-live-
 | S11 | SW15 pause: tetris_pause plays at once while everything else stops; unpause plays tetris_select_resume and the music continues | |
 | S12 | game_over stays at one loudness to the end; the bomb hiss loops with no silent gap | |
 
-### Menu checklist (MENU bit; menu plan 2026-12-09)
+### Menu checklist (`MENU-1f16b01.bit`, WNS +0.657 ns; menu plan 2026-12-09) — board test: M1–M11 all pass
 | # | Check | Result |
 |---|---|---|
-| M1 | Power on / CPU_RESET: full-screen menu (T icon, CHAOTETRIS, >START GAME, QUIT, hint line), no board | |
-| M2 | Down (BTND / ↓ / D-pad) moves the arrow and wraps; hover sound each move | |
-| M3 | Up / A / BTNU on START GAME starts play; select sound; music starts | |
-| M4 | QUIT: screen black, LEDs and 7-seg off; any key returns to the menu without starting | |
-| M5 | GAME OVER box shows SCORE and HIGH; a gap before RESTART / MAIN MENU | |
-| M6 | Beating the high score: HIGH yellow + NEW RECORD | |
-| M7 | RESTART starts a new game at once, HIGH kept | |
-| M8 | MAIN MENU goes back to the menu, HIGH kept | |
-| M9 | SW0 during play: back to the menu, HIGH kept (switch back off to use the menu) | |
-| M10 | CPU_RESET clears HIGH | |
-| M11 | Music stops in the menu / QUIT and starts again when play starts | |
+| M1 | Power on / CPU_RESET: full-screen menu (T icon, CHAOTETRIS, >START GAME, QUIT, hint line), no board | ✔ |
+| M2 | Down (BTND / ↓ / D-pad) moves the arrow and wraps; hover sound each move | ✔ |
+| M3 | Up / A / BTNU on START GAME starts play; select sound; music starts | ✔ |
+| M4 | QUIT: screen black, LEDs and 7-seg off; any key returns to the menu without starting | ✔ |
+| M5 | GAME OVER box shows SCORE and HIGH; a gap before RESTART / MAIN MENU | ✔ |
+| M6 | Beating the high score: HIGH yellow + NEW RECORD | ✔ |
+| M7 | RESTART starts a new game at once, HIGH kept | ✔ |
+| M8 | MAIN MENU goes back to the menu, HIGH kept | ✔ |
+| M9 | SW0 during play: back to the menu, HIGH kept (switch back off to use the menu) | ✔ |
+| M10 | CPU_RESET clears HIGH | ✔ |
+| M11 | Music stops in the menu / QUIT and starts again when play starts | ✔ |
 
 Not yet tried on the board: level speed-up · bomb/freeze (needs #98) · chaos (needs #96) · LED map (#96) · unplug the bridge while holding a key · demo timer SW2.
 
