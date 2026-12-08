@@ -118,6 +118,10 @@ module tetris_top (
   wire [2:0] lfsr_piece_type;
   wire [1:0] rand_bits;
   wire lfsr_step;
+  wire chaos_reverse;
+  wire chaos_fast;
+  wire [4:0] chaos_countdown;
+  wire [2:0] chaos_remaining;
   wire board_we;
   wire [3:0] board_wx;
   wire [4:0] board_wy;
@@ -139,7 +143,7 @@ module tetris_top (
     .level         (level),
     .soft_drop     (soft_drop),
     .freeze_active (1'b0),
-    .chaos_fast    (1'b0),
+    .chaos_fast    (chaos_fast),
     .pause         (pause),
     .demo_mode     (demo_mode),
     .tick_pixel    (tick_pixel),
@@ -172,6 +176,18 @@ module tetris_top (
     .rand_bits (rand_bits)
   );
 
+  chaos_controller u_chaos_controller (
+    .clk             (CLK100MHZ),
+    .rst             (rst),
+    .tick_second     (tick_second),
+    .playing         (playing),
+    .rand_bits       (rand_bits),
+    .chaos_reverse   (chaos_reverse),
+    .chaos_fast      (chaos_fast),
+    .chaos_countdown (chaos_countdown),
+    .chaos_remaining (chaos_remaining)
+  );
+
   tetromino u_test_tetromino (
     .piece_type (piece_type),
     .piece_rot  (test_rot),
@@ -193,7 +209,7 @@ module tetris_top (
     .move_right       (move_right),
     .rotate           (rotate),
     .pause            (pause),
-    .chaos_reverse    (1'b0),
+    .chaos_reverse    (chaos_reverse),
     .tick_fall        (tick_fall),
     .collide          (collide),
     .new_type         (lfsr_piece_type),
@@ -298,10 +314,10 @@ module tetris_top (
     .select_level    (1'b0),
     .freeze_active   (1'b0),
     .freeze_remaining(3'd0),
-    .chaos_reverse   (1'b0),
-    .chaos_fast      (1'b0),
-    .chaos_countdown (5'd0),
-    .chaos_remaining (3'd0),
+    .chaos_reverse   (chaos_reverse),
+    .chaos_fast      (chaos_fast),
+    .chaos_countdown (chaos_countdown),
+    .chaos_remaining (chaos_remaining),
     .paused          (pause),
 
     .vga_r           (vga_r_c),

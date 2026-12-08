@@ -96,6 +96,21 @@ module tb_tetris_top;
     `CHECK(dut.piece_type >= 1 && dut.piece_type <= 7,
            "spawned piece type is a legal tetromino")
 
+    // Advance the game-second input to the first CHAOS event. The production
+    // timer is long, so force one tick per test clock and a deterministic roll.
+    force dut.tick_second = 1'b1;
+    force dut.rand_bits = 2'b00;
+    repeat (30) cycle;
+    release dut.tick_second;
+    release dut.rand_bits;
+    `CHECK(dut.chaos_reverse && !dut.chaos_fast && dut.chaos_remaining == 3'd5,
+           "CHAOS starts reversed movement for five game seconds")
+    force dut.tick_second = 1'b1;
+    repeat (5) cycle;
+    release dut.tick_second;
+    `CHECK(!dut.chaos_reverse && !dut.chaos_fast && dut.chaos_remaining == 3'd0,
+           "CHAOS effect expires after five game-second ticks")
+
     // The production timer has a long board-scale period; force one pulse to
     // verify it reaches the integrated FSM, while tb_timers checks its period.
     force dut.tick_fall = 1'b1;
