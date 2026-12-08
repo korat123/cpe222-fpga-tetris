@@ -26,14 +26,32 @@ module tb_tetris_top;
   reg [599:0] fixture, expected;
   reg [7:0] first_types_seen;
   integer trial;
+  integer before_lc, before_ex;
 
   tetris_top dut (
     .CLK100MHZ(clk), .CPU_RESETN(reset_n), .BTNC(btn_c), .BTNU(btn_u),
     .BTNL(btn_l), .BTNR(btn_r), .BTND(btn_d), .SW(sw), .UART_TXD_IN(uart),
     .LED(led), .CA(ca), .CB(cb), .CC(cc), .CD(cd), .CE(ce), .CF(cf),
     .CG(cg), .DP(dp), .AN(an), .VGA_R(red), .VGA_G(green), .VGA_B(blue),
-    .VGA_HS(hs), .VGA_VS(vs)
+    .VGA_HS(hs), .VGA_VS(vs), .UART_RXD_OUT(uart_out)
   );
+  // Status bytes to the laptop: decode them like bridge.py would.
+  wire       uart_out;
+  wire [7:0] mon_data;
+  wire       mon_valid, mon_err;
+  integer    lc_events = 0, ex_events = 0;
+  reg  [7:0] last_flags = 8'h00;
+  uart_rx #(.CLKS_PER_BIT(8)) u_status_monitor (
+    .clk(clk), .rst(!reset_n), .rx(uart_out), .rx_data(mon_data), .rx_valid(mon_valid), .rx_error(mon_err)
+  );
+  always @(posedge clk)
+    if (mon_valid) begin
+      if (mon_data[7:6] == 2'b00 && mon_data[0]) lc_events = lc_events + 1;
+      if (mon_data[7:6] == 2'b00 && mon_data[1]) ex_events = ex_events + 1;
+      if (mon_data[7:6] == 2'b01) last_flags = mon_data;
+    end
+  defparam dut.u_uart_tx.CLKS_PER_BIT = 8;
+  defparam dut.u_host_status.PERIOD_CLKS = 2000;
   // Accelerate existing child parameters; production pin/port contract is unchanged.
   defparam dut.u_button_control.DEBOUNCE_CLKS = 2;
   defparam dut.u_button_control.REPEAT_DELAY_CLKS = 10000;
@@ -168,8 +186,13 @@ module tb_tetris_top;
       for (y=16+row_count; y<20; y=y+1)
         expected[(y*10+5)*3 +: 3]=`P_I;
       @(negedge clk); dut.u_board_memory.board_q=fixture; btn_d=1;
+      before_lc = lc_events;
       await_clear;
       `CHECK(dut.board === expected, "one-to-four clears compact exact expected cells")
+      cycles(400);
+      `CHECK(lc_events == before_lc + 1, "line clear sends one sound event to the laptop")
+      cycles(4000);
+      `CHECK(last_flags == 8'b01_000001, "status byte reports playing")
       repeat (50) @(posedge clk); #1;   // score_bcd converts in ~21 clocks
       `CHECK(dut.total_lines == row_count[7:0] && dut.combo == 1 &&
              dut.score_bcd == expected_score, "one-to-four clear score and line count")
@@ -216,6 +239,7 @@ module tb_tetris_top;
       expected=600'd0; expected[(0*10+9)*3 +: 3]=`P_T;
       @(negedge clk); dut.u_board_memory.board_q=fixture;
       before_count=bomb_count;
+      before_ex=ex_events;
       board_key(4); cycles(12);
       `CHECK(dut.bomb_active && dut.piece_x == cx[4:0] && dut.piece_y == by[4:0] + 5'd1,
              "BOMB turns the O into a bomb at its centre cell")
@@ -234,6 +258,8 @@ module tb_tetris_top;
       `CHECK(dut.score_bcd == (24'h001200 + removed_cells[23:0]),
              "bomb scores exactly one point per occupied cell removed")
       `CHECK(dut.total_lines == 6, "bomb does not count erased cells as lines")
+      cycles(300);
+      `CHECK(ex_events == before_ex + 1, "explosion sends one sound event to the laptop")
     end
   endtask
 

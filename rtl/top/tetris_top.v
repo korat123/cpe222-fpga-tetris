@@ -28,7 +28,9 @@ module tetris_top (
   output wire [3:0]  VGA_G,
   output wire [3:0]  VGA_B,
   output wire        VGA_HS,
-  output wire        VGA_VS
+  output wire        VGA_VS,
+
+  output wire        UART_RXD_OUT     // game status to the laptop bridge (sound)
 );
 
   // ------------------------------------------------------------
@@ -412,6 +414,35 @@ module tetris_top (
   assign {CG, CF, CE, CD, CC, CB, CA} = seg_pattern;
   assign DP = 1'b1;
   assign AN = seg_an;
+
+  // Game status to the laptop (sound effects and music in bridge.py).
+  wire [7:0] status_byte;
+  wire       status_start;
+  wire       status_busy;
+  host_status u_host_status (
+    .clk            (CLK100MHZ),
+    .rst            (rst),
+    .line_clear     (clear_done && lines_cleared != 3'd0),
+    .explode        (bomb_done),
+    .bomb           (bomb_active),
+    .chaos          (chaos_reverse | chaos_fast),
+    .paused         (pause),
+    .over           (game_state == `S_GAME_OVER),
+    .menu           (game_state == `S_START_MENU),
+    .playing        (playing),
+    .chaos_countdown(chaos_countdown),
+    .tx_busy        (status_busy),
+    .tx_data        (status_byte),
+    .tx_start       (status_start)
+  );
+  uart_tx u_uart_tx (
+    .clk      (CLK100MHZ),
+    .rst      (rst),
+    .tx_data  (status_byte),
+    .tx_start (status_start),
+    .tx       (UART_RXD_OUT),
+    .busy     (status_busy)
+  );
 
 endmodule
 

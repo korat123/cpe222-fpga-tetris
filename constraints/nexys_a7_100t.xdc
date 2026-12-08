@@ -102,3 +102,6 @@ set_property -dict { PACKAGE_PIN B12 IOSTANDARD LVCMOS33 } [get_ports { VGA_VS }
 
 ## USB-RS232 receive (laptop to FPGA)
 set_property -dict { PACKAGE_PIN C4 IOSTANDARD LVCMOS33 } [get_ports { UART_TXD_IN }]
+## USB-RS232 transmit (FPGA to laptop: game status for sound). From Digilent's
+## Nexys-A7-100T-Master.xdc: PACKAGE_PIN D4 IOSTANDARD LVCMOS33, Sch=uart_rxd_out
+set_property -dict { PACKAGE_PIN D4 IOSTANDARD LVCMOS33 } [get_ports { UART_RXD_OUT }]

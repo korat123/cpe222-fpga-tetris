@@ -136,6 +136,48 @@ resulting interval; it is clamped to at least one clock.
 | output | [5:0] | `host_keys` | level {FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}; 0 after reset/timeout |
 | output | 1 | `link_ok` | level: 1 = valid byte (header 10) within TIMEOUT_CLKS |
 
+## `uart_tx` — `rtl/io/uart_tx.v` — owner: Korat
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `CLKS_PER_BIT` | 868 | 100 MHz / 115200 baud |
+
+| Dir | Width | Port | Meaning |
+|---|---|---|---|
+| input | 1 | `clk` | 100 MHz system clock |
+| input | 1 | `rst` | sync, active-high |
+| input | [7:0] | `tx_data` | byte to send, captured when `tx_start` = 1 and not busy |
+| input | 1 | `tx_start` | 1-cycle pulse: send `tx_data` (ignored while busy) |
+| output | 1 | `tx` | UART line to the USB-UART bridge (8N1, LSB first, idle 1) |
+| output | 1 | `busy` | 1 from the clock after `tx_start` until the stop bit ends |
+
+## `host_status` — `rtl/io/host_status.v` — owner: Korat
+
+Game status for the laptop bridge (sound). Byte type by the top two bits:
+`00` event `{0000, explode, line_clear}` (sent as soon as the line is free; events are queued, never lost);
+`01` flags `{bomb, chaos, paused, over, menu, playing}` and `11` `{0, chaos_countdown}`, one of the two every `PERIOD_CLKS`, alternating.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `PERIOD_CLKS` | 2_500_000 | 25 ms between status bytes |
+
+| Dir | Width | Port | Meaning |
+|---|---|---|---|
+| input | 1 | `clk` | 100 MHz system clock |
+| input | 1 | `rst` | sync, active-high |
+| input | 1 | `line_clear` | 1-cycle pulse: rows were cleared (`clear_done && lines_cleared != 0`) |
+| input | 1 | `explode` | 1-cycle pulse: a bomb went off (`bomb_done`) |
+| input | 1 | `bomb` | level: bomb is being steered (`bomb_active`) |
+| input | 1 | `chaos` | level: `chaos_reverse \| chaos_fast` |
+| input | 1 | `paused` | level: SW15 pause |
+| input | 1 | `over` | level: game over |
+| input | 1 | `menu` | level: start menu |
+| input | 1 | `playing` | level: a game is running |
+| input | [4:0] | `chaos_countdown` | seconds until the next chaos event |
+| input | 1 | `tx_busy` | from uart_tx |
+| output | [7:0] | `tx_data` | byte for uart_tx, valid with `tx_start` |
+| output | 1 | `tx_start` | 1-cycle pulse to uart_tx |
+
 ## `seven_segment` — `rtl/io/seven_segment.v` — owner: Pholawath
 
 | Dir | Width | Port | Meaning |
@@ -185,9 +227,9 @@ resulting interval; it is clamped to at least one clock.
 | input | [2:0] | `game_state` | S_* from tetris_defs.vh (GAME OVER text) |
 | input | [3:0] | `charges` | power-up charges |
 | input | 1 | `select_level` | BTNC selection: 0 = bomb, 1 = freeze |
-| input | 1 | `freeze_active` |  |
+| input | 1 | `freeze_active` | FREEZE theme: ice-blue empty cells, white-blue frames, frost on the board edge, falling snow on empty cells |
 | input | [2:0] | `freeze_remaining` | seconds |
-| input | 1 | `chaos_reverse` | active chaos effect |
+| input | 1 | `chaos_reverse` | active chaos effect; with `chaos_fast` turns on the fire theme (red → orange bands, orange frames) |
 | input | 1 | `chaos_fast` | active chaos effect |
 | input | [4:0] | `chaos_countdown` | seconds until next chaos event |
 | input | [2:0] | `chaos_remaining` | seconds left in active chaos event |
@@ -408,3 +450,4 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | output | [3:0] | `VGA_B` |  |
 | output | 1 | `VGA_HS` | active-low |
 | output | 1 | `VGA_VS` | active-low |
+| output | 1 | `UART_RXD_OUT` | UART FPGA → laptop (115200 8N1), game status for sound (host_status), idle 1 |
