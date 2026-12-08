@@ -39,6 +39,13 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 
 ## `timers` — `rtl/common/timers.v` — owner: Teerawit
 
+Top-level FREEZE integration passes `freeze_active && !soft_drop` to the timer:
+gravity is stopped, but held soft drop still requests manual falling. The FSM's
+fall enable is also masked with `!pause && (!freeze_active || soft_drop)` so a
+registered tick cannot leak through on activation or soft-drop release. Game
+timers stop outside play; pixel timing remains active. `tick_second` is masked
+with `!pause` at the power-up controller to discard an already registered tick.
+
 | Parameter | Default | Meaning |
 |---|---:|---|
 | `PIXEL_PERIOD_CLKS` | 4 | clocks between `tick_pixel` pulses |
@@ -337,13 +344,19 @@ directly or through at most one register, so the board shows the shift within `S
 
 ## `score_combo` — `rtl/game/score_combo.v` — owner: Pholawath
 
+`tetris_top` retains the FSM's early `piece_locked` pulse in `lock_pending_q`
+until the row scan completes, then supplies a one-cycle `piece_locked` to this
+module **together with `clear_done`**. A post-bomb scan has no pending lock and
+therefore leaves combo unchanged. A normal zero-line scan resets combo; a
+normal clearing scan increments it. This adapter changes no module ports.
+
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
 | input | 1 | `rst` | sync, active-high |
 | input | 1 | `clear_done` | 1-cycle pulse from line_clear; one not preceded by `piece_locked` is the post-bomb pass (scores lines, combo unchanged) |
 | input | [2:0] | `lines_cleared` | 0-4, valid with clear_done |
-| input | 1 | `piece_locked` | 1-cycle pulse from game_fsm; a lock with no clear resets combo |
+| input | 1 | `piece_locked` | FSM lock indication aligned with `clear_done` by tetris_top; a lock with no clear resets combo |
 | input | 1 | `bomb_cell_removed` | 1-cycle pulse from game_fsm for each occupied cell erased by a bomb; adds 1 point, without changing lines or combo |
 | output | [23:0] | `score_bcd` | 6 BCD digits: +100/300/500/800 per lines cleared + 50×updated combo per clearing piece + 1 per occupied cell erased by a bomb |
 | output | [7:0] | `lines` | total cleared lines |
