@@ -13,4 +13,5 @@
 | `decisions/` | Design decisions `NNNN-title.md` (copy `template.md`) |
 | `meetings/` | Meeting notes `YYYY-MM-DD-topic.md` (copy `template.md`) |
 | `diagrams/` | `.drawio` sources + `.svg` exports |
+| `research/` | Knowledge library: game-rule conventions + UX/UI principles with sources, and the UI review checklist — read before designing rules or screens |
 | `proposal/`, `report/`, `slides/` | Links to the editable sources and public PDFs **without student IDs** (see the README in each) |
