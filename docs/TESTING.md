@@ -16,6 +16,7 @@ Before opening a PR, try a **mutation test**: break one line of your RTL on purp
 | game_fsm | tb_game_fsm | start menu → spawn → fall · pause ignores actions · move/reverse/rotate/fall, colliding move cancelled · **registered 3-clock move check (collide taken one clock after the request, #34)** · **signed box x: left move from 0 gives −1, not 15 (#23)** · lock writes 4 cells · clear forwards shifts · blocked spawn → game over · bomb 3×3 writes, occupied-cell count, returns to FALL | pass | pass 2026-12-08 (T7) |
 | timers | tb_timers | pixel period 4 · fall period per level, soft drop, chaos ×2 (registered limit, #34) · freeze/pause hold and resume the counter · normal/demo second | pass | fall speed pass 2026-12-08; level speed-up not yet |
 | vga_renderer | tb_vga_renderer | background, border, board cells, falling T in all rotations · **O at box x = −1 draws in columns 0–1 (#23)** | pass | pass 2026-12-08 (T7) |
+| menu_control | tb_menu_control | menu down moves once per press and wraps · START GAME sends one start pulse · QUIT, any key wakes without starting · rotate passes through while playing · first game over = NEW RECORD · RESTART resets then starts · lower / equal score no record · BCD compare 10000 > 2400 · score read after it settles · SW0 keeps the high score · CPU_RESET clears it · 3 mutations caught | pass | pass (MENU-1f16b01) |
 | tetris_top | tb_tetris_top | start → spawn → fall through real FSM, wall-rotation regression, lock 4 cells → clear → next piece · **O at box x = −1 and vertical I at −2 keep falling (#23)** · **7-seg pins CA..CG = seg a..g, live score (#26)** · **VGA_HS/VS registered** | pass | pass 2026-12-08 (T7) |
 
 ## Board test 2026-12-08 (Nexys A7-100T + VGA monitor)
@@ -47,6 +48,57 @@ Photos: [T7 — live score 001100 on the 7-seg](../media/board/20261208-t7-live-
 **Board test 2026-12-09 (main `e032bc7` = `MAIN-e032bc7.bit`, WNS +0.584 ns):** checklist items 1–14 all pass (picture, 7-seg, start, move, left/right wall with O and vertical I, rotate, soft drop, stacking, line clear + score, bridge keyboard + LED15, SW15 pause, SW0 reset, game over). **Found:** the first piece was always I and the start menu showed an I piece → fixed in #103 (LFSR steps in the menu; piece types reset to empty), each with a tb_tetris_top case that fails on the old code. `FIX25-random-first.bit` (+0.589 ns): first piece random ✔ · `FIX25b-empty-menu.bit` (+0.667 ns): empty board in the menu, normal play ✔.
 
 **Board test 2026-12-09 (integration PR #106 = `INTEG-d16d6c2.bit`, WNS +0.462 ns):** game plays to GAME OVER; GAME OVER and PAUSED text are clear; score/level/lines/combo appear but the digits are **hard to read** (segments missing/garbled). Cause: the renderer's combinational path to the RGB pins is 56.9 ns (47 logic levels) but a pixel lasts 40 ns, so the colour has not settled (measured from the routed checkpoint with a temporary 40 ns max-delay; Vivado does not time unconstrained pins). Fix planned in the UI-hint PR (#56): shorter renderer paths.
+
+**Board test (UI hints #56 = `UI2-3a71dd6.bit`, WNS +0.721 ns):** thin bars after LEVEL/LINES/COMBO are gone (pipelined renderer), digits read clearly, START/PAUSED/GAME OVER boxes are easy to read, level speed follows the guideline curve, D-pad up no longer rotates (an old bridge.py copy was used at first). **Found:** no sign when a power-up is usable; BOMB spent a charge with no visible effect → READY label (`READY-c909feb.bit`) and steerable bomb (`BOMB-f28ecae.bit`).
+
+### Board checklist v2 (tick ✔ / ✘ on the board)
+| # | Check | Result |
+|---|---|---|
+| 1 | No charge: BOMB/FREEZE/X/Y grey, CLEAR 5 LINES shown, no READY | |
+| 2 | After 5 lines: READY (yellow) next to the charge slots, BOMB rainbow letters, FREEZE/Y ice blue | |
+| 3 | BTNC tap moves the arrow BOMB ↔ FREEZE; hold 0.4 s uses the selected one | |
+| 4 | Controller X / keyboard B: piece turns into a round rainbow bomb at its centre | |
+| 5 | Bomb moves left/right, soft drop works, rotate (A / BTNU) does nothing | |
+| 6 | Bomb lands on blocks: white 3x3 flash ~0.25 s, then that 3x3 is empty, score +1 per cell | |
+| 7 | Bomb on the floor and at the left/right wall: only cells inside the board vanish | |
+| 8 | After the blast the same piece starts again at the top; NEXT unchanged | |
+| 9 | Pressing BOMB again while the bomb falls does nothing and keeps the charges | |
+| 10 | SW15 pause while the bomb falls: it stops, then continues | |
+| 11 | CHAOS reverse while the bomb falls: left/right swapped | |
+| 12 | FREEZE (Y): bomb/piece stops falling 5 s, FREEZE 4 S countdown shown | |
+| 13 | CHAOS: red → orange background bands, orange frames, grid visible in every band (GRID-1f57fd0 ✔ 2026-12-09) | ✔ |
+| 14 | FREEZE: ice-blue cells, frost on the board edge, snow falls only on empty cells | ✔ |
+
+### Sound checklist (SOUND2 bit + bridge.py sound; wired speakers, FTDI latency timer 1 ms)
+| # | Check | Result |
+|---|---|---|
+| S1 | Lock without a clear: short line_lock click, in time with the piece landing | |
+| S2 | Line clear plays tetris_lineclear1/2/3/4 by the COMBO shown on screen (4 for 4 or more) | |
+| S3 | Level up: level_up right after the clear sound, both audible | |
+| S4 | BOMB: hissing starts at once and loops while steering; stops when it explodes; bomb_explode in time with the white flash | |
+| S5 | FREEZE: freeze sound starts with the effect and fades out when FREEZE ends | |
+| S6 | Music: normal song; 3 s before CHAOS it fades out, CHAOS song during CHAOS, fades in its last second, normal song continues from where it stopped | |
+| S7 | Music goes quieter for a moment on explode / combo 3-4 / level up, then comes back smoothly | |
+| S8 | SW15 pause silences everything; unpause continues | |
+| S9 | Game over: music stops, game_over plays once | |
+| S10 | Effects are clearly louder than the music; nothing distorts | |
+| S11 | SW15 pause: tetris_pause plays at once while everything else stops; unpause plays tetris_select_resume and the music continues | |
+| S12 | game_over stays at one loudness to the end; the bomb hiss loops with no silent gap | |
+
+### Menu checklist (`MENU-1f16b01.bit`, WNS +0.657 ns; menu plan 2026-12-09) — board test: M1–M11 all pass
+| # | Check | Result |
+|---|---|---|
+| M1 | Power on / CPU_RESET: full-screen menu (T icon, CHAOTETRIS, >START GAME, QUIT, hint line), no board | ✔ |
+| M2 | Down (BTND / ↓ / D-pad) moves the arrow and wraps; hover sound each move | ✔ |
+| M3 | Up / A / BTNU on START GAME starts play; select sound; music starts | ✔ |
+| M4 | QUIT: screen black, LEDs and 7-seg off; any key returns to the menu without starting | ✔ |
+| M5 | GAME OVER box shows SCORE and HIGH; a gap before RESTART / MAIN MENU | ✔ |
+| M6 | Beating the high score: HIGH yellow + NEW RECORD | ✔ |
+| M7 | RESTART starts a new game at once, HIGH kept | ✔ |
+| M8 | MAIN MENU goes back to the menu, HIGH kept | ✔ |
+| M9 | SW0 during play: back to the menu, HIGH kept (switch back off to use the menu) | ✔ |
+| M10 | CPU_RESET clears HIGH | ✔ |
+| M11 | Music stops in the menu / QUIT and starts again when play starts | ✔ |
 
 Not yet tried on the board: level speed-up · bomb/freeze (needs #98) · chaos (needs #96) · LED map (#96) · unplug the bridge while holding a key · demo timer SW2.
 

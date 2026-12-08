@@ -28,18 +28,46 @@ module tetris_top (
   output wire [3:0]  VGA_G,
   output wire [3:0]  VGA_B,
   output wire        VGA_HS,
-  output wire        VGA_VS
+  output wire        VGA_VS,
+
+  output wire        UART_RXD_OUT     // game status to the laptop bridge (sound)
 );
 
   // ------------------------------------------------------------
   // Reset and demo controls
   // ------------------------------------------------------------
+  // Two resets (menu plan 2026-12-09):
+  //   hard_rst = CPU_RESET: everything, including the high score and the laptop link.
+  //   rst      = hard_rst or menu_control's game reset (RESTART / MAIN MENU / SW0): only the
+  //              game modules, so the high score, the bridge link and the sound keep running.
+  wire hard_rst;
   wire rst;
   wire pause;
   wire demo_mode;
   wire select_powerup;
 
-  assign rst       = ~CPU_RESETN | SW[0];
+  assign hard_rst  = ~CPU_RESETN;
+
+  // SW0 is an asynchronous switch: two flip-flops before it is used as a game reset.
+  reg sw0_meta_q, sw0_q;
+  always @(posedge CLK100MHZ) begin
+    if (hard_rst) begin
+      sw0_meta_q <= 1'b0;
+      sw0_q      <= 1'b0;
+    end else begin
+      sw0_meta_q <= SW[0];
+      sw0_q      <= sw0_meta_q;
+    end
+  end
+  wire        menu_game_rst;
+  wire        fsm_rotate;
+  wire        menu_sel;
+  wire        quit;
+  wire [23:0] high_bcd;
+  wire        new_record;
+  wire        menu_move;
+  wire        menu_select;
+  assign rst       = hard_rst | menu_game_rst;
 
   // UART host input and board controls share the project's input-conditioning path.
   wire [7:0] host_rx_data;
@@ -56,7 +84,7 @@ module tetris_top (
 
   uart_rx u_uart_rx (
     .clk      (CLK100MHZ),
-    .rst      (rst),
+    .rst      (hard_rst),
     .rx       (UART_TXD_IN),
     .rx_data  (host_rx_data),
     .rx_valid (host_rx_valid),
@@ -65,7 +93,7 @@ module tetris_top (
 
   host_input u_host_input (
     .clk      (CLK100MHZ),
-    .rst      (rst),
+    .rst      (hard_rst),
     .rx_data  (host_rx_data),
     .rx_valid (host_rx_valid),
     .host_keys(host_keys),
@@ -74,9 +102,8 @@ module tetris_top (
 
   button_control u_button_control (
     .clk          (CLK100MHZ),
-    .rst          (rst),
+    .rst          (hard_rst),
     .btn_raw      ({BTNC, BTND, BTNU, BTNR, BTNL}),
-    .sw_select    (SW[1]),
     .sw_pause     (SW[15]),
     .sw_demo      (SW[2]),
     .host_keys    (host_keys),
@@ -119,6 +146,8 @@ module tetris_top (
   wire [4:0] test_y;
   wire [1:0] test_rot;
   wire [15:0] test_cells;
+  wire [15:0] test_shape;
+  wire bomb_active;
   wire collide;
   wire [2:0] lfsr_piece_type;
   wire [1:0] rand_bits;
@@ -207,7 +236,7 @@ module tetris_top (
 
   lfsr u_lfsr (
     .clk       (CLK100MHZ),
-    .rst       (rst),
+    .rst       (hard_rst),
     .seed_load (1'b0),
     .seed      (16'h0001),
     .step      (lfsr_step),
@@ -218,8 +247,10 @@ module tetris_top (
   tetromino u_test_tetromino (
     .piece_type (piece_type),
     .piece_rot  (test_rot),
-    .cells      (test_cells)
+    .cells      (test_shape)
   );
+  // A bomb is one cell: four copies of box cell (0,0) at (test_x, test_y).
+  assign test_cells = bomb_active ? 16'h0000 : test_shape;
 
   collision u_collision (
     .test_x (test_x),
@@ -234,7 +265,7 @@ module tetris_top (
     .rst              (rst),
     .move_left        (move_left),
     .move_right       (move_right),
-    .rotate           (rotate && !pause),
+    .rotate           (fsm_rotate && !pause),
     .pause            (pause),
     .chaos_reverse    (chaos_reverse),
     // Discard an already registered tick when pause/FREEZE takes effect.
@@ -266,7 +297,8 @@ module tetris_top (
     .piece_locked     (piece_locked),
     .bomb_done        (bomb_done),
     .bomb_cell_removed(bomb_cell_removed),
-    .lfsr_step        (lfsr_step)
+    .lfsr_step        (lfsr_step),
+    .bomb_active      (bomb_active)
   );
 
   line_clear u_line_clear (
@@ -320,7 +352,7 @@ module tetris_top (
 
   vga_sync u_vga_sync (
     .clk       (CLK100MHZ),
-    .rst       (rst),
+    .rst       (hard_rst),
     .tick_pixel(tick_pixel),
     .hsync     (hsync_c),
     .vsync     (vsync_c),
@@ -360,6 +392,11 @@ module tetris_top (
     .chaos_countdown (chaos_countdown),
     .chaos_remaining (chaos_remaining),
     .paused          (pause),
+    .bomb_active     (bomb_active),
+    .bomb_blast      (bomb_done),
+    .menu_sel        (menu_sel),
+    .high_bcd        (high_bcd),
+    .new_record      (new_record),
 
     .vga_r           (vga_r_c),
     .vga_g           (vga_g_c),
@@ -375,7 +412,7 @@ module tetris_top (
   reg vga_hs_q;
   reg vga_vs_q;
   always @(posedge CLK100MHZ) begin
-    if (rst) begin
+    if (hard_rst) begin
       vga_hs_q <= 1'b1;
       vga_vs_q <= 1'b1;
     end else begin
@@ -383,29 +420,87 @@ module tetris_top (
       vga_vs_q <= vsync_c;
     end
   end
-  assign VGA_R  = vga_r_c;
-  assign VGA_G  = vga_g_c;
-  assign VGA_B  = vga_b_c;
+  // QUIT: screen, LEDs and 7-seg off until any key is pressed.
+  assign VGA_R  = quit ? 4'h0 : vga_r_c;
+  assign VGA_G  = quit ? 4'h0 : vga_g_c;
+  assign VGA_B  = quit ? 4'h0 : vga_b_c;
   assign VGA_HS = vga_hs_q;
   assign VGA_VS = vga_vs_q;
 
-  assign LED = {link_ok, 9'b0, chaos_active, freeze_active, charges};
+  assign LED = quit ? 16'h0000 : {link_ok, 9'b0, chaos_active, freeze_active, charges};
 
   // Show the live game score on the board's seven-segment display.
   wire [7:0] seg_an;
   wire [6:0] seg_pattern;
   seven_segment u_seven_segment (
     .clk      (CLK100MHZ),
-    .rst      (rst),
+    .rst      (hard_rst),
     .score_bcd(score_bcd),
     .an       (seg_an),
     .seg      (seg_pattern)
   );
 
   // seven_segment.seg is {g,f,e,d,c,b,a} (INTERFACES.md): CA = a = seg[0].
-  assign {CG, CF, CE, CD, CC, CB, CA} = seg_pattern;
+  assign {CG, CF, CE, CD, CC, CB, CA} = quit ? 7'b111_1111 : seg_pattern;
   assign DP = 1'b1;
-  assign AN = seg_an;
+  assign AN = quit ? 8'hFF : seg_an;
+
+  // Main menu / game over / QUIT / high score.
+  menu_control u_menu_control (
+    .clk         (CLK100MHZ),
+    .rst         (hard_rst),
+    .sw_reset    (sw0_q),
+    .game_state  (game_state),
+    .score_bcd   (score_bcd),
+    .down        (soft_drop),
+    .select      (rotate),
+    .any_key     (rotate | move_left | move_right | soft_drop | use_bomb | use_freeze),
+    .game_rst    (menu_game_rst),
+    .fsm_rotate  (fsm_rotate),
+    .menu_sel    (menu_sel),
+    .quit        (quit),
+    .high_bcd    (high_bcd),
+    .new_record  (new_record),
+    .menu_move   (menu_move),
+    .menu_select (menu_select)
+  );
+
+  // Game status to the laptop (sound effects and music in bridge.py).
+  wire [7:0] status_byte;
+  wire       status_start;
+  wire       status_busy;
+  host_status u_host_status (
+    .clk            (CLK100MHZ),
+    .rst            (hard_rst),
+    // lock_pending_q tells a piece's row scan from the post-bomb scan (no sound there).
+    .line_clear     (clear_done && lock_pending_q && lines_cleared != 3'd0),
+    .lock           (clear_done && lock_pending_q && lines_cleared == 3'd0),
+    .explode        (bomb_done),
+    .menu_move      (menu_move),
+    .menu_select    (menu_select),
+    .combo          (combo),
+    .level          (level),
+    .bomb           (bomb_active),
+    .freeze         (freeze_active),
+    .chaos          (chaos_reverse | chaos_fast),
+    .paused         (pause),
+    .over           (game_state == `S_GAME_OVER),
+    .menu           (game_state == `S_START_MENU),
+    .playing        (playing),
+    .chaos_countdown(chaos_countdown),
+    .chaos_remaining(chaos_remaining),
+    .tx_busy        (status_busy),
+    .tx_data        (status_byte),
+    .tx_start       (status_start)
+  );
+  uart_tx u_uart_tx (
+    .clk      (CLK100MHZ),
+    .rst      (hard_rst),
+    .tx_data  (status_byte),
+    .tx_start (status_start),
+    .tx       (UART_RXD_OUT),
+    .busy     (status_busy)
+  );
 
 endmodule
 

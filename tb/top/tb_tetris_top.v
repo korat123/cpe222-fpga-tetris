@@ -26,18 +26,45 @@ module tb_tetris_top;
   reg [599:0] fixture, expected;
   reg [7:0] first_types_seen;
   integer trial;
+  integer before_lc, before_ex, before_lk, before_bs;
 
   tetris_top dut (
     .CLK100MHZ(clk), .CPU_RESETN(reset_n), .BTNC(btn_c), .BTNU(btn_u),
     .BTNL(btn_l), .BTNR(btn_r), .BTND(btn_d), .SW(sw), .UART_TXD_IN(uart),
     .LED(led), .CA(ca), .CB(cb), .CC(cc), .CD(cd), .CE(ce), .CF(cf),
     .CG(cg), .DP(dp), .AN(an), .VGA_R(red), .VGA_G(green), .VGA_B(blue),
-    .VGA_HS(hs), .VGA_VS(vs)
+    .VGA_HS(hs), .VGA_VS(vs), .UART_RXD_OUT(uart_out)
   );
+  // Status bytes to the laptop: decode them like bridge.py would.
+  wire       uart_out;
+  wire [7:0] mon_data;
+  wire       mon_valid, mon_err;
+  integer    lc_events = 0, ex_events = 0, lk_events = 0, bs_events = 0, pz_events = 0, rs_events = 0, mv_events = 0, sl_events = 0;
+  reg  [7:0] last_flags = 8'h00;
+  reg  [2:0] last_clear_arg = 3'd0;
+  uart_rx #(.CLKS_PER_BIT(8)) u_status_monitor (
+    .clk(clk), .rst(!reset_n), .rx(uart_out), .rx_data(mon_data), .rx_valid(mon_valid), .rx_error(mon_err)
+  );
+  always @(posedge clk)
+    if (mon_valid) begin
+      // protocol v2 event byte: 00 kind[2:0] arg[2:0]
+      if (mon_data[7:3] == 5'b00_000) lk_events = lk_events + 1;
+      if (mon_data[7:3] == 5'b00_001) begin lc_events = lc_events + 1; last_clear_arg = mon_data[2:0]; end
+      if (mon_data[7:3] == 5'b00_010) bs_events = bs_events + 1;
+      if (mon_data[7:3] == 5'b00_011) ex_events = ex_events + 1;
+      if (mon_data == 8'b00_111_000) pz_events = pz_events + 1;
+      if (mon_data == 8'b00_111_001) rs_events = rs_events + 1;
+      if (mon_data == 8'b00_111_010) mv_events = mv_events + 1;
+      if (mon_data == 8'b00_111_011) sl_events = sl_events + 1;
+      if (mon_data[7:6] == 2'b01) last_flags = mon_data;
+    end
+  defparam dut.u_uart_tx.CLKS_PER_BIT = 8;
+  defparam dut.u_host_status.PERIOD_CLKS = 2000;
   // Accelerate existing child parameters; production pin/port contract is unchanged.
   defparam dut.u_button_control.DEBOUNCE_CLKS = 2;
   defparam dut.u_button_control.REPEAT_DELAY_CLKS = 10000;
   defparam dut.u_button_control.REPEAT_RATE_CLKS = 10000;
+  defparam dut.u_button_control.HOLD_CLKS = 6;          // board_key(4) (12 clocks) = a BTNC hold = use
   defparam dut.u_uart_rx.CLKS_PER_BIT = 8;
   defparam dut.u_host_input.TIMEOUT_CLKS = 1000000;
   defparam dut.u_timers.FALL_BASE_CLKS = 1400;
@@ -146,6 +173,7 @@ module tb_tetris_top;
       `CHECK(dut.total_lines == 4 && dut.charges == 0, "four rows do not earn a charge")
       double_clear;
       `CHECK(dut.total_lines == 6 && dut.charges == 1, "six real cleared rows earn one charge")
+      repeat (50) @(posedge clk); #1;   // score_bcd converts in ~21 clocks
       `CHECK(dut.combo == 3 && dut.score_bcd == 24'h001200,
              "consecutive clears retain lock classification and award combo")
     end
@@ -166,8 +194,15 @@ module tb_tetris_top;
       for (y=16+row_count; y<20; y=y+1)
         expected[(y*10+5)*3 +: 3]=`P_I;
       @(negedge clk); dut.u_board_memory.board_q=fixture; btn_d=1;
+      before_lc = lc_events;
       await_clear;
       `CHECK(dut.board === expected, "one-to-four clears compact exact expected cells")
+      cycles(400);
+      `CHECK(lc_events == before_lc + 1, "line clear sends one sound event to the laptop")
+      `CHECK(last_clear_arg == 3'd1, "clear event carries the on-screen combo (1)")
+      cycles(4000);
+      `CHECK(last_flags == 8'b01_000001, "status byte reports playing")
+      repeat (50) @(posedge clk); #1;   // score_bcd converts in ~21 clocks
       `CHECK(dut.total_lines == row_count[7:0] && dut.combo == 1 &&
              dut.score_bcd == expected_score, "one-to-four clear score and line count")
       force dut.lfsr_piece_type=`P_O;
@@ -191,34 +226,54 @@ module tb_tetris_top;
       `CHECK(dut.piece_x == target_x[3:0] && dut.piece_y == target_y[4:0], "script reaches bomb position")
     end
   endtask
+  // BOMB end to end (rules of 2026-12-09): the O piece at box (bx,by) turns
+  // into a 1-cell bomb at its centre cell (bx+1, by+1), the bomb falls on a
+  // block at (cx,18), clears the 3x3 around it (rows 17-19) and the O comes
+  // back at the spawn point.
   task bomb_case;
     input integer bx;
     input integer by;
-    integer x, y, removed_cells;
+    integer x, y, cx, removed_cells, timeout;
     begin
       reset_game; earn_charge; move_to(bx,by);
+      cx = bx + 1;
       fixture=0; removed_cells=0;
-      // Populate the footprint, excluding cells occupied by the active O.
-      for (y=by+1; y<=by+3; y=y+1)
-        for (x=bx+1; x<=bx+3; x=x+1)
-          if (x<10 && y<20 && !(y==by+1 && (x==bx+1 || x==bx+2))) begin
+      for (y=17; y<=19; y=y+1)
+        for (x=cx-1; x<=cx+1; x=x+1)
+          if (x>=0 && x<10 && !(y==17 && x==cx)) begin   // (cx,17) = where the bomb stops
             fixture[(y*10+x)*3 +: 3]=`P_J;
             removed_cells=removed_cells+1;
           end
-      fixture[0 +: 3]=`P_T; // outside every tested footprint
-      expected=600'd0; expected[0 +: 3]=`P_T;
+      fixture[(0*10+9)*3 +: 3]=`P_T;    // outside every tested blast
+      expected=600'd0; expected[(0*10+9)*3 +: 3]=`P_T;
       @(negedge clk); dut.u_board_memory.board_q=fixture;
-      saved_x=dut.piece_x; saved_y=dut.piece_y; saved_rot=dut.piece_rot;
       before_count=bomb_count;
-      board_key(4); cycles(80);
+      before_ex=ex_events;
+      before_bs=bs_events;
+      before_lc=lc_events;
+      before_lk=lk_events;
+      board_key(4); cycles(12);
+      `CHECK(dut.bomb_active && dut.piece_x == cx[4:0] && dut.piece_y == by[4:0] + 5'd1,
+             "BOMB turns the O into a bomb at its centre cell")
+      `CHECK(dut.charges == 0, "using the bomb spends the charge")
+      @(negedge clk); btn_d=1;
+      timeout=0;
+      while (bomb_count == before_count && timeout<20000) begin cycle; timeout=timeout+1; end
+      @(negedge clk); btn_d=0;
+      cycles(80);
       `CHECK(bomb_count == before_count+1 && !dut.bomb_req, "bomb acknowledged exactly once")
-      `CHECK(dut.board === expected, "bomb clears clipped footprint, preserves outside cells")
-      `CHECK(dut.piece_type == `P_O && dut.piece_x == saved_x &&
-             dut.piece_y == saved_y && dut.piece_rot == saved_rot, "active piece survives bomb")
+      `CHECK(dut.board === expected, "blast clears the 3x3 around the hit cell, keeps the rest")
+      `CHECK(dut.piece_type == `P_O && dut.piece_x == 5'd3 && !dut.bomb_active,
+             "the O piece comes back at the spawn point")
       `CHECK(dut.charges == 0 && dut.combo == 3, "bomb spends once and preserves combo")
+      repeat (50) @(posedge clk); #1;   // score_bcd converts in ~21 clocks
       `CHECK(dut.score_bcd == (24'h001200 + removed_cells[23:0]),
              "bomb scores exactly one point per occupied cell removed")
       `CHECK(dut.total_lines == 6, "bomb does not count erased cells as lines")
+      cycles(300);
+      `CHECK(ex_events == before_ex + 1, "explosion sends one sound event to the laptop")
+      `CHECK(bs_events == before_bs + 1, "bomb start sends one sound event")
+      `CHECK(lc_events == before_lc && lk_events == before_lk, "the post-bomb row scan sends no clear/lock sound")
     end
   endtask
 
@@ -252,8 +307,11 @@ module tb_tetris_top;
     expected[(18*10+4)*3 +: 3]=`P_O; expected[(18*10+5)*3 +: 3]=`P_O;
     expected[(19*10+4)*3 +: 3]=`P_O; expected[(19*10+5)*3 +: 3]=`P_O;
     `CHECK(dut.board === expected, "locked O occupies exactly four floor cells")
+    before_lk = lk_events;
     await_clear;
     `CHECK(dut.score_bcd == 0 && dut.combo == 0, "non-clearing lock scores zero")
+    cycles(400);
+    `CHECK(lk_events == before_lk + 1, "lock without a clear sends one lock sound event")
 
     clear_case(1,24'h000150); clear_case(2,24'h000350);
     clear_case(3,24'h000550); clear_case(4,24'h000850);
@@ -288,12 +346,17 @@ module tb_tetris_top;
     `CHECK(dut.freeze_remaining == saved_seconds && dut.charges == 0 &&
            no_charge_count == before_count,
            "repeated freeze is ignored")
+    before_lk=pz_events; before_bs=rs_events;
     @(negedge clk); sw[15]=1; cycles(12);
+    cycles(300);
+    `CHECK(pz_events == before_lk + 1, "SW15 pause sends one pause sound event")
     saved_seconds=dut.freeze_remaining; saved_x=dut.piece_x;
     cycles(60000); board_key(0);
     `CHECK(dut.freeze_remaining == saved_seconds && dut.piece_x == saved_x,
            "pause holds freeze countdown and ignores movement")
     @(negedge clk); sw[15]=0; cycles(12);
+    cycles(300);
+    `CHECK(rs_events == before_bs + 1, "SW15 unpause sends one resume sound event")
     // Count the remaining shared game-second enables, as specified by #46.
     j=0; n=0;
     while (dut.freeze_active && n<300000) begin
@@ -306,16 +369,63 @@ module tb_tetris_top;
     `CHECK(dut.piece_y > saved_y, "automatic fall resumes after freeze")
 
     bomb_case(0,0); bomb_case(7,0); bomb_case(3,8);
-    bomb_case(0,18); bomb_case(7,18);
     // A blocked spawn ends play; reset remains usable.
     reset_game;
     @(negedge clk); btn_d=1;
     n=0;
     while (!dut.piece_locked && n<10000) begin cycle; n=n+1; end
     @(negedge clk); btn_d=0;
+    force dut.score_bcd = 24'h001234;                    // this game's final score
     dut.u_board_memory.board_q[4*3 +: 3]=`P_J;
     cycles(100);
     `CHECK(dut.game_state == `S_GAME_OVER && !dut.playing, "blocked spawn enters game over")
+
+    // ---- menu plan 2026-12-09: high score, RESTART, MAIN MENU, QUIT, SW0 ----
+    cycles(200);
+    release dut.score_bcd;
+    `CHECK(dut.high_bcd == 24'h001234 && dut.new_record && dut.menu_sel == 1'b0,
+           "game over records the high score, NEW RECORD, RESTART highlighted")
+    before_lk = sl_events;
+    board_key(2);                                        // RESTART
+    cycles(50);
+    `CHECK(dut.game_state == `S_FALL && dut.playing && dut.score_bcd == 24'd0,
+           "RESTART starts a fresh game at once")
+    `CHECK(dut.high_bcd == 24'h001234, "RESTART keeps the high score")
+    cycles(400);
+    `CHECK(sl_events == before_lk + 1, "RESTART sends one select sound")
+    // second game over: lower score, choose MAIN MENU
+    @(negedge clk); dut.u_board_memory.board_q[4*3 +: 3]=`P_J;
+    @(negedge clk); btn_d=1;
+    n=0;
+    while (dut.game_state != `S_GAME_OVER && n<20000) begin cycle; n=n+1; end
+    @(negedge clk); btn_d=0;
+    cycles(200);
+    `CHECK(dut.game_state == `S_GAME_OVER && !dut.new_record && dut.high_bcd == 24'h001234,
+           "lower score: no NEW RECORD, high score unchanged")
+    before_bs = mv_events;
+    board_key(3);                                        // down -> MAIN MENU
+    `CHECK(dut.menu_sel == 1'b1, "down moves to MAIN MENU")
+    board_key(2);
+    cycles(50);
+    `CHECK(dut.game_state == `S_START_MENU && dut.board === 600'd0, "MAIN MENU returns to an empty menu")
+    cycles(400);
+    `CHECK(mv_events == before_bs + 1, "moving the arrow sends one move sound")
+    // QUIT: blank everything, any key wakes up without starting
+    board_key(3); board_key(2);
+    cycles(20);
+    `CHECK(dut.quit && {red,green,blue} == 12'h000 && led == 16'h0000 && an == 8'hFF,
+           "QUIT blanks the screen, LEDs and 7-seg")
+    board_key(0);
+    `CHECK(!dut.quit && dut.game_state == `S_START_MENU && dut.menu_sel == 1'b0,
+           "any key wakes up to the menu without starting a game")
+    // SW0: back to the menu, high score kept; CPU_RESET clears it
+    board_key(2);
+    `CHECK(dut.game_state == `S_FALL, "START GAME from the menu")
+    @(negedge clk); sw[0]=1; cycles(20);
+    @(negedge clk); sw[0]=0; cycles(20);
+    `CHECK(dut.game_state == `S_START_MENU && dut.high_bcd == 24'h001234, "SW0 returns to the menu and keeps the high score")
+    @(negedge clk); reset_n=0; cycles(4); @(negedge clk); reset_n=1; cycles(12);
+    `CHECK(dut.high_bcd == 24'h000000, "CPU_RESET clears the high score")
     release dut.lfsr_piece_type;
     reset_game;
     // Exercise the real LFSR queue, with no piece-source fixture.
@@ -362,6 +472,26 @@ module tb_tetris_top;
     @(negedge clk); saved_rot = {dut.hsync_c, dut.vsync_c};
     cycle;
     `CHECK({hs, vs} == saved_rot, "VGA sync pins follow vga_sync one clock later")
+
+    // CHAOS reaches gameplay (test from #105 by Atom, moved here because #106
+    // already wires chaos_controller). Force one game second per clock and a
+    // fixed roll so the first event is REVERSE.
+    reset_game;
+    force dut.tick_second = 1'b1;
+    force dut.rand_bits = 2'b00;
+    repeat (30) cycle;
+    release dut.tick_second;
+    release dut.rand_bits;
+    `CHECK(dut.chaos_reverse && !dut.chaos_fast && dut.chaos_remaining == 3'd5,
+           "CHAOS starts reversed movement for five game seconds")
+    saved_x = dut.piece_x;
+    board_key(0);
+    `CHECK(dut.piece_x == saved_x + 1, "CHAOS reverse: board LEFT moves the piece right")
+    force dut.tick_second = 1'b1;
+    repeat (5) cycle;
+    release dut.tick_second;
+    `CHECK(!dut.chaos_reverse && !dut.chaos_fast && dut.chaos_remaining == 3'd0,
+           "CHAOS effect expires after five game-second ticks")
 
     // Board test 2026-12-09 (#103): the first piece was always I. Start after
     // different menu waits with the real LFSR; it must not always be I.

@@ -46,9 +46,8 @@ Main input: laptop keyboard / game controller through the host bridge — see [d
 | BTNL / BTNR | move left / right (backup) |
 | BTNU | rotate (backup) |
 | BTND | soft drop (backup) |
-| BTNC | use the power-up selected by SW1 (backup) |
-| SW0 | reset |
-| SW1 | select power-up for BTNC: 0 = bomb, 1 = freeze |
+| BTNC | tap = swap BOMB/FREEZE, hold 0.4 s = use the selected power-up (backup) |
+| SW0 | back to the main menu (keeps the high score; CPU_RESET clears it) |
 | SW2 | demo timer (short chaos/freeze timers) |
 | SW15 | pause (ON = paused) |
 

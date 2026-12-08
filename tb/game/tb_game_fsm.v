@@ -41,6 +41,7 @@ module tb_game_fsm;
   wire          bomb_done;
   wire          bomb_cell_removed;
   wire          lfsr_step;
+  wire          bomb_active;
   integer errors = 0;
   integer i;
 
@@ -80,7 +81,8 @@ module tb_game_fsm;
     .piece_locked(piece_locked),
     .bomb_done(bomb_done),
     .bomb_cell_removed(bomb_cell_removed),
-    .lfsr_step(lfsr_step)
+    .lfsr_step(lfsr_step),
+    .bomb_active(bomb_active)
   );
 
   always #5 clk = ~clk;
@@ -235,40 +237,100 @@ module tb_game_fsm;
     cycle;
     rst = 0;
     cycle;
+    // ------------------------------------------------------------------
+    // BOMB = a 1-cell piece the player steers (board test 2026-12-09).
+    // T at (3,0) rot 0 covers box cell (1,1) -> the bomb starts at (4,1).
+    // ------------------------------------------------------------------
     start_game;
-    pause = 1;
-    bomb_req = 1;
-    cycle;
-    `CHECK(game_state == `S_FALL, "bomb request is ignored while paused")
-    pause = 0;
-    board[(1*10+4)*3 +: 3] = `P_T;
-    board[(2*10+5)*3 +: 3] = `P_J;
-    @(negedge clk);
-    cycle;
-    bomb_req = 0;
-    `CHECK(game_state == `S_BOMB, "bomb request enters bomb state")
+    begin : bomb_tests
+      integer removed_count, writes, bad;
+      reg [2:0] next_before;
+      pause = 1;
+      bomb_req = 1;
+      cycle;
+      `CHECK(game_state == `S_FALL && !bomb_active, "bomb request is ignored while paused")
+      @(negedge clk); pause = 0;
+      cycle;
+      `CHECK(bomb_active && game_state == `S_FALL, "bomb request turns the piece into a bomb")
+      `CHECK(piece_x == 5'd4 && piece_y == 5'd1, "bomb starts on the centre cell of the piece")
+      `CHECK(!bomb_done, "bomb_done waits for the explosion")
+      next_before = next_type;
+      // bomb_req stays high (power-up holds it until bomb_done): no re-entry.
+      repeat (3) cycle;
+      `CHECK(bomb_active && piece_x == 5'd4 && piece_y == 5'd1, "held bomb_req does not restart the bomb")
+      bomb_req = 0;
 
-    i = 0;
-    begin : count_bomb_removals
-      integer removed_count;
-      removed_count = 0;
+      // Rotate does nothing; left/right and falling work.
+      @(negedge clk); rotate = 1; cycle; rotate = 0; finish_check;
+      `CHECK(piece_rot == 2'd0 && piece_x == 5'd4, "rotate is ignored while steering a bomb")
+      @(negedge clk); move_right = 1; cycle; move_right = 0;
+      `CHECK(test_x == 5'd5, "bomb move tests one cell to the right")
+      finish_check;
+      `CHECK(piece_x == 5'd5, "bomb moves right")
+      @(negedge clk); tick_fall = 1; cycle; tick_fall = 0; finish_check;
+      `CHECK(piece_y == 5'd2 && bomb_active, "bomb falls one row")
+
+      // Land on a block: the 3x3 blast is centred on the cell it hit (5,3).
+      board = 600'd0;
+      board[(3*10+5)*3 +: 3] = `P_T;   // hit cell
+      board[(4*10+4)*3 +: 3] = `P_J;   // inside the blast
+      board[(4*10+6)*3 +: 3] = `P_L;   // inside the blast
+      board[(5*10+5)*3 +: 3] = `P_I;   // below the blast: must stay
+      @(negedge clk); tick_fall = 1; collide = 1; cycle; tick_fall = 0; finish_check; collide = 0;
+      `CHECK(game_state == `S_BOMB && !bomb_active, "landing bomb explodes")
+      `CHECK(!piece_locked, "a bomb never locks into the board")
+      removed_count = 0; writes = 0; bad = 0;
       for (i = 0; i < 9; i = i + 1) begin
         @(negedge clk);
-        `CHECK(board_we && board_wdata == 3'd0, "bomb writes empty cells")
-        `CHECK(board_wx >= 4 && board_wx <= 6 && board_wy >= 1 && board_wy <= 3,
-               "bomb footprint is centered on active piece box")
+        if (board_we) begin
+          writes = writes + 1;
+          if (board_wdata != 3'd0 || board_wx < 4 || board_wx > 6 || board_wy < 2 || board_wy > 4)
+            bad = bad + 1;
+        end
         cycle;
         if (bomb_cell_removed) removed_count = removed_count + 1;
       end
-      `CHECK(removed_count == 2, "bomb reports only occupied in-board cells as removed")
+      `CHECK(writes == 9 && bad == 0, "blast clears columns 4-6, rows 2-4 around the hit cell")
+      `CHECK(removed_count == 3, "blast reports the three occupied cells it removed")
+      `CHECK(game_state == `S_CLEAR && start_clear && bomb_done,
+             "blast notifies the power-up once and reruns line clear")
+      @(negedge clk); clear_done = 1; cycle; clear_done = 0;
+      `CHECK(game_state == `S_SPAWN, "after the blast the held piece respawns")
+      repeat (4) cycle;
+      `CHECK(game_state == `S_FALL && piece_type == `P_T && piece_x == 5'd3 && piece_y == 5'd0 &&
+             piece_rot == 2'd0 && !bomb_active, "the original piece comes back at the spawn point")
+      `CHECK(next_type == next_before, "NEXT is unchanged by a bomb")
+
+      // Floor + left wall: bomb at (0,19) -> blast clipped to columns 0-1, rows 18-19.
+      @(negedge clk); bomb_req = 1; cycle; bomb_req = 0;
+      @(negedge clk); dut.piece_x_q = 5'd0; dut.piece_y_q = 5'd19;
+      @(negedge clk); tick_fall = 1; collide = 1; cycle; tick_fall = 0; finish_check; collide = 0;
+      `CHECK(game_state == `S_BOMB, "bomb on the floor explodes")
+      writes = 0; bad = 0;
+      for (i = 0; i < 9; i = i + 1) begin
+        @(negedge clk);
+        if (board_we) begin
+          writes = writes + 1;
+          if (board_wx > 1 || board_wy < 18) bad = bad + 1;
+        end
+        cycle;
+      end
+      `CHECK(writes == 4 && bad == 0, "corner blast skips cells outside the board")
+      // Spawn point blocked after the blast -> game over.
+      @(negedge clk); clear_done = 1; cycle; clear_done = 0; collide = 1;
+      repeat (4) cycle;
+      collide = 0;
+      `CHECK(game_state == `S_GAME_OVER, "blocked respawn after a bomb ends the game")
+
+      // Vertical I (rot 1) does not cover box cell (1,1): use (2,1) instead.
+      rst = 1; cycle; rst = 0; cycle;
+      new_type = `P_I;
+      start_game;
+      @(negedge clk); rotate = 1; cycle; rotate = 0; finish_check;
+      `CHECK(piece_type == `P_I && piece_rot == 2'd1, "I piece turned upright")
+      @(negedge clk); bomb_req = 1; cycle; bomb_req = 0;
+      `CHECK(bomb_active && piece_x == 5'd5 && piece_y == 5'd1, "upright I drops its bomb from cell (2,1)")
     end
-    `CHECK(game_state == `S_CLEAR && start_clear && bomb_done,
-           "bomb finishes, notifies power-up, and reruns line clear")
-    `CHECK(!piece_locked, "bomb does not signal a piece lock")
-    clear_done = 1;
-    cycle;
-    clear_done = 0;
-    `CHECK(game_state == `S_FALL, "bomb clear returns to the active piece")
 
     `TB_FINISH("tb_game_fsm")
   end

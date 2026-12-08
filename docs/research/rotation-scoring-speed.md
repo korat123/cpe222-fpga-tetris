@@ -5,8 +5,11 @@
 - **Scoring** (recent games, × level): Single 100, Double 300, Triple 500, Tetris 800; combo 50 × combo × level;
   soft drop 1 per cell, hard drop 2 per cell; back-to-back ×1.5; T-spins and perfect clears score more.
   ([tetris.wiki Scoring](https://tetris.wiki/Scoring))
-- **Level:** up by clearing lines (Hard Drop also counts T-spins). Lines per level and the exact gravity
-  curve are not given on these pages. ([Hard Drop Guideline](https://harddrop.com/wiki/Tetris_Guideline),
+- **Level:** up by clearing lines (Hard Drop also counts T-spins). Lines per level are not given on
+  these pages.
+- **Gravity curve** (Tetris Worlds, the base of the Guideline): `(0.8 − (Level−1) × 0.007)^(Level−1)`
+  seconds per row → 1.000, 0.793, 0.618, 0.473, 0.355 s for levels 1–5.
+  ([Hard Drop: Tetris Worlds](https://harddrop.com/wiki/Tetris_Worlds)) ([Hard Drop Guideline](https://harddrop.com/wiki/Tetris_Guideline),
   [tetris.wiki Guideline](https://tetris.wiki/Tetris_Guideline))
 - **Lock delay:** 0.5 s after landing; move reset, limited to 15 moves/rotations in later games.
   ([tetris.wiki Lock delay](https://tetris.wiki/Lock_delay), [tetris.wiki Guideline](https://tetris.wiki/Tetris_Guideline))
@@ -19,7 +22,7 @@
 | Rotation | SRS shapes, clockwise only, **no wall kicks** (blocked rotation is cancelled) | `rtl/game/tetromino.v` |
 | Score | 100/300/500/800 **not × level**; +50 × combo per clearing piece; +1 per cell erased by BOMB | `rtl/game/score_combo.v`, `tetris_defs.vh` |
 | Level | 1 + ⌊lines / 10⌋, max 15 | `LINES_PER_LEVEL` |
-| Fall speed | 500 ms ÷ (1 + 3 × (level − 1)); soft drop +6 units; CHAOS fast ×2; FREEZE stops | `rtl/common/timers.v` |
+| Fall speed | guideline curve: 1000, 793, 618, 473 … 7 ms (levels 1–15); soft drop 50 ms; CHAOS fast ×2; FREEZE stops | `rtl/common/timers.v` |
 | Lock | **no lock delay**: locks on the fall tick where it can't move down | `rtl/game/game_fsm.v` |
 | Auto-repeat | L/R delay 200 ms, rate 80 ms; rotate never repeats; debounce 10 ms | `rtl/io/button_control.v` |
 

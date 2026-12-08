@@ -24,22 +24,45 @@ module score_combo (
   wire normal_piece_clear;
   wire [7:0] level_steps;
 
-  // Convert the internal binary score to six decimal digits for the display.
-  function [23:0] binary_to_bcd;
-    input [19:0] value;
-    integer work;
-    begin
-      work = value;
-      binary_to_bcd[23:20] = (work / 100000) % 10;
-      binary_to_bcd[19:16] = (work / 10000) % 10;
-      binary_to_bcd[15:12] = (work / 1000) % 10;
-      binary_to_bcd[11:8]  = (work / 100) % 10;
-      binary_to_bcd[7:4]   = (work / 10) % 10;
-      binary_to_bcd[3:0]   = work % 10;
+  // Binary score -> six BCD digits, one bit per clock (double dabble, 21
+  // clocks). The old combinational version (divide/modulo by 10^n) was ~50 ns
+  // long and broke the 10 ns timing once the VGA renderer registered its
+  // inputs (2026-12-09). score_bcd now follows score_q ~21 clocks later.
+  reg [19:0] bcd_bin_q;      // binary value being converted (shifted left)
+  reg [23:0] bcd_work_q;     // digits being built
+  reg [19:0] bcd_src_q;      // the score_q value this conversion started from
+  reg [4:0]  bcd_cnt_q;      // bits left to shift; 0 = idle
+  reg [23:0] score_bcd_q;
+  reg [23:0] bcd_adj;
+  integer d;
+  always @* begin
+    bcd_adj = bcd_work_q;
+    for (d = 0; d < 6; d = d + 1)
+      if (bcd_adj[4*d +: 4] >= 4'd5) bcd_adj[4*d +: 4] = bcd_adj[4*d +: 4] + 4'd3;
+  end
+  always @(posedge clk) begin
+    if (rst) begin
+      bcd_bin_q   <= 20'd0;
+      bcd_work_q  <= 24'd0;
+      bcd_src_q   <= 20'd0;
+      bcd_cnt_q   <= 5'd0;
+      score_bcd_q <= 24'd0;
+    end else if (bcd_cnt_q == 5'd0) begin
+      if (score_q != bcd_src_q) begin          // start a new conversion
+        bcd_src_q  <= score_q;
+        bcd_bin_q  <= score_q;
+        bcd_work_q <= 24'd0;
+        bcd_cnt_q  <= 5'd20;
+      end
+    end else begin
+      bcd_work_q <= {bcd_adj[22:0], bcd_bin_q[19]};
+      bcd_bin_q  <= {bcd_bin_q[18:0], 1'b0};
+      bcd_cnt_q  <= bcd_cnt_q - 5'd1;
+      if (bcd_cnt_q == 5'd1) score_bcd_q <= {bcd_adj[22:0], bcd_bin_q[19]};
     end
-  endfunction
+  end
+  assign score_bcd = score_bcd_q;
 
-  assign score_bcd = binary_to_bcd(score_q);
   // game_fsm pulses piece_locked when it starts the clear pass; clear_done
   // arrives later, after line_clear has determined whether any rows were full.
   assign normal_piece_clear = clear_done && (piece_locked || lock_pending_q);

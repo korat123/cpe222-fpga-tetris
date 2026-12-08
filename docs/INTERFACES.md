@@ -6,7 +6,7 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 ## Conventions
 - One clock `clk` (100 MHz). Slower rates are 1-cycle enables from `timers`:
   `tick_pixel` (25 MHz, never gated), `tick_fall` (gravity), `tick_second` (game seconds).
-- Reset `rst`: synchronous, active-high. Only `tetris_top` makes it, from `CPU_RESETN` (active-low) OR `SW[0]`.
+- Reset `rst`: synchronous, active-high. Only `tetris_top` makes it: `hard_rst` from `CPU_RESETN` (active-low) for I/O, menu_control and the high score; game modules get `rst` = `hard_rst` OR `menu_control.game_rst` (RESTART / MAIN MENU / SW0).
 - **pulse** = high for exactly 1 `clk` cycle · **level** = holds its value until it changes.
 - Board: x 0–9 (left→right), y 0–19 (top→bottom); `board` bus index = (y*10 + x)*3, 3 bits per cell.
 - Piece type 0 = empty, 1–7 = I O T S Z J L. Rotation 0–3 clockwise. Score is BCD (6 digits).
@@ -22,13 +22,19 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
   appears only after that press; the menu shows an empty board (no active or next piece). The existing `rotate` input is interpreted as start while in the menu.
 - A clearing piece advances the combo and adds `50 × combo` points to its normal line-clear score.
   A locked piece that clears no line resets combo to zero.
-- Level is `1 + floor(total_lines / 10)`, capped at 15. `FALL_SPEED_PER_LEVEL=3` adds three
-  timer-rate units per level above level 1; `SOFT_DROP_SPEED=6` uses six additional rate units.
+- Level is `1 + floor(total_lines / 10)`, capped at 15. Fall speed follows the guideline curve
+  `(0.8 − (L−1)·0.007)^(L−1)` s per row: 1000, 793, 618, 473, 355, 262, 190, 135, 94, 64, 43, 28,
+  18, 11, 7 ms for levels 1–15. Soft drop falls every 50 ms (or the level period if faster).
 - SW2 demo mode makes `tick_second` run four times faster (one tick per 25,000,000 clocks).
 - LED15 reports host link. LED[3:0] show charge count, LED4 freeze active, LED5 chaos active;
   LED[14:6] are reserved low.
-- Bomb center is the center of the active piece's 4×4 bounding box (`piece_x+2`, `piece_y+2`);
-  its 3×3 footprint is clipped at board edges. After bomb writes, run line clear again. Only full
+- BOMB (board test 2026-12-09): the falling piece turns into a 1-cell bomb at its centre cell
+  (box cell (1,1); an upright I uses (2,1), rot 2 I (1,2)). The player moves it left/right and
+  soft-drops it; rotate does nothing. When it cannot fall any more it explodes: the 3×3 centre is
+  the cell it landed on (or its own cell on the floor), clipped at board edges. Then the same
+  piece respawns at the spawn point (rot 0, NEXT unchanged; blocked spawn = game over).
+  `bomb_done` pulses when the blast ends, so a second BOMB press while the bomb falls is ignored
+  and spends nothing. After bomb writes, run line clear again. Only full
   rows are removed; a row the explosion empties is not collapsed (line_clear is unchanged).
   Full rows cleared in this pass score the normal 100/300/500/800, but the pass neither advances
   nor resets combo. score_combo tells it apart because its `clear_done` does not follow a
@@ -51,11 +57,12 @@ with `!pause` at the power-up controller to discard an already registered tick.
 | `PIXEL_PERIOD_CLKS` | 4 | clocks between `tick_pixel` pulses |
 | `SECOND_PERIOD_CLKS` | `CLKS_PER_SECOND` | clocks per game second outside demo mode |
 | `DEMO_PERIOD_CLKS` | `DEMO_CLKS_PER_SECOND` | clocks per game second in demo mode |
-| `FALL_BASE_CLKS` | 50,000,000 | base fall interval at level 1 without soft drop or chaos |
+| `FALL_BASE_CLKS` | 100,000,000 | fall interval at level 1 (1 s) without soft drop or chaos |
+| `SOFT_DROP_CLKS` | `FALL_BASE_CLKS / 20` | fall interval while soft drop is held (50 ms) |
 
-Fall rate units are `1 + 3 × (level − 1) + 6 × soft_drop`; level 0 is treated as level 1.
-The interval is `FALL_BASE_CLKS / rate_units`, rounded down to whole clocks and clamped to at least
-one clock. `chaos_fast` halves the resulting interval, also clamped to one clock.
+The level interval is `FALL_BASE_CLKS / 1000 × table[level]` with the per-mille table above (level 0
+is treated as level 1). Soft drop uses `min(level interval, SOFT_DROP_CLKS)`. `chaos_fast` halves the
+resulting interval; it is clamped to at least one clock.
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
@@ -78,13 +85,13 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | `REPEAT_DELAY_CLKS` | 20_000_000 | hold time before L/R auto-repeat (200 ms) |
 | `REPEAT_RATE_CLKS` | 8_000_000 | L/R auto-repeat period (80 ms) |
 | `DEBOUNCE_CLKS` | 1_000_000 | board button / switch must be stable this long (10 ms) |
+| `HOLD_CLKS` | 40_000_000 | BTNC held this long uses the selected power-up; a shorter tap swaps it (400 ms) |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
 | input | 1 | `rst` | sync, active-high |
 | input | [4:0] | `btn_raw` | raw board buttons {C,D,U,R,L}, asynchronous |
-| input | 1 | `sw_select` | raw SW1: 0 = bomb, 1 = freeze (BTNC only) |
 | input | 1 | `sw_pause` | raw SW15: 1 = paused |
 | input | 1 | `sw_demo` | raw SW2: 1 = demo timer |
 | input | [5:0] | `host_keys` | from host_input, level {FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT} |
@@ -93,10 +100,10 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | output | 1 | `move_right` | 1-cycle pulse per press + auto-repeat; none while L and R both held |
 | output | 1 | `rotate` | 1-cycle pulse per press, no repeat; starts from `S_START_MENU`, rotates while playing |
 | output | 1 | `soft_drop` | level: board BTND OR host SOFT_DROP, debounced |
-| output | 1 | `use_bomb` | 1-cycle pulse: host BOMB, or BTNC with SW1 = 0 (SW1 read at the moment BTNC is pressed) |
-| output | 1 | `use_freeze` | 1-cycle pulse: host FREEZE, or BTNC with SW1 = 1 |
+| output | 1 | `use_bomb` | 1-cycle pulse: host BOMB, or BTNC held `HOLD_CLKS` (400 ms) while BOMB is selected |
+| output | 1 | `use_freeze` | 1-cycle pulse: host FREEZE, or BTNC held `HOLD_CLKS` while FREEZE is selected |
 | output | 1 | `pause_level` | level: synchronized SW15 (1 = paused) |
-| output | 1 | `select_level` | level: synchronized SW1 (for the UI) |
+| output | 1 | `select_level` | level: BTNC selection 0 = bomb, 1 = freeze; a BTNC tap (< `HOLD_CLKS`) swaps it; reset = bomb |
 | output | 1 | `demo_level` | level: synchronized SW2 (to timers) |
 
 ## `uart_rx` — `rtl/io/uart_rx.v` — owner: Korat
@@ -129,6 +136,61 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | output | [5:0] | `host_keys` | level {FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}; 0 after reset/timeout |
 | output | 1 | `link_ok` | level: 1 = valid byte (header 10) within TIMEOUT_CLKS |
 
+## `uart_tx` — `rtl/io/uart_tx.v` — owner: Korat
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `CLKS_PER_BIT` | 868 | 100 MHz / 115200 baud |
+
+| Dir | Width | Port | Meaning |
+|---|---|---|---|
+| input | 1 | `clk` | 100 MHz system clock |
+| input | 1 | `rst` | sync, active-high |
+| input | [7:0] | `tx_data` | byte to send, captured when `tx_start` = 1 and not busy |
+| input | 1 | `tx_start` | 1-cycle pulse: send `tx_data` (ignored while busy) |
+| output | 1 | `tx` | UART line to the USB-UART bridge (8N1, LSB first, idle 1) |
+| output | 1 | `busy` | 1 from the clock after `tx_start` until the stop bit ends |
+
+## `host_status` — `rtl/io/host_status.v` — owner: Korat
+
+Game status for the laptop bridge (sound). Byte type by the top two bits (protocol v2):
+
+- `00` + `kind[2:0]` + `arg[2:0]`: event, sent as soon as the line is free. Each kind has its own
+  pending bit (none is lost); order when several wait: game over, UI, explode, clear, level up, bomb start, freeze, lock.
+  kind 0 lock without a clear · 1 line clear (arg = combo after the clear, 7 = 7 or more) · 2 bomb start ·
+  3 bomb explodes · 4 FREEZE starts · 5 level up (only upwards, only while playing) · 6 game over ·
+  7 UI sound: arg 0 pause, 1 resume (edges of `paused` while playing), 2 menu move, 3 menu select.
+- `01` + `{bomb, chaos, paused, over, menu, playing}` and `11` + `{freeze, time[4:0]}` (time =
+  `chaos_remaining` while chaos runs, else `chaos_countdown`): one of the two every `PERIOD_CLKS`, alternating.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `PERIOD_CLKS` | 2_500_000 | 25 ms between status bytes |
+
+| Dir | Width | Port | Meaning |
+|---|---|---|---|
+| input | 1 | `clk` | 100 MHz system clock |
+| input | 1 | `rst` | sync, active-high |
+| input | 1 | `line_clear` | 1-cycle pulse: a piece cleared rows (`clear_done && lock_pending_q && lines_cleared != 0`; the post-bomb scan is not sent) |
+| input | 1 | `lock` | 1-cycle pulse: a piece locked and cleared nothing (`clear_done && lock_pending_q && lines_cleared == 0`) |
+| input | 1 | `explode` | 1-cycle pulse: a bomb went off (`bomb_done`) |
+| input | 1 | `menu_move` | 1-cycle pulse: the highlighted option moved (main menu / game over); 0 until the menu exists |
+| input | 1 | `menu_select` | 1-cycle pulse: an option was confirmed; 0 until the menu exists |
+| input | [3:0] | `combo` | from score_combo, read when the clear byte is sent (updated one clock after `clear_done`) |
+| input | [3:0] | `level` | from score_combo; a rise while playing sends level up |
+| input | 1 | `bomb` | level: bomb is being steered (`bomb_active`); rising edge sends bomb start |
+| input | 1 | `freeze` | level: `freeze_active`; rising edge sends FREEZE start |
+| input | 1 | `chaos` | level: `chaos_reverse \| chaos_fast` |
+| input | 1 | `paused` | level: SW15 pause; its edges while playing send the UI pause/resume events |
+| input | 1 | `over` | level: game over; rising edge sends game over |
+| input | 1 | `menu` | level: start menu |
+| input | 1 | `playing` | level: a game is running |
+| input | [4:0] | `chaos_countdown` | seconds until the next chaos event |
+| input | [2:0] | `chaos_remaining` | seconds left in the active chaos event |
+| input | 1 | `tx_busy` | from uart_tx |
+| output | [7:0] | `tx_data` | byte for uart_tx, valid with `tx_start` |
+| output | 1 | `tx_start` | 1-cycle pulse to uart_tx |
+
 ## `seven_segment` — `rtl/io/seven_segment.v` — owner: Pholawath
 
 | Dir | Width | Port | Meaning |
@@ -154,6 +216,10 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 
 ## `vga_renderer` — `rtl/video/vga_renderer.v` — owner: Nassasi
 
+| Parameter | Default | Meaning |
+|---|---|---|
+| `FLASH_CLKS` | 25_000_000 | clocks of white flash after a bomb blast (0.25 s) |
+
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
@@ -171,17 +237,22 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | input | [3:0] | `level` |  |
 | input | [7:0] | `lines` | total cleared lines from score_combo (shown as 3 digits, #90) |
 | input | [3:0] | `combo` | from score_combo |
-| input | [2:0] | `game_state` | S_* from tetris_defs.vh (GAME OVER text) |
+| input | [2:0] | `game_state` | S_* from tetris_defs.vh: `S_START_MENU` = full-screen main menu (title, START GAME / QUIT, no board); `S_GAME_OVER` = GAME OVER box (x 200..439, y 112..367) with SCORE / HIGH / NEW RECORD, a gap, RESTART / MAIN MENU |
 | input | [3:0] | `charges` | power-up charges |
-| input | 1 | `select_level` | SW1: selected power-up 0 = bomb, 1 = freeze |
-| input | 1 | `freeze_active` |  |
+| input | 1 | `select_level` | BTNC selection: 0 = bomb, 1 = freeze |
+| input | 1 | `freeze_active` | FREEZE theme: ice-blue empty cells, white-blue frames, frost on the board edge, falling snow on empty cells |
 | input | [2:0] | `freeze_remaining` | seconds |
-| input | 1 | `chaos_reverse` | active chaos effect |
+| input | 1 | `chaos_reverse` | active chaos effect; with `chaos_fast` turns on the fire theme (red → orange bands, orange frames) |
 | input | 1 | `chaos_fast` | active chaos effect |
 | input | [4:0] | `chaos_countdown` | seconds until next chaos event |
 | input | [2:0] | `chaos_remaining` | seconds left in active chaos event |
-| input | 1 | `paused` | show 'PAUSED - SW15 OFF to resume' |
-| output | [3:0] | `vga_r` |  |
+| input | 1 | `paused` | show the PAUSED box (SW15 RESUME) |
+| input | 1 | `bomb_active` | draw a rainbow bomb at (`piece_x`, `piece_y`) instead of the piece |
+| input | 1 | `bomb_blast` | 1-cycle pulse (game_fsm `bomb_done`): flash the 3×3 around (`piece_x`, `piece_y`) white for `FLASH_CLKS` |
+| input | 1 | `menu_sel` | from menu_control: arrow on the upper (0) or lower (1) option of the menu / game over screen |
+| input | [23:0] | `high_bcd` | from menu_control: HIGH line on the game over screen |
+| input | 1 | `new_record` | from menu_control: HIGH in yellow and the NEW RECORD line |
+| output | [3:0] | `vga_r` | registered; colour of `pixel_x`/`pixel_y` appears 4 clocks later (one pixel after HS/VS) |
 | output | [3:0] | `vga_g` |  |
 | output | [3:0] | `vga_b` |  |
 
@@ -320,6 +391,7 @@ Controller ordering (no port changes):
 | output | 1 | `bomb_done` | 1-cycle pulse to powerup_controller |
 | output | 1 | `bomb_cell_removed` | 1-cycle pulse for each occupied in-board cell cleared by the bomb; connect to score_combo |
 | output | 1 | `lfsr_step` | 1-cycle pulse per spawn; held high in `S_START_MENU` so the first piece depends on when start is pressed (#25) |
+| output | 1 | `bomb_active` | level: the active piece is a 1-cell bomb at (`piece_x`, `piece_y`); `tetris_top` gives `collision` a single cell meanwhile; `piece_type` keeps the piece that respawns |
 
 ## `line_clear` — `rtl/game/line_clear.v` — owner: Korat
 
@@ -359,10 +431,41 @@ normal clearing scan increments it. This adapter changes no module ports.
 | input | [2:0] | `lines_cleared` | 0-4, valid with clear_done |
 | input | 1 | `piece_locked` | FSM lock indication aligned with `clear_done` by tetris_top; a lock with no clear resets combo |
 | input | 1 | `bomb_cell_removed` | 1-cycle pulse from game_fsm for each occupied cell erased by a bomb; adds 1 point, without changing lines or combo |
-| output | [23:0] | `score_bcd` | 6 BCD digits: +100/300/500/800 per lines cleared + 50×updated combo per clearing piece + 1 per occupied cell erased by a bomb |
+| output | [23:0] | `score_bcd` | 6 BCD digits, updated ~21 clocks after the score changes (serial conversion): +100/300/500/800 per lines cleared + 50×updated combo per clearing piece + 1 per occupied cell erased by a bomb |
 | output | [7:0] | `lines` | total cleared lines |
 | output | [3:0] | `level` | 1 + total_lines/LINES_PER_LEVEL (10), max 15 |
 | output | [3:0] | `combo` | consecutive clearing pieces |
+
+## `menu_control` — `rtl/game/menu_control.v` — owner: Korat
+
+Main menu (START GAME / QUIT), game over choices (RESTART / MAIN MENU), QUIT screen-off and the high
+score. game_fsm is unchanged: it starts on a rotate pulse in `S_START_MENU`; this module decides when
+that pulse reaches it, and resets the game modules for RESTART / MAIN MENU / SW0. Each screen opens on
+its upper option; down moves the arrow (wraps), rotate picks. RESTART = game reset, then a start pulse
+as soon as the FSM is back in the menu.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `SETTLE_CLKS` | 64 | clocks after entering game over before `score_bcd` is compared (serial BCD needs ~21) |
+
+| Dir | Width | Port | Meaning |
+|---|---|---|---|
+| input | 1 | `clk` | 100 MHz system clock |
+| input | 1 | `rst` | hard reset (CPU_RESET): clears everything, including the high score |
+| input | 1 | `sw_reset` | synchronized SW0 level: game held in reset, back to the menu, high score kept |
+| input | [2:0] | `game_state` | from game_fsm |
+| input | [23:0] | `score_bcd` | from score_combo |
+| input | 1 | `down` | level (button_control `soft_drop`); each new press moves the arrow |
+| input | 1 | `select` | rotate pulse from button_control |
+| input | 1 | `any_key` | pulse: any key pressed (wakes the screen after QUIT; does not start a game) |
+| output | 1 | `game_rst` | reset for the game modules: 1 clock for RESTART / MAIN MENU, level while SW0 is on |
+| output | 1 | `fsm_rotate` | rotate for game_fsm: `select` while playing; one start pulse in the menu |
+| output | 1 | `menu_sel` | 0 = START GAME / RESTART, 1 = QUIT / MAIN MENU |
+| output | 1 | `quit` | 1 after QUIT: tetris_top blanks VGA, LEDs and 7-seg |
+| output | [23:0] | `high_bcd` | best score since CPU_RESET (BCD) |
+| output | 1 | `new_record` | 1 on the game over screen when this game beat the old high score |
+| output | 1 | `menu_move` | 1-clock pulse: arrow moved (host_status UI sound) |
+| output | 1 | `menu_select` | 1-clock pulse: option picked (host_status UI sound) |
 
 ## `tetris_top` — `rtl/top/tetris_top.v` — owner: Pholawath
 
@@ -377,9 +480,9 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | input | 1 | `BTNL` | move left (backup input) |
 | input | 1 | `BTNR` | move right (backup input) |
 | input | 1 | `BTND` | soft drop (backup input) |
-| input | [15:0] | `SW` | SW0 reset · SW1 power-up select · SW2 demo timer · SW15 pause |
+| input | [15:0] | `SW` | SW0 back to the menu (game reset, high score kept; synchronized in tetris_top) · SW2 demo timer · SW15 pause (SW1 unused) |
 | input | 1 | `UART_TXD_IN` | UART laptop → FPGA (115200 8N1), idle 1 |
-| output | [15:0] | `LED` | LED15 host link; LED[3:0] charge count; LED4 freeze active; LED5 chaos active; LED[14:6] reserved low |
+| output | [15:0] | `LED` | LED15 host link; LED[3:0] charge count; LED4 freeze active; LED5 chaos active; LED[14:6] reserved low; all off after QUIT |
 | output | 1 | `CA` | 7-seg segment a, active-low |
 | output | 1 | `CB` | segment b |
 | output | 1 | `CC` | segment c |
@@ -394,3 +497,4 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | output | [3:0] | `VGA_B` |  |
 | output | 1 | `VGA_HS` | active-low |
 | output | 1 | `VGA_VS` | active-low |
+| output | 1 | `UART_RXD_OUT` | UART FPGA → laptop (115200 8N1), game status for sound (host_status), idle 1 |

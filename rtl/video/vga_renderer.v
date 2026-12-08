@@ -1,9 +1,23 @@
-
-// vga_renderer.v — v3: board, falling piece and score/status UI
+// vga_renderer.v — v6: full-screen main menu; board, falling piece, next piece, score/status UI,
+// power-up / CHAOS / FREEZE hints and a centred status box (layout A,
+// docs/research/falling-block-ui.md).
+//
+// Pipeline (board test 2026-12-09): v4 drove RGB combinationally, so at each
+// 16 px tile edge the new column (fast path) met the old character (slow path)
+// for ~20 ns and a thin bar appeared after LEVEL/LINES/COMBO. v5 computes the
+// colour in four registered stages at 100 MHz and drives RGB from a flip-flop:
+//   S1 geometry (cell row/col, tile, box flags) -> S2 board row, piece hits,
+//   characters -> S3 board column, glyph bits -> S4 colour = rgb_q -> pins.
+// pixel_x/pixel_y hold for 4 clocks (tick_pixel), so the 4-clock latency shows
+// each pixel for a full, glitch-free pixel time, one pixel after HS/VS.
+// Text: 16 px tiles (5x7 glyph at 2x), tile = pixel_x[9:4], pixel_y[8:4];
+// box titles: 32 px tiles (glyph at 4x).
 `default_nettype none
 `include "tetris_defs.vh"
 
-module vga_renderer (
+module vga_renderer #(
+  parameter FLASH_CLKS = 25_000_000   // white 3x3 flash after a bomb, 0.25 s
+) (
   input  wire          clk,
   input  wire          rst,
   input  wire [9:0]    pixel_x,
@@ -29,27 +43,26 @@ module vga_renderer (
   input  wire [4:0]    chaos_countdown,
   input  wire [2:0]    chaos_remaining,
   input  wire          paused,
+  input  wire          bomb_active,   // the active piece is a 1-cell bomb at piece_x/y
+  input  wire          bomb_blast,    // pulse: blast centred on piece_x/y just finished
+  input  wire          menu_sel,      // menu_control: 0 = upper option, 1 = lower option
+  input  wire [23:0]   high_bcd,      // menu_control: best score (BCD)
+  input  wire          new_record,    // menu_control: this game beat the high score
   output wire [3:0]    vga_r,
   output wire [3:0]    vga_g,
   output wire [3:0]    vga_b
 );
+  // Board: x 220..419, y 50..449, 20 px cells with a 1 px gap; 2 px frame.
+  localparam [9:0] BOARD_X = 10'd220;
+  localparam [9:0] BOARD_Y = 10'd50;
+  // Next box: 4x4 cells of 16 px at x 552..615, y 104..167; frame 2 px.
+  localparam [9:0] NEXT_X = 10'd552;
+  localparam [9:0] NEXT_Y = 10'd104;
 
-  localparam integer BOARD_X = 220;
-  localparam integer BOARD_Y = 50;
-  localparam integer CELL_SIZE = 20;
-  localparam integer BOARD_COLS = `BOARD_W;
-  localparam integer BOARD_ROWS = `BOARD_H;
-  localparam integer BOARD_WIDTH = BOARD_COLS * CELL_SIZE;
-  localparam integer BOARD_HEIGHT = BOARD_ROWS * CELL_SIZE;
-
-  localparam integer DIGIT_W = 12;
-  localparam integer DIGIT_H = 20;
-  localparam integer DIGIT_T = 3;
-
-  localparam [11:0] COLOR_BG = 12'h012;
-  localparam [11:0] COLOR_EMPTY = 12'h013;
-  localparam [11:0] COLOR_BORDER = 12'h346;
-
+  localparam [11:0] COLOR_BG     = 12'h012;
+  localparam [11:0] COLOR_EMPTY  = 12'h013;
+  localparam [11:0] COLOR_BORDER = 12'h79b;  // 1.9:1 -> brighter frame for projectors
+  localparam [11:0] COLOR_SLOT   = 12'h346;  // empty charge slot
   localparam [11:0] COLOR_I = 12'h2de;
   localparam [11:0] COLOR_O = 12'hfc1;
   localparam [11:0] COLOR_T = 12'ha5f;
@@ -57,559 +70,829 @@ module vga_renderer (
   localparam [11:0] COLOR_Z = 12'he44;
   localparam [11:0] COLOR_J = 12'h38f;
   localparam [11:0] COLOR_L = 12'hf71;
+  // Text colours (index used by the tile map).
+  localparam [3:0] C_DIM = 4'd0, C_WHITE = 4'd1, C_STATUS = 4'd2, C_WARN = 4'd3,
+                   C_ICE = 4'd4, C_CHARGE = 4'd5, C_SLOT = 4'd6,
+                   // BOMB letters while a charge is ready (rainbow, mockup 3b-A)
+                   C_RED = 4'd7, C_ORANGE = 4'd8, C_YELLOW = 4'd9, C_GREEN = 4'd10;
 
-  localparam [11:0] COLOR_UI = 12'hfff;
-  localparam [11:0] COLOR_STATUS = 12'hfc1;
-
-  wire [15:0] active_cells;
-
-  tetromino active_piece_shape (
-    .piece_type(piece_type),
-    .piece_rot(piece_rot),
-    .cells(active_cells)
-  );
-
-  reg [11:0] pixel_color;
-  reg [2:0] cell_type;
-  reg active_piece_pixel;
-
-  integer col;
-  integer row;
-  integer cell_x;
-  integer cell_y;
-  integer board_x;
-  integer board_y;
-  integer active_col;
-  integer active_row;
-  integer k;
-
-  integer digit_index;
-  integer digit_x;
-  integer digit_y;
-  integer status_index;
-  integer glyph_x;
-  integer glyph_y;
-  integer glyph_index;
-
-  reg [3:0] selected_digit;
-  reg [6:0] selected_segments;
-  reg [34:0] glyph;
-
-  reg [11:0] lines_bcd;
-  reg [11:0] combo_bcd;
-  reg [11:0] level_bcd;
-
-  // ------------------------------------------------------
-  // Seven-segment digit decoder.
-  // Pattern: {a,b,c,d,e,f,g}.
-  // ------------------------------------------------------
-  function [6:0] digit_segments;
-    input [3:0] digit;
+  function [11:0] piece_color;
+    input [2:0] t;
     begin
-      case (digit)
-        4'd0: digit_segments = 7'b1111110;
-        4'd1: digit_segments = 7'b0110000;
-        4'd2: digit_segments = 7'b1101101;
-        4'd3: digit_segments = 7'b1111001;
-        4'd4: digit_segments = 7'b0110011;
-        4'd5: digit_segments = 7'b1011011;
-        4'd6: digit_segments = 7'b1011111;
-        4'd7: digit_segments = 7'b1110000;
-        4'd8: digit_segments = 7'b1111111;
-        4'd9: digit_segments = 7'b1111011;
-        default: digit_segments = 7'b0000001;
+      case (t)
+        `P_I: piece_color = COLOR_I;
+        `P_O: piece_color = COLOR_O;
+        `P_T: piece_color = COLOR_T;
+        `P_S: piece_color = COLOR_S;
+        `P_Z: piece_color = COLOR_Z;
+        `P_J: piece_color = COLOR_J;
+        `P_L: piece_color = COLOR_L;
+        default: piece_color = COLOR_EMPTY;
       endcase
     end
   endfunction
 
-  // ------------------------------------------------------
-  // Convert an 8-bit binary number into three BCD digits.
-  // ------------------------------------------------------
-  function [11:0] binary_to_bcd3;
-    input [7:0] value;
-    reg [7:0] hundreds;
-    reg [7:0] tens;
-    reg [7:0] ones;
+  function [11:0] text_color;
+    input [3:0] c;
     begin
-      hundreds = value / 8'd100;
-      tens     = (value % 8'd100) / 8'd10;
-      ones     = value % 8'd10;
-
-      binary_to_bcd3 = {
-        hundreds[3:0],
-        tens[3:0],
-        ones[3:0]
-      };
-    end
-  endfunction
-
-  // ------------------------------------------------------
-  // Convert a 4-bit binary number into two BCD digits.
-  // Result format: {0000, tens, ones}.
-  // ------------------------------------------------------
-  function [11:0] binary_to_bcd2;
-    input [3:0] value;
-    reg [3:0] tens;
-    reg [3:0] ones;
-    begin
-      tens = value / 10;
-      ones = value % 10;
-
-      binary_to_bcd2 = {4'd0, tens, ones};
-    end
-  endfunction
-
-  // ------------------------------------------------------
-  // Check whether a pixel belongs to a seven-segment digit.
-  // ------------------------------------------------------
-  function digit_pixel;
-    input integer px;
-    input integer py;
-    input [6:0] segments;
-    input integer width;
-    input integer height;
-    input integer thickness;
-    begin
-      digit_pixel = 1'b0;
-
-      if (segments[6] &&
-          py < thickness &&
-          px >= thickness &&
-          px < width - thickness)
-        digit_pixel = 1'b1;
-
-      if (segments[5] &&
-          px >= width - thickness &&
-          py >= thickness &&
-          py < height / 2)
-        digit_pixel = 1'b1;
-
-      if (segments[4] &&
-          px >= width - thickness &&
-          py >= height / 2 &&
-          py < height - thickness)
-        digit_pixel = 1'b1;
-
-      if (segments[3] &&
-          py >= height - thickness &&
-          px >= thickness &&
-          px < width - thickness)
-        digit_pixel = 1'b1;
-
-      if (segments[2] &&
-          px < thickness &&
-          py >= height / 2 &&
-          py < height - thickness)
-        digit_pixel = 1'b1;
-
-      if (segments[1] &&
-          px < thickness &&
-          py >= thickness &&
-          py < height / 2)
-        digit_pixel = 1'b1;
-
-      if (segments[0] &&
-          py >= (height - thickness) / 2 &&
-          py < (height + thickness) / 2 &&
-          px >= thickness &&
-          px < width - thickness)
-        digit_pixel = 1'b1;
-    end
-  endfunction
-
-  // ------------------------------------------------------
-  // 5x7 bitmap font for status messages.
-  // ------------------------------------------------------
-  function [34:0] letter_bitmap;
-    input [7:0] character;
-    begin
-      case (character)
-        "A": letter_bitmap =
-          35'b01110_10001_10001_11111_10001_10001_10001;
-
-        "D": letter_bitmap =
-          35'b11110_10001_10001_10001_10001_10001_11110;
-
-        "E": letter_bitmap =
-          35'b11111_10000_10000_11110_10000_10000_11111;
-
-        "G": letter_bitmap =
-          35'b01111_10000_10000_10111_10001_10001_01111;
-
-        "M": letter_bitmap =
-          35'b10001_11011_10101_10101_10001_10001_10001;
-
-        "O": letter_bitmap =
-          35'b01110_10001_10001_10001_10001_10001_01110;
-
-        "P": letter_bitmap =
-          35'b11110_10001_10001_11110_10000_10000_10000;
-
-        "S": letter_bitmap =
-          35'b01111_10000_10000_01110_00001_00001_11110;
-
-        "U": letter_bitmap =
-          35'b10001_10001_10001_10001_10001_10001_01110;
-
-        "V": letter_bitmap =
-          35'b10001_10001_10001_10001_10001_01010_00100;
-
-        "R": letter_bitmap =
-          35'b11110_10001_10001_11110_10100_10010_10001;
-
-        default: letter_bitmap = 35'd0;
+      case (c)
+        C_WHITE:  text_color = 12'hfff;
+        C_RED:    text_color = 12'hf22;
+        C_ORANGE: text_color = 12'hf81;
+        C_YELLOW: text_color = 12'hfe2;
+        C_GREEN:  text_color = 12'h2d4;
+        C_STATUS: text_color = 12'hfc1;
+        C_WARN:   text_color = 12'hf3c;
+        C_ICE:    text_color = 12'h8ef;
+        C_CHARGE: text_color = 12'hfc1;
+        C_SLOT:   text_color = COLOR_SLOT;
+        default:  text_color = 12'h8ab;
       endcase
     end
   endfunction
 
-  // ------------------------------------------------------
-  // Select a character for PAUSED or GAME OVER.
-  // ------------------------------------------------------
-  function [7:0] status_character;
-    input integer index;
-    input game_over;
+  // 5x7 font, one row (5 bits, MSB = left). Characters are ASCII; 8'h01 is a
+  // filled square (charge) and 8'h02 an empty square (slot).
+  function [4:0] glyph_row;
+    input [7:0] ch;
+    input [2:0] r;
+    reg [34:0] g;
     begin
-      if (game_over) begin
-        case (index)
-          0: status_character = "G";
-          1: status_character = "A";
-          2: status_character = "M";
-          3: status_character = "E";
-          4: status_character = " ";
-          5: status_character = "O";
-          6: status_character = "V";
-          7: status_character = "E";
-          8: status_character = "R";
-          default: status_character = " ";
-        endcase
-      end else begin
-        case (index)
-          0: status_character = "P";
-          1: status_character = "A";
-          2: status_character = "U";
-          3: status_character = "S";
-          4: status_character = "E";
-          5: status_character = "D";
-          default: status_character = " ";
-        endcase
+      case (ch)
+        "0": g = 35'b01110_10001_10011_10101_11001_10001_01110;
+        "1": g = 35'b00100_01100_00100_00100_00100_00100_01110;
+        "2": g = 35'b01110_10001_00001_00010_00100_01000_11111;
+        "3": g = 35'b11110_00001_00001_01110_00001_00001_11110;
+        "4": g = 35'b00010_00110_01010_10010_11111_00010_00010;
+        "5": g = 35'b11111_10000_11110_00001_00001_10001_01110;
+        "6": g = 35'b00110_01000_10000_11110_10001_10001_01110;
+        "7": g = 35'b11111_00001_00010_00100_01000_01000_01000;
+        "8": g = 35'b01110_10001_10001_01110_10001_10001_01110;
+        "9": g = 35'b01110_10001_10001_01111_00001_00010_01100;
+        "A": g = 35'b01110_10001_10001_11111_10001_10001_10001;
+        "B": g = 35'b11110_10001_10001_11110_10001_10001_11110;
+        "C": g = 35'b01110_10001_10000_10000_10000_10001_01110;
+        "D": g = 35'b11110_10001_10001_10001_10001_10001_11110;
+        "E": g = 35'b11111_10000_10000_11110_10000_10000_11111;
+        "F": g = 35'b11111_10000_10000_11110_10000_10000_10000;
+        "G": g = 35'b01110_10001_10000_10111_10001_10001_01111;
+        "H": g = 35'b10001_10001_10001_11111_10001_10001_10001;
+        "I": g = 35'b01110_00100_00100_00100_00100_00100_01110;
+        "L": g = 35'b10000_10000_10000_10000_10000_10000_11111;
+        "M": g = 35'b10001_11011_10101_10101_10001_10001_10001;
+        "N": g = 35'b10001_11001_10101_10011_10001_10001_10001;
+        "O": g = 35'b01110_10001_10001_10001_10001_10001_01110;
+        "P": g = 35'b11110_10001_10001_11110_10000_10000_10000;
+        "Q": g = 35'b01110_10001_10001_10001_10101_10010_01101;
+        "R": g = 35'b11110_10001_10001_11110_10100_10010_10001;
+        "S": g = 35'b01111_10000_10000_01110_00001_00001_11110;
+        "T": g = 35'b11111_00100_00100_00100_00100_00100_00100;
+        "U": g = 35'b10001_10001_10001_10001_10001_10001_01110;
+        "V": g = 35'b10001_10001_10001_10001_10001_01010_00100;
+        "W": g = 35'b10001_10001_10001_10101_10101_11011_10001;
+        "X": g = 35'b10001_10001_01010_00100_01010_10001_10001;
+        "Y": g = 35'b10001_10001_01010_00100_00100_00100_00100;
+        "Z": g = 35'b11111_00001_00010_00100_01000_10000_11111;
+        "/": g = 35'b00001_00010_00010_00100_01000_01000_10000;
+        ">": g = 35'b01000_00100_00010_00001_00010_00100_01000;
+        8'h01: g = 35'b11111_11111_11111_11111_11111_11111_11111;
+        8'h02: g = 35'b11111_10001_10001_10001_10001_10001_11111;
+        default: g = 35'd0;
+      endcase
+      glyph_row = g[34 - 5*r -: 5];
+    end
+  endfunction
+
+  // Character i (0-based) of a string literal of n characters.
+  function [7:0] str_ch;
+    input [8*12-1:0] s;
+    input [3:0] n;
+    input [5:0] i;
+    begin
+      str_ch = s[8*({2'b00, n} - 6'd1 - i) +: 8];
+    end
+  endfunction
+
+  function [7:0] digit_ch;
+    input [3:0] d;
+    begin
+      digit_ch = 8'h30 + {4'd0, d};
+    end
+  endfunction
+
+  // Quotient and remainder of v / 5 for v = 0..127, written as tables.
+  function [4:0] div5_q;
+    input [6:0] v;
+    integer t, q;
+    begin
+      div5_q = 5'd0;
+      for (t = 0; t < 128; t = t + 1) begin
+        q = t / 5;
+        if (v == t[6:0]) div5_q = q[4:0];
       end
     end
   endfunction
 
-  wire game_over = (game_state == `S_GAME_OVER);
-  wire show_status = game_over || paused;
+  function [2:0] div5_r;
+    input [6:0] v;
+    integer t, r;
+    begin
+      div5_r = 3'd0;
+      for (t = 0; t < 128; t = t + 1) begin
+        r = t % 5;
+        if (v == t[6:0]) div5_r = r[2:0];
+      end
+    end
+  endfunction
 
-  // ------------------------------------------------------
-  // Combinational pixel renderer.
-  // ------------------------------------------------------
+  // CHAOS fire theme (mockup round3 5-A): dark red at the top to orange at
+  // the bottom, by 64 px band (pixel_y[8:6]); no flashing.
+  function [11:0] fire_bg;
+    input [2:0] b;
+    begin
+      case (b)
+        3'd0, 3'd1: fire_bg = 12'h200;
+        3'd2, 3'd3: fire_bg = 12'h300;
+        3'd4:       fire_bg = 12'h400;
+        3'd5:       fire_bg = 12'h510;
+        3'd6:       fire_bg = 12'h620;
+        default:    fire_bg = 12'h830;
+      endcase
+    end
+  endfunction
+  function [11:0] fire_empty;
+    input [2:0] b;
+    begin
+      case (b)
+        3'd0, 3'd1, 3'd2: fire_empty = 12'h300;
+        3'd3, 3'd4:       fire_empty = 12'h400;
+        3'd5:             fire_empty = 12'h410;
+        3'd6:             fire_empty = 12'h510;
+        default:          fire_empty = 12'h610;
+      endcase
+    end
+  endfunction
+
+  // CHAOS grid lines: one red step darker than the empty cell of the same
+  // band, so the grid shows in every band.
+  function [11:0] fire_line;
+    input [2:0] b;
+    begin
+      case (b)
+        3'd0, 3'd1, 3'd2: fire_line = 12'h200;
+        3'd3, 3'd4, 3'd5: fire_line = 12'h300;
+        3'd6:             fire_line = 12'h400;
+        default:          fire_line = 12'h500;
+      endcase
+    end
+  endfunction
+
+  // FREEZE over the CHAOS theme: icy red empty cells by band.
+  function [11:0] ice_fire_empty;
+    input [2:0] b;
+    begin
+      case (b)
+        3'd0, 3'd1, 3'd2: ice_fire_empty = 12'h423;
+        3'd3, 3'd4:       ice_fire_empty = 12'h523;
+        3'd5:             ice_fire_empty = 12'h534;
+        3'd6:             ice_fire_empty = 12'h634;
+        default:          ice_fire_empty = 12'h734;
+      endcase
+    end
+  endfunction
+
+  // Bomb sprite (mockup 3b-B): a rainbow disc with diagonal stripes, a white
+  // rim and a spark on top, drawn inside one 20 px cell (offsets ox, oy).
+  function [8:0] sq5;            // a*a for 0..19
+    input [4:0] a;
+    begin sq5 = a * a; end
+  endfunction
+  function [11:0] rainbow;       // stripe ((ox + oy) mod 18) / 3
+    input [5:0] d;
+    reg [5:0] m;
+    begin
+      m = (d >= 6'd36) ? d - 6'd36 : (d >= 6'd18) ? d - 6'd18 : d;
+      case (m)
+        6'd0, 6'd1, 6'd2:    rainbow = 12'hf22;
+        6'd3, 6'd4, 6'd5:    rainbow = 12'hf81;
+        6'd6, 6'd7, 6'd8:    rainbow = 12'hfe2;
+        6'd9, 6'd10, 6'd11:  rainbow = 12'h2d4;
+        6'd12, 6'd13, 6'd14: rainbow = 12'h39f;
+        default:             rainbow = 12'ha4f;
+      endcase
+    end
+  endfunction
+
+  // ------------------------------------------------------------------
+  // Small binary -> decimal conversions (inputs change slowly).
+  // ------------------------------------------------------------------
+  wire [3:0] level_tens  = (level >= 4'd10) ? 4'd1 : 4'd0;
+  wire [3:0] level_ones  = (level >= 4'd10) ? level - 4'd10 : level;
+  wire [3:0] combo_tens  = (combo >= 4'd10) ? 4'd1 : 4'd0;
+  wire [3:0] combo_ones  = (combo >= 4'd10) ? combo - 4'd10 : combo;
+  wire [7:0] lines_h8    = lines / 8'd100;
+  wire [7:0] lines_r8    = lines % 8'd100;
+  wire [7:0] lines_t8    = lines_r8 / 8'd10;
+  wire [7:0] lines_o8    = lines_r8 % 8'd10;
+  wire [4:0] chaos_t5    = chaos_countdown / 5'd10;
+  wire [4:0] chaos_o5    = chaos_countdown % 5'd10;
+  wire unused_hi = &{1'b0, lines_h8[7:4], lines_t8[7:4], lines_o8[7:4], chaos_t5[4], chaos_o5[4]};
+  wire       chaos_on    = chaos_reverse | chaos_fast;
+  wire       ready       = (charges != 4'd0);   // a power-up can be used now
+  wire       in_menu     = (game_state == `S_START_MENU);
+  wire       in_over     = (game_state == `S_GAME_OVER);
+
+  // Status box mode: game over > paused. The main menu is a full screen
+  // (menu plan 2026-12-09, mockup m2), not a box.
+  localparam [1:0] M_NONE = 2'd0, M_PAUSE = 2'd2, M_OVER = 2'd3;
+  wire [1:0] box_mode = in_over ? M_OVER : (paused && !in_menu) ? M_PAUSE : M_NONE;
+  // PAUSED box: x 216..423 (board 220..419 plus 4 px), y 176..271.
+  // GAME OVER box (mockup 4.1): x 200..439, y 112..367; 2 px border.
+  wire [9:0] box_x0 = (box_mode == M_OVER) ? 10'd200 : 10'd216;
+  wire [9:0] box_x1 = (box_mode == M_OVER) ? 10'd440 : 10'd424;
+  wire [9:0] box_y0 = (box_mode == M_OVER) ? 10'd112 : 10'd176;
+  wire [9:0] box_y1 = (box_mode == M_OVER) ? 10'd368 : 10'd272;
+
+  // ==================================================================
+  // S1: geometry from pixel_x / pixel_y.
+  // ==================================================================
+  wire       in_board_x = (pixel_x >= BOARD_X) && (pixel_x < BOARD_X + 10'd200);
+  wire       in_board_y = (pixel_y >= BOARD_Y) && (pixel_y < BOARD_Y + 10'd400);
+  wire       in_frame   = (pixel_x >= BOARD_X - 10'd2) && (pixel_x < BOARD_X + 10'd202) &&
+                          (pixel_y >= BOARD_Y - 10'd2) && (pixel_y < BOARD_Y + 10'd402);
+  wire [9:0] bx10 = pixel_x - BOARD_X;
+  wire [9:0] by10 = pixel_y - BOARD_Y;
+  wire [7:0] bx   = bx10[7:0];               // 0..199 inside the board
+  wire [8:0] by   = by10[8:0];               // 0..399 inside the board
+  // v / 20 = (v >> 2) / 5 as a table: 1-2 LUT levels instead of a carry chain.
+  wire [6:0] bx4 = {1'b0, bx[7:2]};
+  wire [6:0] by4 = by[8:2];
+  wire [4:0] col5 = div5_q(bx4);
+  wire [2:0] cxr  = div5_r(bx4);
+  wire [4:0] row  = div5_q(by4);
+  wire [2:0] cyr  = div5_r(by4);
+  // Gap = first or last pixel of a 20 px cell (offset 0 or 19).
+  wire cell_gap = (cxr == 3'd0 && bx[1:0] == 2'd0) || (cxr == 3'd4 && bx[1:0] == 2'd3) ||
+                  (cyr == 3'd0 && by[1:0] == 2'd0) || (cyr == 3'd4 && by[1:0] == 2'd3);
+  wire unused_div = &{1'b0, col5[4], bx10[9:8], by10[9]};
+
+  wire [9:0] nx10 = pixel_x - NEXT_X;
+  wire [9:0] ny10 = pixel_y - NEXT_Y;
+  wire in_next  = (pixel_x >= NEXT_X) && (pixel_x < NEXT_X + 10'd64) &&
+                  (pixel_y >= NEXT_Y) && (pixel_y < NEXT_Y + 10'd64);
+  wire in_nfrm  = (pixel_x >= NEXT_X - 10'd2) && (pixel_x < NEXT_X + 10'd66) &&
+                  (pixel_y >= NEXT_Y - 10'd2) && (pixel_y < NEXT_Y + 10'd66);
+  wire unused_nxt = &{1'b0, nx10[9:6], ny10[9:6]};
+  wire next_gap = (nx10[3:0] == 4'd0) || (nx10[3:0] == 4'd15) ||
+                  (ny10[3:0] == 4'd0) || (ny10[3:0] == 4'd15);
+
+  // Small text tiles; the menu text is shifted 8 px to centre "START GAME".
+  wire [9:0] txt_x = pixel_x + (in_menu ? 10'd8 : 10'd0);
+  wire unused_tx = &{1'b0, txt_x[0], pixel_x[1:0]};
+  wire in_box  = (box_mode != M_NONE) && (pixel_x >= box_x0) && (pixel_x < box_x1) &&
+                 (pixel_y >= box_y0) && (pixel_y < box_y1);
+  wire box_edge = (pixel_x < box_x0 + 10'd2) || (pixel_x >= box_x1 - 10'd2) ||
+                  (pixel_y < box_y0 + 10'd2) || (pixel_y >= box_y1 - 10'd2);
+  // GAME OVER text lines sit on a 24 px pitch (mockup 4.1), off the 16 px
+  // tile rows: line 1 SCORE y 208, 2 HIGH 232, 3 NEW RECORD 256, then a gap,
+  // 4 RESTART 304, 5 MAIN MENU 328. ov_dy = pixel row inside the line.
+  reg [2:0] ov_line;
+  reg [9:0] ov_dy;
   always @* begin
-    pixel_color = COLOR_BG;
-    cell_type = `P_EMPTY;
-    active_piece_pixel = 1'b0;
+    ov_line = 3'd0;
+    ov_dy   = 10'd0;
+    if      (pixel_y >= 10'd208 && pixel_y < 10'd222) begin ov_line = 3'd1; ov_dy = pixel_y - 10'd208; end
+    else if (pixel_y >= 10'd232 && pixel_y < 10'd246) begin ov_line = 3'd2; ov_dy = pixel_y - 10'd232; end
+    else if (pixel_y >= 10'd256 && pixel_y < 10'd270) begin ov_line = 3'd3; ov_dy = pixel_y - 10'd256; end
+    else if (pixel_y >= 10'd304 && pixel_y < 10'd318) begin ov_line = 3'd4; ov_dy = pixel_y - 10'd304; end
+    else if (pixel_y >= 10'd328 && pixel_y < 10'd342) begin ov_line = 3'd5; ov_dy = pixel_y - 10'd328; end
+  end
+  wire unused_ov = &{1'b0, ov_dy[9:4], ov_dy[0]};
+  // Menu T icon (mockup m2): four 18 px squares above the title.
+  wire icon_on = ((pixel_y >= 10'd68) && (pixel_y < 10'd86) &&
+                  (pixel_x >= 10'd310) && (pixel_x < 10'd328)) ||
+                 ((pixel_y >= 10'd88) && (pixel_y < 10'd106) &&
+                  (((pixel_x >= 10'd290) && (pixel_x < 10'd308)) ||
+                   ((pixel_x >= 10'd310) && (pixel_x < 10'd328)) ||
+                   ((pixel_x >= 10'd330) && (pixel_x < 10'd348))));
 
-    col = 0;
-    row = 0;
-    cell_x = 0;
-    cell_y = 0;
-
-    // Explicitly extend 10-bit pixel coordinates to 32 bits.
-    board_x = {22'd0, pixel_x};
-    board_y = {22'd0, pixel_y};
-
-    active_col = 0;
-    active_row = 0;
-
-    digit_index = 0;
-    digit_x = 0;
-    digit_y = 0;
-    status_index = 0;
-    glyph_x = 0;
-    glyph_y = 0;
-    glyph_index = 0;
-
-    selected_digit = 4'd0;
-    selected_segments = 7'd0;
-    glyph = 35'd0;
-
-    lines_bcd = binary_to_bcd3(lines);
-    combo_bcd = binary_to_bcd2(combo);
-    level_bcd = binary_to_bcd2(level);
-
-    if (rst || !video_on) begin
-      pixel_color = 12'h000;
+  // ---- FREEZE effect geometry (mockup freeze-C) ----
+  // Frame counter: +1 each time pixel_y returns to 0 (one step per frame).
+  reg [9:0] frame_q;
+  reg       top_d;
+  always @(posedge clk) begin
+    if (rst) begin
+      frame_q <= 10'd0;
+      top_d   <= 1'b0;
     end else begin
-
-      // --------------------------------------------------
-      // Board frame and locked cells.
-      // --------------------------------------------------
-      if (
-        board_x >= BOARD_X - 2 &&
-        board_x < BOARD_X + BOARD_WIDTH + 2 &&
-        board_y >= BOARD_Y - 2 &&
-        board_y < BOARD_Y + BOARD_HEIGHT + 2
-      ) begin
-
-        if (
-          board_x < BOARD_X ||
-          board_x >= BOARD_X + BOARD_WIDTH ||
-          board_y < BOARD_Y ||
-          board_y >= BOARD_Y + BOARD_HEIGHT
-        ) begin
-          pixel_color = COLOR_BORDER;
-        end else begin
-          col = (board_x - BOARD_X) / CELL_SIZE;
-          row = (board_y - BOARD_Y) / CELL_SIZE;
-
-          cell_x = (board_x - BOARD_X) % CELL_SIZE;
-          cell_y = (board_y - BOARD_Y) % CELL_SIZE;
-
-          if (
-            cell_x == 0 ||
-            cell_x == CELL_SIZE - 1 ||
-            cell_y == 0 ||
-            cell_y == CELL_SIZE - 1
-          ) begin
-            pixel_color = COLOR_BG;
-          end else begin
-
-            cell_type =
-              board[
-                ((row * BOARD_COLS + col) * `CELL_BITS)
-                +: `CELL_BITS
-              ];
-
-            case (cell_type)
-              `P_EMPTY: pixel_color = COLOR_EMPTY;
-              `P_I:     pixel_color = COLOR_I;
-              `P_O:     pixel_color = COLOR_O;
-              `P_T:     pixel_color = COLOR_T;
-              `P_S:     pixel_color = COLOR_S;
-              `P_Z:     pixel_color = COLOR_Z;
-              `P_J:     pixel_color = COLOR_J;
-              `P_L:     pixel_color = COLOR_L;
-              default:  pixel_color = COLOR_EMPTY;
-            endcase
-
-            // Check the four cells of the falling tetromino.
-            for (k = 0; k < 4; k = k + 1) begin
-              active_col =
-                {{27{piece_x[4]}}, piece_x} +
-                {30'd0, active_cells[4*k+2 +: 2]};
-
-              active_row =
-                {27'd0, piece_y} +
-                {30'd0, active_cells[4*k +: 2]};
-
-              if (
-                piece_type != `P_EMPTY &&
-                col == active_col &&
-                row == active_row
-              )
-                active_piece_pixel = 1'b1;
-            end
-
-            // Falling piece has priority over locked cells.
-            if (active_piece_pixel) begin
-              case (piece_type)
-                `P_I: pixel_color = COLOR_I;
-                `P_O: pixel_color = COLOR_O;
-                `P_T: pixel_color = COLOR_T;
-                `P_S: pixel_color = COLOR_S;
-                `P_Z: pixel_color = COLOR_Z;
-                `P_J: pixel_color = COLOR_J;
-                `P_L: pixel_color = COLOR_L;
-                default: pixel_color = COLOR_EMPTY;
-              endcase
-            end
-          end
-        end
-      end
-
-      // --------------------------------------------------
-      // Score: six BCD digits.
-      // Position: x=220, y=10.
-      // --------------------------------------------------
-      if (
-        pixel_y >= 10 &&
-        pixel_y < 34 &&
-        {22'd0, pixel_x} >= 32'd220 &&
-        {22'd0, pixel_x} < 32'd316
-      ) begin
-        digit_index = ({22'd0, pixel_x} - 32'd220) / 16;
-        digit_x = ({22'd0, pixel_x} - 32'd220) % 16;
-        digit_y = {22'd0, pixel_y} - 32'd12;
-
-        if (digit_y >= 0 && digit_y < DIGIT_H) begin
-          selected_digit =
-            score_bcd[23 - digit_index*4 -: 4];
-
-          selected_segments = digit_segments(selected_digit);
-
-          if (
-            digit_pixel(
-              digit_x,
-              digit_y,
-              selected_segments,
-              DIGIT_W,
-              DIGIT_H,
-              DIGIT_T
-            )
-          )
-            pixel_color = COLOR_UI;
-        end
-      end
-
-      // --------------------------------------------------
-      // Level: two BCD digits.
-      // Position: x=440, y=100.
-      // --------------------------------------------------
-      if (
-        {22'd0, pixel_x} >= 32'd440 &&
-        {22'd0, pixel_x} < 32'd472 &&
-        pixel_y >= 100 &&
-        pixel_y < 124
-      ) begin
-        digit_index = ({22'd0, pixel_x} - 32'd440) / 16;
-        digit_x = ({22'd0, pixel_x} - 32'd440) % 16;
-        digit_y = {22'd0, pixel_y} - 32'd102;
-
-        selected_digit =
-          level_bcd[7 - digit_index*4 -: 4];
-
-        selected_segments = digit_segments(selected_digit);
-
-        if (
-          digit_y >= 0 &&
-          digit_y < DIGIT_H &&
-          digit_pixel(
-            digit_x,
-            digit_y,
-            selected_segments,
-            DIGIT_W,
-            DIGIT_H,
-            DIGIT_T
-          )
-        )
-          pixel_color = COLOR_UI;
-      end
-
-      // --------------------------------------------------
-      // Lines: three BCD digits.
-      // Position: x=440, y=160.
-      // --------------------------------------------------
-      if (
-        {22'd0, pixel_x} >= 32'd440 &&
-        {22'd0, pixel_x} < 32'd488 &&
-        pixel_y >= 160 &&
-        pixel_y < 184
-      ) begin
-        digit_index = ({22'd0, pixel_x} - 32'd440) / 16;
-        digit_x = ({22'd0, pixel_x} - 32'd440) % 16;
-        digit_y = {22'd0, pixel_y} - 32'd162;
-
-        selected_digit =
-          lines_bcd[11 - digit_index*4 -: 4];
-
-        selected_segments = digit_segments(selected_digit);
-
-        if (
-          digit_y >= 0 &&
-          digit_y < DIGIT_H &&
-          digit_pixel(
-            digit_x,
-            digit_y,
-            selected_segments,
-            DIGIT_W,
-            DIGIT_H,
-            DIGIT_T
-          )
-        )
-          pixel_color = COLOR_UI;
-      end
-
-      // --------------------------------------------------
-      // Combo: two BCD digits.
-      // Position: x=440, y=220.
-      // --------------------------------------------------
-      if (
-        {22'd0, pixel_x} >= 32'd440 &&
-        {22'd0, pixel_x} < 32'd472 &&
-        pixel_y >= 220 &&
-        pixel_y < 244
-      ) begin
-        digit_index = ({22'd0, pixel_x} - 32'd440) / 16;
-        digit_x = ({22'd0, pixel_x} - 32'd440) % 16;
-        digit_y = {22'd0, pixel_y} - 32'd222;
-
-        selected_digit =
-          combo_bcd[7 - digit_index*4 -: 4];
-
-        selected_segments = digit_segments(selected_digit);
-
-        if (
-          digit_y >= 0 &&
-          digit_y < DIGIT_H &&
-          digit_pixel(
-            digit_x,
-            digit_y,
-            selected_segments,
-            DIGIT_W,
-            DIGIT_H,
-            DIGIT_T
-          )
-        )
-          pixel_color = COLOR_UI;
-      end
-
-      // --------------------------------------------------
-      // PAUSED / GAME OVER status message.
-      // GAME OVER has priority over PAUSED.
-      // --------------------------------------------------
-      if (
-        show_status &&
-        pixel_y >= 460 &&
-        pixel_y < 474 &&
-        {22'd0, pixel_x} >= 32'd220 &&
-        {22'd0, pixel_x} < 32'd420
-      ) begin
-
-        if (game_over)
-          status_index = ({22'd0, pixel_x} - 32'd220) / 12;
-        else
-          status_index = ({22'd0, pixel_x} - 32'd260) / 12;
-
-        if (
-          game_over ||
-          (pixel_x >= 260 && pixel_x < 332)
-        ) begin
-          glyph_x =
-            ({22'd0, pixel_x} -
-            (game_over ? 32'd220 : 32'd260)) % 12;
-
-          glyph_y = ({22'd0, pixel_y} - 32'd460) / 2;
-
-          glyph =
-            letter_bitmap(
-              status_character(status_index, game_over)
-            );
-
-          glyph_index = glyph_y * 5 + glyph_x / 2;
-
-          if (
-            glyph_x < 10 &&
-            glyph_y < 7 &&
-            glyph[34 - glyph_index]
-          )
-            pixel_color = COLOR_STATUS;
-        end
-      end
+      top_d <= (pixel_y == 10'd0);
+      if (pixel_y == 10'd0 && !top_d) frame_q <= frame_q + 10'd1;
     end
   end
+  // Snow: the screen is cut into 8x8 tiles that move down 1 px per frame;
+  // a hash of the tile picks whether it holds a 2x2 flake and where.
+  wire [9:0] snow_y = pixel_y - frame_q;
+  wire [9:0] snow_x = pixel_x + {9'd0, snow_y[4]};       // slight zig-zag
+  // Frost: icicles hang from the top edge in 4 px groups (lengths 2..9 px),
+  // short spikes on the side edges, and a triangle in each corner.
+  wire [5:0] ic_g   = bx[7:2];
+  wire [3:0] ic_len = 4'd2 + {1'b0, ic_g[0] ^ ic_g[3], ic_g[1] ^ ic_g[5], ic_g[2] ^ ic_g[4]};
+  wire       ic_on  = ((bx[1:0] == 2'd1) && (by < {5'd0, ic_len})) ||
+                      ((bx[1:0] == 2'd2) && (by + 9'd2 < {5'd0, ic_len}));
+  wire [6:0] fk     = by[8:2];
+  wire [1:0] fl_v   = {fk[1] ^ fk[4], fk[0] ^ fk[3]};
+  wire [1:0] fr_v   = {fk[2] ^ fk[5], fk[1] ^ fk[6]};
+  wire [1:0] fl_len = (fl_v == 2'd3) ? 2'd1 : fl_v + 2'd1;  // 1..3
+  wire [1:0] fr_len = (fr_v == 2'd3) ? 2'd1 : fr_v + 2'd1;
+  wire [7:0] bx_r   = 8'd199 - bx;
+  wire [8:0] by_b   = 9'd399 - by;
+  wire       fr_l   = (by[1:0] == 2'd1) && (bx < {6'd0, fl_len});
+  wire       fr_r   = (by[1:0] == 2'd3) && (bx_r < {6'd0, fr_len});
+  wire [7:0] c_ax   = (bx < 8'd100) ? bx : bx_r;
+  wire [8:0] c_ay   = (by < 9'd200) ? by : by_b;
+  wire [9:0] c_sum  = {2'b00, c_ax} + {1'b0, c_ay};
+  wire       corner = (c_ax < 8'd7) && (c_ay < 9'd7) && (c_sum < 10'd7);
+  wire       frost_w = (ic_on && by < 9'd2) || (corner && c_sum < 10'd4);
+  wire       frost_on = ic_on || fr_l || fr_r || corner;
 
-  assign vga_r = pixel_color[11:8];
-  assign vga_g = pixel_color[7:4];
-  assign vga_b = pixel_color[3:0];
+  reg        s1_on, s1_inb, s1_frame, s1_innext, s1_nfrm, s1_gap, s1_ngap, s1_box, s1_edge;
+  reg [4:0]  s1_ox, s1_oy;   // pixel offset inside the 20 px cell
+  reg [2:0]  s1_band;        // 64 px band for the CHAOS theme
+  reg [6:0]  s1_scx, s1_scy; // snow tile
+  reg [2:0]  s1_slx, s1_sly; // pixel inside the snow tile
+  reg [1:0]  s1_frost;       // 0 none, 1 frost (light), 2 frost (white)
+  reg [4:0]  s1_row;
+  reg [3:0]  s1_col;
+  reg [1:0]  s1_ncx, s1_ncy;
+  reg [5:0]  s1_tcol;
+  reg [4:0]  s1_trow;
+  reg [2:0]  s1_gx, s1_gy;
+  reg [2:0]  s1_ovl, s1_ovgy;
+  reg        s1_icon;
+  reg [4:0]  s1_bcol;
+  reg [3:0]  s1_brow;
+  reg [2:0]  s1_bgx, s1_bgy;
+  always @(posedge clk) begin
+    if (rst) s1_on <= 1'b0;
+    else     s1_on <= video_on;
+    s1_inb    <= in_board_x && in_board_y;
+    s1_frame  <= in_frame;
+    s1_innext <= in_next;
+    s1_nfrm   <= in_nfrm;
+    s1_gap    <= cell_gap;
+    s1_ox     <= {cxr, 2'b00} + {3'b000, bx[1:0]};
+    s1_band   <= pixel_y[8:6];
+    s1_scx    <= snow_x[9:3];
+    s1_scy    <= snow_y[9:3];
+    s1_slx    <= snow_x[2:0];
+    s1_sly    <= snow_y[2:0];
+    s1_frost  <= !frost_on ? 2'd0 : frost_w ? 2'd2 : 2'd1;
+    s1_oy     <= {cyr, 2'b00} + {3'b000, by[1:0]};
+    s1_ngap   <= next_gap;
+    s1_row    <= row;
+    s1_col    <= col5[3:0];
+    s1_ncx    <= nx10[5:4];
+    s1_ncy    <= ny10[5:4];
+    s1_tcol   <= txt_x[9:4];
+    s1_trow   <= pixel_y[8:4];
+    s1_gx     <= txt_x[3:1];
+    s1_gy     <= pixel_y[3:1];
+    s1_ovl    <= ov_line;
+    s1_ovgy   <= ov_dy[3:1];
+    s1_icon   <= icon_on;
+    s1_bcol   <= pixel_x[9:5];
+    s1_brow   <= pixel_y[8:5];
+    s1_bgx    <= pixel_x[4:2];
+    s1_bgy    <= pixel_y[4:2];
+    s1_box    <= in_box;
+    s1_edge   <= box_edge;
+  end
 
+  // ==================================================================
+  // S2: board cell, piece hits and characters.
+  // ==================================================================
+  reg [29:0] row_cells;       // S2 picks the board row, S3 the column
+  integer ri;
+  always @* begin
+    row_cells = 30'd0;
+    for (ri = 0; ri < `BOARD_H; ri = ri + 1)
+      if (s1_row == ri[4:0]) row_cells = board[ri*30 +: 30];
+  end
+
+  wire [15:0] active_cells;
+  tetromino u_active_shape (.piece_type(piece_type), .piece_rot(piece_rot), .cells(active_cells));
+  wire [5:0] adx = {2'b00, s1_col} - {piece_x[4], piece_x};   // signed difference
+  wire [5:0] ady = {1'b0, s1_row} - {1'b0, piece_y};
+  reg active_hit;
+  integer ki;
+  always @* begin
+    active_hit = 1'b0;
+    if (!bomb_active && piece_type != `P_EMPTY && adx[5:2] == 4'd0 && ady[5:2] == 4'd0)
+      for (ki = 0; ki < 4; ki = ki + 1)
+        if (active_cells[4*ki+2 +: 2] == adx[1:0] && active_cells[4*ki +: 2] == ady[1:0])
+          active_hit = 1'b1;
+  end
+
+  // Snow flake: xor-shift hash of the tile; 1 tile in 8 holds a flake.
+  wire [13:0] sh0 = {s1_scy, s1_scx} ^ 14'h2a5b;
+  wire [13:0] sh1 = sh0 ^ {sh0[8:0], 5'd0};
+  wire [13:0] sh2 = sh1 ^ {7'd0, sh1[13:7]};
+  wire [13:0] sh  = sh2 ^ {sh2[10:0], 3'd0};
+  wire [2:0]  fl_ox = {1'b0, sh[5:4]} + {2'b00, sh[6]};    // 0..4
+  wire [2:0]  fl_oy = {1'b0, sh[9:8]} + {2'b00, sh[10]};
+  wire unused_sh = &{1'b0, sh[13], sh[11], sh[7], sh[3]};
+  wire        flake = (sh[2:0] == 3'd0) &&
+                      (s1_slx == fl_ox || s1_slx == fl_ox + 3'd1) &&
+                      (s1_sly == fl_oy || s1_sly == fl_oy + 3'd1);
+
+  // Bomb cell and sprite colour.
+  wire       bomb_hit = bomb_active && (s1_col == piece_x[3:0]) && (s1_row == piece_y);
+  wire [4:0] bax = (s1_ox >= 5'd10) ? {s1_ox[3:0], 1'b0} - 5'd19 : 5'd19 - {s1_ox[3:0], 1'b0};
+  wire [4:0] bay = (s1_oy >= 5'd10) ? {s1_oy[3:0], 1'b0} - 5'd19 : 5'd19 - {s1_oy[3:0], 1'b0};
+  wire [9:0] bd2 = {1'b0, sq5(bax)} + {1'b0, sq5(bay)};   // (2*dist)^2 from the centre
+  reg  [11:0] bomb_col;
+  reg         bomb_px;           // 1 = sprite pixel, 0 = empty cell colour
+  always @* begin
+    bomb_px  = 1'b1;
+    bomb_col = 12'hfff;
+    if (s1_ox == 5'd12 && s1_oy == 5'd2)       bomb_col = 12'hfe2;   // spark
+    else if (s1_ox == 5'd13 && s1_oy == 5'd1)  bomb_col = 12'hf81;
+    else if ((s1_ox == 5'd11 || s1_ox == 5'd12) && s1_oy == 5'd1) bomb_col = 12'hfff;
+    else if (bd2 <= 10'd196) bomb_col = rainbow({1'b0, s1_ox} + {1'b0, s1_oy});
+    else if (bd2 <= 10'd256) bomb_col = 12'hfff;                      // rim
+    else bomb_px = 1'b0;
+  end
+
+  // White 3x3 flash for FLASH_CLKS after a blast, centred where it hit.
+  reg [24:0] flash_q;
+  reg [3:0]  flash_x_q;
+  reg [4:0]  flash_y_q;
+  always @(posedge clk) begin
+    if (rst) begin
+      flash_q   <= 25'd0;
+      flash_x_q <= 4'd0;
+      flash_y_q <= 5'd0;
+    end else if (bomb_blast) begin
+      flash_q   <= FLASH_CLKS[24:0];
+      flash_x_q <= piece_x[3:0];
+      flash_y_q <= piece_y;
+    end else if (flash_q != 25'd0) begin
+      flash_q <= flash_q - 25'd1;
+    end
+  end
+  wire [4:0] fdx = {1'b0, s1_col} - {1'b0, flash_x_q} + 5'd1;   // 0..2 = inside
+  wire [5:0] fdy = {1'b0, s1_row} - {1'b0, flash_y_q} + 6'd1;
+  wire flash_hit = (flash_q != 25'd0) && (fdx <= 5'd2) && (fdy <= 6'd2);
+
+  wire [15:0] next_cells;
+  tetromino u_next_shape (.piece_type(next_type), .piece_rot(2'd0), .cells(next_cells));
+  reg next_hit;
+  integer ni;
+  always @* begin
+    next_hit = 1'b0;
+    if (next_type != `P_EMPTY)
+      for (ni = 0; ni < 4; ni = ni + 1)
+        if (next_cells[4*ni+2 +: 2] == s1_ncx && next_cells[4*ni +: 2] == s1_ncy)
+          next_hit = 1'b1;
+  end
+
+  // Small text tile map. otext = the character belongs to the status box.
+  wire [5:0] tcol = s1_tcol;
+  wire [4:0] trow = s1_trow;
+  reg [7:0] ch;
+  reg [3:0] csel;
+  reg       otext;
+  // GAME OVER box text replaces the tile map in its columns on its lines.
+  wire ov_text = (box_mode == M_OVER) && (s1_ovl != 3'd0) && (tcol >= 6'd14) && (tcol < 6'd26);
+  always @* begin
+    ch = " ";
+    csel = C_DIM;
+    otext = 1'b0;
+    if (in_menu) begin                              // full-screen main menu
+      case (trow)
+        5'd15: begin                                // >START GAME
+          if (tcol == 6'd15 && !menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol >= 6'd16 && tcol < 6'd26) begin
+            ch = str_ch("START GAME", 4'd10, tcol - 6'd16); csel = menu_sel ? C_DIM : C_WHITE;
+          end
+        end
+        5'd17: begin                                // >QUIT
+          if (tcol == 6'd15 && menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol >= 6'd16 && tcol < 6'd20) begin
+            ch = str_ch("QUIT", 4'd4, tcol - 6'd16); csel = menu_sel ? C_WHITE : C_DIM;
+          end
+        end
+        5'd26: begin                                // DOWN MOVE   UP/A SELECT
+          if (tcol >= 6'd9 && tcol < 6'd18)  ch = str_ch("DOWN MOVE", 4'd9, tcol - 6'd9);
+          if (tcol >= 6'd21 && tcol < 6'd32) ch = str_ch("UP/A SELECT", 4'd11, tcol - 6'd21);
+        end
+        default: ;
+      endcase
+    end else if (ov_text) begin                     // GAME OVER box lines
+      otext = 1'b1;
+      case (s1_ovl)
+        3'd1: begin
+          csel = C_WHITE;
+          if (tcol < 6'd19) ch = str_ch("SCORE", 4'd5, tcol - 6'd14);
+          if (tcol >= 6'd20) ch = digit_ch(score_bcd[4*(6'd25 - tcol) +: 4]);
+        end
+        3'd2: begin
+          csel = new_record ? C_STATUS : C_DIM;
+          if (tcol < 6'd18) ch = str_ch("HIGH", 4'd4, tcol - 6'd14);
+          if (tcol >= 6'd20) ch = digit_ch(high_bcd[4*(6'd25 - tcol) +: 4]);
+        end
+        3'd3: begin
+          csel = C_STATUS;
+          if (new_record && tcol >= 6'd15 && tcol < 6'd25) ch = str_ch("NEW RECORD", 4'd10, tcol - 6'd15);
+        end
+        3'd4: begin
+          if (tcol == 6'd14 && !menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol >= 6'd15 && tcol < 6'd22) begin
+            ch = str_ch("RESTART", 4'd7, tcol - 6'd15); csel = menu_sel ? C_DIM : C_WHITE;
+          end
+        end
+        3'd5: begin
+          if (tcol == 6'd14 && menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol >= 6'd15 && tcol < 6'd24) begin
+            ch = str_ch("MAIN MENU", 4'd9, tcol - 6'd15); csel = menu_sel ? C_WHITE : C_DIM;
+          end
+        end
+        default: ;
+      endcase
+    end else
+    case (trow)
+      5'd1: begin                                   // SCORE 123456
+        if (tcol >= 6'd8 && tcol < 6'd13) ch = str_ch("SCORE", 4'd5, tcol - 6'd8);
+        if (tcol >= 6'd15 && tcol < 6'd21) begin
+          ch = digit_ch(score_bcd[4*(6'd20 - tcol) +: 4]);
+          csel = C_WHITE;
+        end
+      end
+      5'd5: begin
+        if (tcol >= 6'd2 && tcol < 6'd7)   ch = str_ch("POWER", 4'd5, tcol - 6'd2);
+        if (tcol >= 6'd27 && tcol < 6'd32) ch = str_ch("LEVEL", 4'd5, tcol - 6'd27);
+        if (tcol >= 6'd34 && tcol < 6'd38) ch = str_ch("NEXT", 4'd4, tcol - 6'd34);
+      end
+      5'd6: begin
+        if (tcol >= 6'd2 && tcol < 6'd7) begin      // 5 charge slots
+          if ({2'b00, charges} > tcol - 6'd2) begin ch = 8'h01; csel = C_CHARGE; end
+          else begin ch = 8'h02; csel = C_SLOT; end
+        end
+        if (ready && tcol >= 6'd8 && tcol < 6'd13) begin
+          ch = str_ch("READY", 4'd5, tcol - 6'd8); csel = C_STATUS;
+        end
+        if (tcol == 6'd27) begin ch = digit_ch(level_tens); csel = C_WHITE; end
+        if (tcol == 6'd28) begin ch = digit_ch(level_ones); csel = C_WHITE; end
+      end
+      5'd8: begin                                   // >BOMB   X  (controller key)
+        if (tcol == 6'd1 && !select_level) begin ch = ">"; csel = C_WHITE; end
+        if (tcol >= 6'd2 && tcol < 6'd6) begin
+          ch = str_ch("BOMB", 4'd4, tcol - 6'd2);
+          csel = !ready ? C_DIM : (tcol == 6'd2) ? C_RED : (tcol == 6'd3) ? C_ORANGE :
+                 (tcol == 6'd4) ? C_YELLOW : C_GREEN;
+        end
+        if (tcol == 6'd9) begin ch = "X"; csel = ready ? C_WHITE : C_DIM; end
+        if (tcol >= 6'd27 && tcol < 6'd32) ch = str_ch("LINES", 4'd5, tcol - 6'd27);
+      end
+      5'd9: begin                                   // >FREEZE Y
+        if (tcol == 6'd1 && select_level) begin ch = ">"; csel = C_WHITE; end
+        if (tcol >= 6'd2 && tcol < 6'd8) begin
+          ch = str_ch("FREEZE", 4'd6, tcol - 6'd2);
+          csel = ready ? C_ICE : C_DIM;
+        end
+        if (tcol == 6'd9) begin ch = "Y"; csel = ready ? C_ICE : C_DIM; end
+        if (tcol == 6'd27) begin ch = digit_ch(lines_h8[3:0]); csel = C_WHITE; end
+        if (tcol == 6'd28) begin ch = digit_ch(lines_t8[3:0]); csel = C_WHITE; end
+        if (tcol == 6'd29) begin ch = digit_ch(lines_o8[3:0]); csel = C_WHITE; end
+      end
+      5'd11: begin
+        if (tcol >= 6'd27 && tcol < 6'd32) ch = str_ch("COMBO", 4'd5, tcol - 6'd27);
+      end
+      5'd12: begin
+        if (tcol >= 6'd2 && tcol < 6'd9 && charges == 4'd0)
+          ch = str_ch("CLEAR 5", 4'd7, tcol - 6'd2);  // how to earn a charge
+        if (tcol == 6'd27) begin ch = digit_ch(combo_tens); csel = C_WHITE; end
+        if (tcol == 6'd28) begin ch = digit_ch(combo_ones); csel = C_WHITE; end
+      end
+      5'd13: begin
+        if (tcol >= 6'd2 && tcol < 6'd7 && charges == 4'd0)
+          ch = str_ch("LINES", 4'd5, tcol - 6'd2);
+      end
+      5'd15: begin
+        if (freeze_active && tcol >= 6'd2 && tcol < 6'd8) begin
+          ch = str_ch("FREEZE", 4'd6, tcol - 6'd2); csel = C_ICE;
+        end
+        if (tcol >= 6'd27 && tcol < 6'd35) begin
+          if (chaos_on) begin
+            if (tcol < 6'd32) begin ch = str_ch("CHAOS", 4'd5, tcol - 6'd27); csel = C_WARN; end
+          end else
+            ch = str_ch("CHAOS IN", 4'd8, tcol - 6'd27);
+        end
+        if (box_mode == M_PAUSE && tcol >= 6'd14 && tcol < 6'd25) begin
+          ch = str_ch("SW15 RESUME", 4'd11, tcol - 6'd14); csel = C_WHITE; otext = 1'b1;
+        end
+      end
+      5'd16: begin                                  // "4 S", "12 S"
+        if (freeze_active && tcol == 6'd2) begin ch = digit_ch({1'b0, freeze_remaining}); csel = C_ICE; end
+        if (freeze_active && tcol == 6'd4) begin ch = "S"; csel = C_ICE; end
+        if (chaos_on) begin
+          if (chaos_reverse && tcol >= 6'd27 && tcol < 6'd34) begin
+            ch = str_ch("REVERSE", 4'd7, tcol - 6'd27); csel = C_WARN;
+          end else if (!chaos_reverse && tcol >= 6'd27 && tcol < 6'd31) begin
+            ch = str_ch("FAST", 4'd4, tcol - 6'd27); csel = C_WARN;
+          end
+        end else begin
+          if (tcol == 6'd27) begin ch = digit_ch(chaos_t5[3:0]); csel = C_WHITE; end
+          if (tcol == 6'd28) begin ch = digit_ch(chaos_o5[3:0]); csel = C_WHITE; end
+          if (tcol == 6'd30) begin ch = "S"; csel = C_WHITE; end
+        end
+      end
+      5'd17: begin                                  // "3 S"
+        if (chaos_on && tcol == 6'd27) begin ch = digit_ch({1'b0, chaos_remaining}); csel = C_WARN; end
+        if (chaos_on && tcol == 6'd29) begin ch = "S"; csel = C_WARN; end
+      end
+      default: ;
+    endcase
+  end
+
+  // Big title characters (32 px tiles): menu CHAOTETRIS row 4 (y 128..159);
+  // PAUSED row 6 (192..223); GAME / OVER rows 4 and 5 (128..191).
+  reg [7:0] bch;
+  always @* begin
+    bch = " ";
+    if (in_menu) begin
+      if (s1_brow == 4'd4 && s1_bcol >= 5'd5 && s1_bcol < 5'd15)
+        bch = str_ch("CHAOTETRIS", 4'd10, {1'b0, s1_bcol - 5'd5});
+    end else
+    case (box_mode)
+      M_PAUSE: if (s1_brow == 4'd6 && s1_bcol >= 5'd7 && s1_bcol < 5'd13)
+                 bch = str_ch("PAUSED", 4'd6, {1'b0, s1_bcol - 5'd7});
+      M_OVER: begin
+        if (s1_brow == 4'd4 && s1_bcol >= 5'd8 && s1_bcol < 5'd12)
+          bch = str_ch("GAME", 4'd4, {1'b0, s1_bcol - 5'd8});
+        if (s1_brow == 4'd5 && s1_bcol >= 5'd8 && s1_bcol < 5'd12)
+          bch = str_ch("OVER", 4'd4, {1'b0, s1_bcol - 5'd8});
+      end
+      default: ;
+    endcase
+  end
+
+  reg        s2_on, s2_inb, s2_frame, s2_innext, s2_nfrm, s2_gap, s2_ngap, s2_box, s2_edge;
+  reg [29:0] s2_rowc;
+  reg [3:0]  s2_col;
+  reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash, s2_icon;
+  reg [11:0] s2_bcol;
+  reg [2:0]  s2_band;
+  reg        s2_snow, s2_snow_w;
+  reg [1:0]  s2_frost;
+  reg [7:0]  s2_ch, s2_bch;
+  reg [3:0]  s2_csel;
+  reg [2:0]  s2_gx, s2_gy, s2_bgx, s2_bgy;
+  always @(posedge clk) begin
+    if (rst) s2_on <= 1'b0;
+    else     s2_on <= s1_on;
+    s2_inb    <= s1_inb;
+    s2_frame  <= s1_frame;
+    s2_innext <= s1_innext;
+    s2_nfrm   <= s1_nfrm;
+    s2_gap    <= s1_gap;
+    s2_ngap   <= s1_ngap;
+    s2_box    <= s1_box;
+    s2_edge   <= s1_edge;
+    s2_rowc   <= row_cells;
+    s2_col    <= s1_col;
+    s2_active <= active_hit;
+    s2_bomb   <= bomb_hit && bomb_px;
+    s2_bcol   <= bomb_col;
+    s2_band   <= s1_band;
+    s2_snow   <= flake;
+    s2_snow_w <= sh[12];
+    s2_frost  <= s1_frost;
+    s2_flash  <= flash_hit;
+    s2_nhit   <= next_hit;
+    s2_ch     <= ch;
+    s2_csel   <= csel;
+    s2_otext  <= otext;
+    s2_bch    <= bch;
+    s2_gx     <= s1_gx;
+    s2_gy     <= ov_text ? s1_ovgy : s1_gy;
+    s2_icon   <= s1_icon;
+    s2_bgx    <= s1_bgx;
+    s2_bgy    <= s1_bgy;
+  end
+
+  // ==================================================================
+  // S3: board column, glyph bits.
+  // ==================================================================
+  reg [2:0] cell_type;
+  integer ci;
+  always @* begin
+    cell_type = 3'd0;
+    for (ci = 0; ci < `BOARD_W; ci = ci + 1)
+      if (s2_col == ci[3:0]) cell_type = s2_rowc[ci*3 +: 3];
+  end
+  wire [4:0] grow    = glyph_row(s2_ch, s2_gy);
+  wire       text_on = (s2_gx < 3'd5) && (s2_gy < 3'd7) && grow[3'd4 - s2_gx];
+  wire [4:0] brow    = glyph_row(s2_bch, s2_bgy);
+  wire       big_on  = (s2_bgx < 3'd5) && (s2_bgy < 3'd7) && brow[3'd4 - s2_bgx];
+
+  reg        s3_on, s3_inb, s3_frame, s3_innext, s3_nfrm, s3_gap, s3_ngap, s3_box, s3_edge;
+  reg [2:0]  s3_cell;
+  reg [3:0]  s3_csel;
+  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash, s3_icon;
+  reg [11:0] s3_bcol;
+  reg [2:0]  s3_band;
+  reg        s3_snow, s3_snow_w;
+  reg [1:0]  s3_frost;
+  always @(posedge clk) begin
+    if (rst) s3_on <= 1'b0;
+    else     s3_on <= s2_on;
+    s3_inb    <= s2_inb;
+    s3_frame  <= s2_frame;
+    s3_innext <= s2_innext;
+    s3_nfrm   <= s2_nfrm;
+    s3_gap    <= s2_gap;
+    s3_ngap   <= s2_ngap;
+    s3_box    <= s2_box;
+    s3_edge   <= s2_edge;
+    s3_cell   <= cell_type;
+    s3_csel   <= s2_csel;
+    s3_active <= s2_active;
+    s3_bomb   <= s2_bomb;
+    s3_bcol   <= s2_bcol;
+    s3_band   <= s2_band;
+    s3_snow   <= s2_snow;
+    s3_snow_w <= s2_snow_w;
+    s3_frost  <= s2_frost;
+    s3_flash  <= s2_flash;
+    s3_nhit   <= s2_nhit;
+    s3_otext  <= s2_otext;
+    s3_text   <= text_on;
+    s3_big    <= big_on;
+    s3_icon   <= s2_icon;
+  end
+
+  // ==================================================================
+  // S4: final colour -> rgb_q.
+  // ==================================================================
+  // Theme colours: normal blue, or the fire bands while CHAOS is on.
+  wire [11:0] bg_c     = chaos_on ? fire_bg(s3_band)    : COLOR_BG;
+  wire [11:0] empty_c  = freeze_active ? (chaos_on ? ice_fire_empty(s3_band) : 12'h135) :
+                         chaos_on ? fire_empty(s3_band) : COLOR_EMPTY;
+  wire [11:0] border_c = freeze_active ? 12'hbef : chaos_on ? 12'hf60 : COLOR_BORDER;
+  wire [11:0] line_c   = chaos_on ? fire_line(s3_band) : COLOR_BG;   // board grid
+  wire [11:0] snow_c   = s3_snow_w ? 12'hfff : 12'hcef;
+
+  // Colour under the status box (board, frame, side text).
+  reg [11:0] base_color;
+  always @* begin
+    if (s3_inb && s3_flash)
+      base_color = 12'hfff;
+    else if (s3_inb && freeze_active && s3_frost != 2'd0)
+      base_color = (s3_frost == 2'd2) ? 12'hfff : 12'hcef;
+    else if (s3_inb)
+      base_color = s3_gap ? line_c :
+                   s3_bomb ? s3_bcol :
+                   s3_active ? piece_color(piece_type) :
+                   (s3_cell != 3'd0) ? piece_color(s3_cell) :
+                   (freeze_active && s3_snow) ? snow_c : empty_c;
+    else if (s3_frame)
+      base_color = border_c;
+    else if (s3_innext)
+      base_color = (s3_nhit && !s3_ngap) ? piece_color(next_type) : empty_c;
+    else if (s3_nfrm)
+      base_color = border_c;
+    else if (s3_text && !s3_otext)
+      base_color = text_color(s3_csel);
+    else
+      base_color = bg_c;
+  end
+
+  // Status box: border and title in the status colour, hint in white, and the
+  // board behind it at 25 % plus a dark blue tint (12'h012), so the grid shows
+  // through but text keeps >= 4.5:1 contrast (mockup 2026-12-09, layout A).
+  wire [11:0] dimmed = {2'b00, base_color[11:10], 2'b00, base_color[7:6], 2'b00, base_color[3:2]} + 12'h012;
+  reg  [11:0] pixel_color;
+  always @* begin
+    if (!s3_on)
+      pixel_color = 12'h000;
+    else if (in_menu)                               // full-screen main menu
+      pixel_color = s3_big  ? text_color(C_STATUS) :
+                    s3_icon ? COLOR_T :
+                    s3_text ? text_color(s3_csel) : COLOR_BG;
+    else if (s3_box)
+      pixel_color = (s3_edge || s3_big) ? text_color(C_STATUS) :
+                    (s3_text && s3_otext) ? text_color(s3_csel) : dimmed;
+    else
+      pixel_color = base_color;
+  end
+
+  reg [11:0] rgb_q;
+  always @(posedge clk) begin
+    if (rst) rgb_q <= 12'h000;
+    else     rgb_q <= pixel_color;
+  end
+
+  assign {vga_r, vga_g, vga_b} = rgb_q;
 endmodule
-
 `default_nettype wire

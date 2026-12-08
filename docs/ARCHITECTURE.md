@@ -7,7 +7,7 @@ Gameplay values and rules are recorded in [INTERFACES.md](INTERFACES.md).
 - **Clock:** one 100 MHz `clk`. `timers` makes 1-cycle enables: `tick_pixel` (every 4 clocks → 25 MHz VGA,
   never gated), `tick_fall` (gravity; speed from `level`, faster with `soft_drop`, ×2 with `chaos_fast`)
   and `tick_second` (game seconds; faster when SW2 demo timer is ON).
-- **Reset:** `tetris_top` turns `CPU_RESETN` (active-low) OR `SW[0]` into synchronous active-high `rst`.
+- **Reset:** two synchronous active-high resets made in `tetris_top`. `hard_rst` = `CPU_RESETN` (active-low): everything, including the high score and the laptop link. `rst` = `hard_rst` OR `menu_control.game_rst` (RESTART / MAIN MENU / synchronized SW0): only the game modules (game_fsm, board_memory, line_clear, score_combo, powerup, chaos, timers, renderer); UART, button_control, lfsr, vga_sync, 7-seg, host_status and menu_control stay on `hard_rst`.
   Reset has priority over everything.
 
 ## Hierarchy (`tetris_top`)
@@ -17,7 +17,7 @@ Which modules are finished: [rtl/README.md](../rtl/README.md).
 ```mermaid
 flowchart LR
   PIN_UART[UART_TXD_IN] --> URX[uart_rx] --> HI[host_input]
-  PIN_BTN[BTNL/R/U/D/C, SW1, SW2, SW15] --> BC[button_control]
+  PIN_BTN[BTNL/R/U/D/C, SW2, SW15] --> BC[button_control]
   HI -->|host_keys, link_ok| BC
   BC -->|move_left/right, rotate, pause| FSM[game_fsm]
   BC -->|use_bomb, use_freeze, pause| PU[powerup_controller]
@@ -51,7 +51,7 @@ flowchart LR
 Text version (same content):
 ```
 UART_TXD_IN → uart_rx → host_input ─┐
-BTNL/R/U/D/C, SW1, SW2, SW15 ───────┴→ button_control ─→ game_fsm, powerup_controller, timers
+BTNL/R/U/D/C, SW2, SW15 ───────────┴→ button_control ─→ game_fsm, powerup_controller, timers
 timers ─ tick_pixel → vga_sync → vga_renderer → VGA
        ─ tick_fall, tick_second → game_fsm, chaos_controller, powerup_controller
 game_fsm ⇄ tetromino + collision (test position)        lfsr → game_fsm (new piece), chaos_controller (rand_bits)
@@ -64,12 +64,12 @@ powerup_controller → game_fsm (bomb_req), timers (freeze_active), vga_renderer
 
 ## Game FSM
 `S_RESET → S_START_MENU → S_SPAWN → S_FALL → S_LOCK → S_CLEAR → S_SPAWN …` · blocked spawn → `S_GAME_OVER` ·
-`S_FALL → S_BOMB → S_FALL` when a bomb is served. Rotate/start begins play from the menu.
+`S_FALL` (piece becomes a steerable 1-cell bomb) `→ S_BOMB → S_CLEAR → S_SPAWN` (same piece respawns) when a bomb is used. Rotate/start begins play from the menu.
 
 ## Who changes the board
 - **Only `game_fsm` writes `board_memory`.** Lock = write the 4 piece cells; bomb = write 0 into the
-  3×3 locked cells centered at the center of the active piece's 4×4 box, one cell per clock, skipping cells outside the board
-  (the active piece is never part of `board`, so it is never removed); row clear = `board_shift_en`.
+  3×3 locked cells centred on the cell the falling bomb landed on, one cell per clock, skipping cells outside the board
+  (the bomb itself is never part of `board`); row clear = `board_shift_en`.
 - `line_clear` only finds full rows and sends `shift_req`; `game_fsm` forwards it as `board_shift_en`.
   After bomb removal completes, request a line-clear pass so newly completed or emptied rows are handled.
 - `powerup_controller` and `chaos_controller` only send requests/status (`bomb_req`, `freeze_active`,
@@ -77,7 +77,7 @@ powerup_controller → game_fsm (bomb_req), timers (freeze_active), vga_renderer
   `move_left` / `move_right`; the input layer does not know the game state.
 
 ## Request priority (highest first)
-1. Reset (`CPU_RESETN`, SW0).
+1. Reset (`CPU_RESETN`; SW0 = game reset back to the menu).
 2. Pause (SW15) — see below.
 3. Finish work already started: LOCK, CLEAR, an active bomb.
 4. `bomb_req`, served only in `S_FALL` at a safe update boundary (no move/rotate in the same cycle);
@@ -93,7 +93,7 @@ When freeze overlaps double-speed chaos, freeze takes priority for automatic fal
 - `game_fsm` pauses only in `S_FALL`; LOCK / CLEAR / bomb finish first.
 - While paused, all action pulses (move, rotate, bomb, freeze) are ignored and not queued.
 - Fall is blocked when paused OR `freeze_active`; freeze and chaos timers count only when not paused.
-- SW0 reset has priority. SW15 ON right after reset = the game starts paused.
+- SW0 (game reset, back to the menu, high score kept) has priority. SW15 ON right after reset = the game starts paused.
 - The renderer shows **"PAUSED - SW15 OFF to resume"**.
 
 ## Display

@@ -36,6 +36,12 @@ module tb_score_combo;
     begin @(posedge clk); #1; end
   endtask
 
+  // score_bcd is converted one bit per clock (21 clocks; a change during a
+  // conversion starts another one when it ends).
+  task wait_bcd;
+    begin repeat (50) step; end   // up to 2 conversions if score changed mid-way
+  endtask
+
   // Match game_fsm/line_clear timing: lock starts the pass, then done reports it.
   task clear_piece;
     input [2:0] count;
@@ -65,41 +71,62 @@ module tb_score_combo;
 
     // Check the normal award and bonus based on the updated combo count.
     clear_piece(1);
+    wait_bcd;
     `CHECK(score_bcd == 24'h000150 && lines == 1 && combo == 1, "single clear scores 100 plus first combo bonus")
     clear_piece(2);
+    wait_bcd;
     `CHECK(score_bcd == 24'h000550 && lines == 3 && combo == 2, "double clear scores 300 plus second combo bonus")
     clear_piece(3);
+    wait_bcd;
     `CHECK(score_bcd == 24'h001200 && lines == 6 && combo == 3, "triple clear scores 500 plus third combo bonus")
     clear_piece(4);
+    wait_bcd;
     `CHECK(score_bcd == 24'h002200 && lines == 10 && level == 2 && combo == 4, "tetris clear scores 800 plus fourth combo bonus and advances level")
 
     // Post-bomb clear: count and score rows while leaving combo unchanged.
     @(negedge clk); lines_cleared = 1; clear_done = 1; step;
     @(negedge clk); clear_done = 0; lines_cleared = 0; step;
+    wait_bcd;
     `CHECK(score_bcd == 24'h002300 && lines == 11 && combo == 4, "post-bomb clear scores lines without changing combo")
 
     lock_without_clear;
+    wait_bcd;
     `CHECK(combo == 0 && score_bcd == 24'h002300, "locking without clearing resets combo only")
     clear_piece(1);
+    wait_bcd;
     `CHECK(score_bcd == 24'h002450 && combo == 1, "combo restarts at one after a no-clear lock")
 
     // Verify a no-clear lock leaves score and total lines intact.
     lock_without_clear;
+    wait_bcd;
     `CHECK(score_bcd == 24'h002450 && lines == 12 && combo == 0, "no-clear lock leaves score and lines unchanged")
 
     // Bomb scoring counts one pulse per occupied cell removed and leaves lines/combo alone.
     step;
+    wait_bcd;
     `CHECK(score_bcd == 24'h002450, "bomb removing zero occupied cells adds no points")
     @(negedge clk); bomb_cell_removed = 1; step;
     @(negedge clk); bomb_cell_removed = 0; step;
+    wait_bcd;
     `CHECK(score_bcd == 24'h002451 && lines == 12 && combo == 0,
            "bomb removing one occupied cell adds one point only")
     repeat (3) begin
       @(negedge clk); bomb_cell_removed = 1; step;
       @(negedge clk); bomb_cell_removed = 0; step;
     end
+    wait_bcd;
     `CHECK(score_bcd == 24'h002454 && lines == 12 && combo == 0,
            "bomb removing multiple occupied cells scores once per cell")
+    // The display value lags score_q by the conversion time and then matches.
+    @(negedge clk); bomb_cell_removed = 1; step;
+    @(negedge clk); bomb_cell_removed = 0; step;
+    `CHECK(score_bcd == 24'h002454, "score_bcd holds the old value while converting")
+    wait_bcd;
+    `CHECK(score_bcd == 24'h002455, "score_bcd catches up after the conversion")
+    // Largest 6-digit score converts correctly.
+    @(negedge clk); dut.score_q = 20'd999999;
+    wait_bcd;
+    `CHECK(score_bcd == 24'h999999, "999999 converts to six nines")
     `TB_FINISH("tb_score_combo")
   end
 endmodule
