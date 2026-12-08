@@ -147,6 +147,7 @@ module tb_tetris_top;
       `CHECK(dut.total_lines == 4 && dut.charges == 0, "four rows do not earn a charge")
       double_clear;
       `CHECK(dut.total_lines == 6 && dut.charges == 1, "six real cleared rows earn one charge")
+      repeat (50) @(posedge clk); #1;   // score_bcd converts in ~21 clocks
       `CHECK(dut.combo == 3 && dut.score_bcd == 24'h001200,
              "consecutive clears retain lock classification and award combo")
     end
@@ -169,6 +170,7 @@ module tb_tetris_top;
       @(negedge clk); dut.u_board_memory.board_q=fixture; btn_d=1;
       await_clear;
       `CHECK(dut.board === expected, "one-to-four clears compact exact expected cells")
+      repeat (50) @(posedge clk); #1;   // score_bcd converts in ~21 clocks
       `CHECK(dut.total_lines == row_count[7:0] && dut.combo == 1 &&
              dut.score_bcd == expected_score, "one-to-four clear score and line count")
       force dut.lfsr_piece_type=`P_O;
@@ -217,6 +219,7 @@ module tb_tetris_top;
       `CHECK(dut.piece_type == `P_O && dut.piece_x == saved_x &&
              dut.piece_y == saved_y && dut.piece_rot == saved_rot, "active piece survives bomb")
       `CHECK(dut.charges == 0 && dut.combo == 3, "bomb spends once and preserves combo")
+      repeat (50) @(posedge clk); #1;   // score_bcd converts in ~21 clocks
       `CHECK(dut.score_bcd == (24'h001200 + removed_cells[23:0]),
              "bomb scores exactly one point per occupied cell removed")
       `CHECK(dut.total_lines == 6, "bomb does not count erased cells as lines")
