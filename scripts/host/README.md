@@ -32,22 +32,26 @@ py scripts/host/bridge.py --sfx-dir "C:\Users\ASUS\Downloads" ^
 py scripts/host/bridge.py --dry-run --sound-demo [option ด้านบน]   # ไม่ต่อบอร์ด: เล่นเกมปลอม ~45 วินาที ไว้ฟังระดับเสียง
 py scripts/host/test_sound.py                                      # unit test ไม่ต้องมีบอร์ด/ลำโพง
 ```
-- SFX อยู่ที่ `media/sfx/` (ค่าเริ่มต้น) ชื่อไฟล์: `line_lock`, `tetris_lineclear1`..`4`, `bomb_hissing`, `bomb_explode`, `freeze`, `level_up`, `game_over` (.mp3/.ogg/.wav) ไฟล์ไหนไม่มีก็ข้ามเสียงนั้น
+- เสียงทั้งหมดโดย **xbun**
+- SFX อยู่ที่ `media/sfx/` (ค่าเริ่มต้น) ชื่อไฟล์: `line_lock`, `tetris_lineclear1`..`4`, `bomb_hissing`, `bomb_explode`, `freeze`, `level_up`, `game_over`, `tetris_pause`, `tetris_select_resume`, `main_menu_hover` (.mp3/.ogg/.wav) ไฟล์ไหนไม่มีก็ข้ามเสียงนั้น
+- ตอนโหลด bridge ตัดความเงียบหัว/ท้ายไฟล์ ปรับระดับตามตาราง และ game_over ถูกปรับให้ดังคงที่ทั้งเสียง (ไฟล์เดิมดังขึ้น 8 dB ช่วงท้าย)
 - เพลงไม่อยู่ใน repo ให้ใส่ path เอง ถ้าไม่ใส่ก็ไม่มีเพลง
 - ปรับรวมหน้างาน: `--sfx-volume 0.8` / `--music-volume 0.5` (0..1) ปิดเสียง: `--no-sound`
 - หน้าต่าง bridge บรรทัดล่างบอก event ล่าสุดและเวลาจาก byte เข้าถึงสั่งเล่น
 
 | เหตุการณ์ | เสียง | ความดัง (RMS dBFS) | เพลงลดลง |
 |---|---|---|---|
-| ระเบิดแตก | bomb_explode | −14 (ติด peak −1 dB จริง ≈ −20) | 50% 1 s |
-| game over | game_over | −16 | เพลงหยุด |
+| ระเบิดแตก | bomb_explode | −14 | 50% 1 s |
+| game over | game_over (ดังคงที่) | −20 | เพลงหยุด |
 | clear combo ≥ 4 / 3 | tetris_lineclear4 / 3 | −16 / −18 | 50% / 60% 0.8 s |
 | level up (ตามหลัง clear 150 ms) | level_up | −18 | 50% 1.5 s |
 | clear combo 2 / 1 | tetris_lineclear2 / 1 | −20 / −21 | — |
 | กด FREEZE (หยุดพร้อม FREEZE) | freeze | −22 | 70% ตลอด |
 | บังคับระเบิด (วนจนแตก) | bomb_hissing | −24 | 70% ตลอด |
 | lock ไม่มีแถวหาย | line_lock | −26 | — |
-| เพลงปกติ / CHAOS | --music-normal / --music-chaos | −28 | — |
+| SW15 pause / resume | tetris_pause / tetris_select_resume | −22 / −20 | ทุกเสียงหยุดชั่วคราว |
+| เลื่อน / ยืนยันตัวเลือกในเมนู (รอชิ้นเมนู) | main_menu_hover / tetris_select_resume | −26 / −20 | — |
+| เพลงปกติ / CHAOS | --music-normal / --music-chaos | −28 / −24 | — |
 
 - เพลง: ก่อน CHAOS 3 วินาที เพลงปกติค่อย ๆ เบาจนเงียบ → เพลง CHAOS → วินาทีสุดท้ายของ CHAOS เบาลง → เพลงปกติเล่นต่อจากจุดเดิม ดังขึ้นใน 1 วินาที · pause หยุดทุกเสียงชั่วคราว · game over / เมนู หยุดเพลง
 - **ดีเลย์:** ใช้ลำโพง/หูฟังแบบสาย (Bluetooth ช้า 100–200 ms) และตั้ง **Latency Timer ของพอร์ต FTDI เป็น 1 ms**: Device Manager → Ports → USB Serial Port (COMx) → Properties → Port Settings → Advanced → Latency Timer (ค่าเดิม 16 ms ทำให้ byte มาช้าได้ถึง 16 ms)

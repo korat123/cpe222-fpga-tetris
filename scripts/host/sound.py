@@ -23,8 +23,10 @@ from dataclasses import dataclass, field
 # ---------------------------------------------------------------------------------------------
 # Protocol v2 (FPGA -> laptop)
 # ---------------------------------------------------------------------------------------------
-EV_LOCK, EV_CLEAR, EV_BOMB, EV_EXPLODE, EV_FREEZE, EV_LEVEL, EV_OVER = range(7)
-EVENT_NAMES = ("lock", "clear", "bomb start", "explode", "freeze", "level up", "game over")
+EV_LOCK, EV_CLEAR, EV_BOMB, EV_EXPLODE, EV_FREEZE, EV_LEVEL, EV_OVER, EV_UI = range(8)
+EVENT_NAMES = ("lock", "clear", "bomb start", "explode", "freeze", "level up", "game over", "ui")
+UI_PAUSE, UI_RESUME, UI_MOVE, UI_SELECT = range(4)        # arg of EV_UI
+UI_NAMES = ("pause", "resume", "menu move", "menu select")
 
 
 @dataclass(frozen=True)
@@ -54,20 +56,27 @@ def decode(byte: int):
 # ---------------------------------------------------------------------------------------------
 # Mix settings — change the levels here
 # ---------------------------------------------------------------------------------------------
-# name: (file stem in --sfx-dir, target loudness in dBFS RMS, max seconds or None)
+# All sound effects by xbun.
+# name: (file stem in --sfx-dir, target loudness in dBFS RMS, max seconds or None, flatten)
+# flatten = even out the loudness inside the sound (game_over got 8 dB louder at its end)
 SFX = {
-    "lock":      ("line_lock",         -26.0, None),   # every piece: quiet so it never tires
-    "clear1":    ("tetris_lineclear1", -21.0, None),
-    "clear2":    ("tetris_lineclear2", -20.0, None),
-    "clear3":    ("tetris_lineclear3", -18.0, None),
-    "clear4":    ("tetris_lineclear4", -16.0, None),   # combo 4 or more
-    "hiss":      ("bomb_hissing",      -24.0, None),   # loops while the bomb is steered
-    "explode":   ("bomb_explode",      -14.0, None),   # the biggest hit in the game
-    "freeze":    ("freeze",            -22.0, 6.0),    # FREEZE lasts 5 s; the file is 15.6 s
-    "level_up":  ("level_up",          -18.0, None),
-    "game_over": ("game_over",         -16.0, None),
+    "lock":      ("line_lock",            -26.0, None, False),  # every piece: quiet so it never tires
+    "clear1":    ("tetris_lineclear1",    -21.0, None, False),
+    "clear2":    ("tetris_lineclear2",    -20.0, None, False),
+    "clear3":    ("tetris_lineclear3",    -18.0, None, False),
+    "clear4":    ("tetris_lineclear4",    -16.0, None, False),  # combo 4 or more
+    "hiss":      ("bomb_hissing",         -24.0, None, False),  # loops while the bomb is steered
+    "explode":   ("bomb_explode",         -14.0, None, False),  # the biggest hit in the game
+    "freeze":    ("freeze",               -22.0, 6.0,  False),  # FREEZE lasts 5 s; the file is 15.6 s
+    "level_up":  ("level_up",             -18.0, None, False),
+    "game_over": ("game_over",            -20.0, None, True),
+    "pause":     ("tetris_pause",         -22.0, None, False),
+    "select":    ("tetris_select_resume", -20.0, None, False),  # resume / confirm in a menu
+    "hover":     ("main_menu_hover",      -26.0, None, False),  # moving in a menu: frequent, quiet
 }
-MUSIC_TARGET_DB = -28.0          # music is a bed under the effects
+UI_CHANNEL_SOUNDS = ("pause", "select", "hover")    # own channel: still heard while paused
+# Music is a bed under the effects; the CHAOS song sits a little higher (team request).
+MUSIC_TARGET_DB = {"normal": -28.0, "chaos": -24.0}
 # Music ducking: (level, seconds) while a big effect plays; levels multiply the music volume.
 DUCK = {"explode": (0.5, 1.0), "clear4": (0.5, 0.8), "clear3": (0.6, 0.8), "level_up": (0.5, 1.5)}
 DUCK_HELD = 0.7                  # while the bomb hisses or FREEZE runs
@@ -132,6 +141,7 @@ class SoundDirector:
     last_tick: float | None = None
     last_volume: float = -1.0
     last_event: str = ""
+    is_paused: bool = False
 
     # --- input -------------------------------------------------------------------------------
     def on_byte(self, byte: int, now: float) -> list:
@@ -160,7 +170,9 @@ class SoundDirector:
         self.last_event = EVENT_NAMES[kind] if kind < len(EVENT_NAMES) else f"event {kind}"
         if kind == EV_CLEAR:
             self.last_event += f" combo {arg}"
-        if self.flags is not None and self.flags.paused:
+        if kind == EV_UI:
+            return self._on_ui(arg, now)
+        if self.is_paused:
             return []
         if kind == EV_LOCK:
             return self._play("lock", now)
@@ -191,18 +203,35 @@ class SoundDirector:
             return [("stop_all_sfx",)] + self._stop_music() + self._play("game_over", now)
         return []
 
+    def _set_paused(self, paused: bool, now: float) -> list:
+        if paused == self.is_paused:
+            return []
+        self.is_paused = paused
+        if paused:
+            self.paused_at = now
+            return [("pause_all",)]
+        if self.paused_at is not None:
+            self.paused_total += now - self.paused_at
+            self.paused_at = None
+        return [("resume_all",)]
+
+    def _on_ui(self, arg: int, now: float) -> list:
+        self.last_event = UI_NAMES[arg] if arg < len(UI_NAMES) else f"ui {arg}"
+        if arg == UI_PAUSE:
+            return self._set_paused(True, now) + [("play", "pause")]
+        if arg == UI_RESUME:
+            return self._set_paused(False, now) + [("play", "select")]
+        if arg == UI_MOVE:
+            return [("play", "hover")]
+        if arg == UI_SELECT:
+            return [("play", "select")]
+        return []
+
     def _on_flags(self, f: Flags, now: float) -> list:
         old = self.flags or Flags()
         self.flags = f
-        cmds = []
-        if f.paused and not old.paused:
-            self.paused_at = now
-            cmds.append(("pause_all",))
-        elif old.paused and not f.paused:
-            if self.paused_at is not None:
-                self.paused_total += now - self.paused_at
-                self.paused_at = None
-            cmds.append(("resume_all",))
+        # Pause normally comes as a UI event (at once); the flag only fixes a missed byte.
+        cmds = self._set_paused(f.paused, now)
         if self.hiss_on and not f.bomb:
             self.hiss_on = False
             cmds.append(("stop", "hiss", HISS_STOP_MS))
@@ -224,7 +253,7 @@ class SoundDirector:
 
     def _start(self, track: str, start: float, now: float) -> list:
         self.track, self.track_started, self.track_offset = track, now, start
-        self.paused_total, self.paused_at = 0.0, (now if self.flags and self.flags.paused else None)
+        self.paused_total, self.paused_at = 0.0, (now if self.is_paused else None)
         self.last_volume = -1.0
         return [("music", track, start)]
 
@@ -266,8 +295,7 @@ class SoundDirector:
         if self.track is None:
             return cmds
 
-        paused = bool(self.flags and self.flags.paused)
-        left = self.time_left.estimate(now, paused)
+        left = self.time_left.estimate(now, self.is_paused)
         if self.track == "normal":
             fade = min(1.0, left / CHAOS_FADE_OUT_S)
             if self.resume_at is not None:
@@ -294,7 +322,9 @@ class SoundDirector:
 # ---------------------------------------------------------------------------------------------
 # Level matching (pure, on 16-bit samples)
 # ---------------------------------------------------------------------------------------------
-SILENCE = int(32767 * 10 ** (-45 / 20))     # -45 dBFS
+SILENCE = int(32767 * 10 ** (-45 / 20))     # -45 dBFS: start of a sound (cut for less delay)
+TAIL_SILENCE = 4                            # about -78 dBFS: only true silence at the end
+                                            # (the files are quiet, so -45 would cut audible tails)
 PEAK_LIMIT = 32767 * 10 ** (-1 / 20)        # -1 dBFS
 
 
@@ -313,6 +343,50 @@ def rms_db(samples, step: int = 1) -> float:
         return -120.0
     acc = sum(s * s for s in part) / len(part)
     return 20 * math.log10(math.sqrt(acc) / 32767) if acc > 0 else -120.0
+
+
+def trail_silence(samples, channels: int, threshold: int = TAIL_SILENCE) -> int:
+    """Number of whole frames at the end that are quieter than the threshold."""
+    n = len(samples)
+    for i in range(n - 1, -1, -1):
+        s = samples[i]
+        if s > threshold or s < -threshold:
+            return (n - 1 - i) // channels
+    return n // channels
+
+
+def flatten(samples, channels: int, freq: int, win_s: float = 0.05, max_db: float = 12.0):
+    """Even out the loudness inside one sound: every 50 ms window is moved toward the median
+    window level (at most +-12 dB, quiet windows left alone). The gain is smoothed over 5
+    windows and ramps sample by sample, so there are no clicks. Returns a new array('h')."""
+    win = max(1, int(win_s * freq)) * channels
+    nwin = (len(samples) + win - 1) // win
+    levels = []
+    for w in range(nwin):
+        part = samples[w * win:(w + 1) * win]
+        acc = sum(s * s for s in part[::channels]) / max(1, len(part[::channels]))
+        levels.append(20 * math.log10(math.sqrt(acc) / 32767) if acc > 0 else -120.0)
+    loud = sorted(l for l in levels if l > -60.0)
+    if not loud:
+        return array("h", samples)
+    median = loud[len(loud) // 2]
+    gains_db = [0.0 if l <= -60.0 else max(-max_db, min(max_db, median - l)) for l in levels]
+    smooth = []
+    for w in range(nwin):
+        near = gains_db[max(0, w - 2):w + 3]
+        smooth.append(sum(near) / len(near))
+    g = [10 ** (d / 20) for d in smooth]
+    out = array("h", samples)
+    for w in range(nwin):
+        g0 = g[w]
+        g1 = g[w + 1] if w + 1 < nwin else g0
+        base = w * win
+        end = min(len(samples), base + win)
+        span = end - base
+        for i in range(base, end):
+            k = g0 + (g1 - g0) * ((i - base) / span)
+            out[i] = max(-32768, min(32767, int(samples[i] * k)))
+    return out
 
 
 def match_gain(level_db: float, peak: int, target_db: float) -> float:
@@ -372,15 +446,17 @@ class Player:
         self.ok = True
         freq, _, self.channels = pygame.mixer.get_init()
         pygame.mixer.set_num_channels(16)
-        pygame.mixer.set_reserved(2)
+        pygame.mixer.set_reserved(3)
+        ui = pygame.mixer.Channel(2)
         self.reserved = {"hiss": pygame.mixer.Channel(0), "freeze": pygame.mixer.Channel(1)}
+        self.reserved.update({name: ui for name in UI_CHANNEL_SOUNDS})
         missing = []
-        for name, (stem, target, max_s) in SFX.items():
+        for name, (stem, target, max_s, flat) in SFX.items():
             path = self._find(sfx_dir, stem)
             if path is None:
                 missing.append(stem)
                 continue
-            self.sounds[name] = self._load_sfx(path, target, max_s, freq, sfx_volume)
+            self.sounds[name] = self._load_sfx(path, target, max_s, flat, freq, sfx_volume)
         if missing:
             log(f"[sound] not found in {sfx_dir}: {', '.join(missing)} (those sounds are skipped)")
         for track, path in music.items():
@@ -395,7 +471,7 @@ class Player:
             a.frombytes(snd.get_raw())
             level = rms_db(a, step=97)
             self.music_len[track] = snd.get_length()
-            self.music_gain[track] = min(1.0, match_gain(level, 0, MUSIC_TARGET_DB))
+            self.music_gain[track] = min(1.0, match_gain(level, 0, MUSIC_TARGET_DB.get(track, -28.0)))
             del snd, a
             log(f"[sound] music {track}: {os.path.basename(path)} {self.music_len[track]:.0f} s, "
                 f"{level:.1f} dB -> volume {self.music_gain[track]:.2f}")
@@ -409,19 +485,23 @@ class Player:
                 return p
         return None
 
-    def _load_sfx(self, path: str, target: float, max_s, freq: int, volume: float):
+    def _load_sfx(self, path: str, target: float, max_s, flat: bool, freq: int, volume: float):
         pg = self.pg
         raw = pg.mixer.Sound(path).get_raw()
         a = array("h")
         a.frombytes(raw)
         ch = self.channels
         start = lead_silence(a, ch) * ch
-        end = len(a) if max_s is None else min(len(a), start + int(max_s * freq) * ch)
-        a = a[start:end]
-        if max_s is not None:                       # short fade at the cut so it does not click
-            n = min(len(a), int(0.05 * freq) * ch)
-            for i in range(n):
-                a[len(a) - n + i] = int(a[len(a) - n + i] * (1 - i / n))
+        end = len(a) - trail_silence(a, ch) * ch
+        if max_s is not None:
+            end = min(end, start + int(max_s * freq) * ch)
+        a = a[start:max(start, end)]
+        # short fade at the end so a cut never clicks (50 ms after max_s, else 10 ms)
+        n = min(len(a), int((0.05 if max_s is not None else 0.01) * freq) * ch)
+        for i in range(n):
+            a[len(a) - n + i] = int(a[len(a) - n + i] * (1 - i / n))
+        if flat:
+            a = flatten(a, ch, freq)
         level = rms_db(a, step=3)
         peak = max((abs(s) for s in a[::2]), default=0)
         gain = match_gain(level, peak, target)
@@ -445,8 +525,9 @@ class Player:
                 if ch is not None:
                     ch.fadeout(c[2])
             elif op == "stop_all_sfx":
-                for ch in self.reserved.values():
-                    ch.stop()
+                for name, ch in self.reserved.items():
+                    if name not in UI_CHANNEL_SOUNDS:
+                        ch.stop()
             elif op == "pause_all":
                 pg.mixer.pause()
                 pg.mixer.music.pause()

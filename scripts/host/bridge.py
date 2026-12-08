@@ -269,6 +269,8 @@ def demo_script() -> list[tuple[float, int]]:
     out += [(t, ev(sound.EV_EXPLODE)), (t + 0.05, play)]; t += 2.5
     out += [(t, ev(sound.EV_FREEZE)), (t + 0.05, tb(1, 12))]; t += 5
     out.append((t, tb(0, 7))); t += 1.5
+    out += [(t, ev(sound.EV_UI, sound.UI_PAUSE)), (t + 0.03, play | 0x08)]; t += 2     # SW15 pause
+    out += [(t, ev(sound.EV_UI, sound.UI_RESUME)), (t + 0.03, play)]; t += 1.5
     for s in (3, 2, 1, 0):                                           # fade into CHAOS
         out.append((t, tb(0, s))); t += 1
     out += [(t, play | 0x10), (t, tb(0, 5))]
@@ -276,8 +278,11 @@ def demo_script() -> list[tuple[float, int]]:
         t += 1; out.append((t, tb(0, s)))
     t += 1
     out += [(t, play), (t, tb(0, 29))]; t += 4
-    out += [(t, ev(sound.EV_OVER)), (t + 0.02, 0x44)]; t += 6.5
-    out.append((t, 0x42))                                            # back to the menu
+    out += [(t, ev(sound.EV_OVER)), (t + 0.02, 0x44)]; t += 5
+    for _ in range(3):                                               # game over menu
+        out.append((t, ev(sound.EV_UI, sound.UI_MOVE))); t += 0.5
+    out.append((t, ev(sound.EV_UI, sound.UI_SELECT))); t += 0.3
+    out.append((t, 0x42)); t += 1                                    # back to the menu
     return out
 
 
