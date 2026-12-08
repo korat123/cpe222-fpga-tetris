@@ -23,7 +23,9 @@ RULES = [  # (prefix, regex that the rest of the path must fully match)
     ("tb/", r"include/[a-z0-9_]+\.vh|" + AREAS + r"/tb_[a-z0-9_]+\.v|" + AREAS + r"/[a-z0-9_]+\.wcfg"
             r"|vectors/[a-z0-9_]+/[A-Za-z0-9_.-]+\.(mem|hex|txt)|README\.md"),
     ("constraints/", r"nexys_a7_100t\.xdc|README\.md"),
-    ("media/", r"(waveforms/[a-z0-9_]+|board|ui)/\d{8}-[a-z0-9-]+\.(png|jpg)|README\.md|VIDEOS\.md"),
+    # media/sfx/: game sound effects played by scripts/host/bridge.py (same 1 MB cap as images)
+    ("media/", r"(waveforms/[a-z0-9_]+|board|ui)/\d{8}-[a-z0-9-]+\.(png|jpg)|sfx/[a-z0-9_]+\.(mp3|wav|ogg)"
+               r"|README\.md|VIDEOS\.md"),
     # scripts/host/: laptop-side tools (bridge.py, docs/input-controller.md section 6) + their README
     ("scripts/", r"(vivado|sim|ci|github)/[a-z0-9_]+\.(tcl|sh|py)|host/([a-z0-9_]+\.py|README\.md)"),
 ]
