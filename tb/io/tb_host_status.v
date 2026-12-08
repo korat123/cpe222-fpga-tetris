@@ -8,10 +8,11 @@ module tb_host_status;
   localparam BUSY   = 20;           // pretend one byte takes 20 clocks on the line
   // event kinds (byte = 00 kind[2:0] arg[2:0])
   localparam K_LOCK = 3'd0, K_CLEAR = 3'd1, K_BOMB = 3'd2, K_EXPLODE = 3'd3,
-             K_FREEZE = 3'd4, K_LEVEL = 3'd5, K_OVER = 3'd6;
+             K_FREEZE = 3'd4, K_LEVEL = 3'd5, K_OVER = 3'd6, K_UI = 3'd7;
+  localparam U_PAUSE = 0, U_RESUME = 1, U_MOVE = 2, U_SELECT = 3;
   reg        clk = 0;
   reg        rst = 1;
-  reg        line_clear = 0, lock = 0, explode = 0;
+  reg        line_clear = 0, lock = 0, explode = 0, menu_move = 0, menu_select = 0;
   reg  [3:0] combo = 4'd0;
   reg  [3:0] level = 4'd1;
   reg        bomb = 0, freeze = 0, chaos = 0, paused = 0, over = 0, menu = 0, playing = 0;
@@ -28,6 +29,7 @@ module tb_host_status;
   host_status #(.PERIOD_CLKS(PERIOD)) dut (
     .clk(clk), .rst(rst),
     .line_clear(line_clear), .lock(lock), .explode(explode),
+    .menu_move(menu_move), .menu_select(menu_select),
     .combo(combo), .level(level),
     .bomb(bomb), .freeze(freeze), .chaos(chaos), .paused(paused), .over(over), .menu(menu),
     .playing(playing), .chaos_countdown(chaos_countdown), .chaos_remaining(chaos_remaining),
@@ -197,6 +199,40 @@ module tb_host_status;
     @(negedge clk); explode = 0;
     settle;
     `CHECK(count_ev(n0, K_LOCK, -1) == 1 && count_ev(n0, K_EXPLODE, -1) == 1, "event arriving as a byte starts is kept")
+
+    // ---- UI sounds: pause / resume while playing, menu move / select ----
+    over = 0;
+    settle; n0 = nbytes;
+    @(negedge clk); paused = 1;
+    repeat (3) @(negedge clk);
+    `CHECK(count_ev(n0, K_UI, U_PAUSE) == 1, "pause sends a UI pause event at once")
+    @(negedge clk); paused = 0;
+    settle;
+    `CHECK(count_ev(n0, K_UI, U_RESUME) == 1, "unpause sends a UI resume event")
+    n0 = nbytes;
+    @(negedge clk); playing = 0; paused = 1;
+    settle;
+    @(negedge clk); paused = 0;
+    settle;
+    `CHECK(count_ev(n0, K_UI, -1) == 0, "SW15 outside a game sends no pause sound")
+    @(negedge clk); playing = 1;
+    n0 = nbytes;
+    @(negedge clk); menu_move = 1; @(negedge clk); menu_move = 0;
+    settle;
+    @(negedge clk); menu_select = 1; @(negedge clk); menu_select = 0;
+    settle;
+    `CHECK(count_ev(n0, K_UI, U_MOVE) == 1 && count_ev(n0, K_UI, U_SELECT) == 1, "menu move and select events")
+    // UI events together with others: none lost, UI right after game over, before explode.
+    idle_line; n0 = nbytes;
+    @(negedge clk); paused = 1; explode = 1; menu_select = 1; lock = 1;
+    @(negedge clk); explode = 0; menu_select = 0; lock = 0;
+    settle;
+    `CHECK(count_ev(n0, K_UI, U_PAUSE) == 1 && count_ev(n0, K_UI, U_SELECT) == 1 &&
+           count_ev(n0, K_EXPLODE, -1) == 1 && count_ev(n0, K_LOCK, -1) == 1, "UI events kept alongside others")
+    `CHECK(find_ev(n0, K_UI) < find_ev(n0, K_EXPLODE), "UI sound goes before explode")
+    @(negedge clk); paused = 0;
+    settle;
+    over = 1;
 
     // ---- game over flag in the status byte ----
     repeat (2*PERIOD) @(negedge clk);

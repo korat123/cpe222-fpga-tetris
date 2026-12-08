@@ -426,6 +426,8 @@ module tetris_top (
     .line_clear     (clear_done && lock_pending_q && lines_cleared != 3'd0),
     .lock           (clear_done && lock_pending_q && lines_cleared == 3'd0),
     .explode        (bomb_done),
+    .menu_move      (1'b0),          // TODO menu piece: option moved on main menu / game over
+    .menu_select    (1'b0),          // TODO menu piece: option confirmed
     .combo          (combo),
     .level          (level),
     .bomb           (bomb_active),

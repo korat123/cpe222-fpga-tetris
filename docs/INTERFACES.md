@@ -156,9 +156,10 @@ resulting interval; it is clamped to at least one clock.
 Game status for the laptop bridge (sound). Byte type by the top two bits (protocol v2):
 
 - `00` + `kind[2:0]` + `arg[2:0]`: event, sent as soon as the line is free. Each kind has its own
-  pending bit (none is lost); order when several wait: game over, explode, clear, level up, bomb start, freeze, lock.
+  pending bit (none is lost); order when several wait: game over, UI, explode, clear, level up, bomb start, freeze, lock.
   kind 0 lock without a clear · 1 line clear (arg = combo after the clear, 7 = 7 or more) · 2 bomb start ·
-  3 bomb explodes · 4 FREEZE starts · 5 level up (only upwards, only while playing) · 6 game over.
+  3 bomb explodes · 4 FREEZE starts · 5 level up (only upwards, only while playing) · 6 game over ·
+  7 UI sound: arg 0 pause, 1 resume (edges of `paused` while playing), 2 menu move, 3 menu select.
 - `01` + `{bomb, chaos, paused, over, menu, playing}` and `11` + `{freeze, time[4:0]}` (time =
   `chaos_remaining` while chaos runs, else `chaos_countdown`): one of the two every `PERIOD_CLKS`, alternating.
 
@@ -173,12 +174,14 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | 1 | `line_clear` | 1-cycle pulse: a piece cleared rows (`clear_done && lock_pending_q && lines_cleared != 0`; the post-bomb scan is not sent) |
 | input | 1 | `lock` | 1-cycle pulse: a piece locked and cleared nothing (`clear_done && lock_pending_q && lines_cleared == 0`) |
 | input | 1 | `explode` | 1-cycle pulse: a bomb went off (`bomb_done`) |
+| input | 1 | `menu_move` | 1-cycle pulse: the highlighted option moved (main menu / game over); 0 until the menu exists |
+| input | 1 | `menu_select` | 1-cycle pulse: an option was confirmed; 0 until the menu exists |
 | input | [3:0] | `combo` | from score_combo, read when the clear byte is sent (updated one clock after `clear_done`) |
 | input | [3:0] | `level` | from score_combo; a rise while playing sends level up |
 | input | 1 | `bomb` | level: bomb is being steered (`bomb_active`); rising edge sends bomb start |
 | input | 1 | `freeze` | level: `freeze_active`; rising edge sends FREEZE start |
 | input | 1 | `chaos` | level: `chaos_reverse \| chaos_fast` |
-| input | 1 | `paused` | level: SW15 pause |
+| input | 1 | `paused` | level: SW15 pause; its edges while playing send the UI pause/resume events |
 | input | 1 | `over` | level: game over; rising edge sends game over |
 | input | 1 | `menu` | level: start menu |
 | input | 1 | `playing` | level: a game is running |

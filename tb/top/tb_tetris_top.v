@@ -39,7 +39,7 @@ module tb_tetris_top;
   wire       uart_out;
   wire [7:0] mon_data;
   wire       mon_valid, mon_err;
-  integer    lc_events = 0, ex_events = 0, lk_events = 0, bs_events = 0;
+  integer    lc_events = 0, ex_events = 0, lk_events = 0, bs_events = 0, pz_events = 0, rs_events = 0;
   reg  [7:0] last_flags = 8'h00;
   reg  [2:0] last_clear_arg = 3'd0;
   uart_rx #(.CLKS_PER_BIT(8)) u_status_monitor (
@@ -52,6 +52,8 @@ module tb_tetris_top;
       if (mon_data[7:3] == 5'b00_001) begin lc_events = lc_events + 1; last_clear_arg = mon_data[2:0]; end
       if (mon_data[7:3] == 5'b00_010) bs_events = bs_events + 1;
       if (mon_data[7:3] == 5'b00_011) ex_events = ex_events + 1;
+      if (mon_data == 8'b00_111_000) pz_events = pz_events + 1;
+      if (mon_data == 8'b00_111_001) rs_events = rs_events + 1;
       if (mon_data[7:6] == 2'b01) last_flags = mon_data;
     end
   defparam dut.u_uart_tx.CLKS_PER_BIT = 8;
@@ -342,12 +344,17 @@ module tb_tetris_top;
     `CHECK(dut.freeze_remaining == saved_seconds && dut.charges == 0 &&
            no_charge_count == before_count,
            "repeated freeze is ignored")
+    before_lk=pz_events; before_bs=rs_events;
     @(negedge clk); sw[15]=1; cycles(12);
+    cycles(300);
+    `CHECK(pz_events == before_lk + 1, "SW15 pause sends one pause sound event")
     saved_seconds=dut.freeze_remaining; saved_x=dut.piece_x;
     cycles(60000); board_key(0);
     `CHECK(dut.freeze_remaining == saved_seconds && dut.piece_x == saved_x,
            "pause holds freeze countdown and ignores movement")
     @(negedge clk); sw[15]=0; cycles(12);
+    cycles(300);
+    `CHECK(rs_events == before_bs + 1, "SW15 unpause sends one resume sound event")
     // Count the remaining shared game-second enables, as specified by #46.
     j=0; n=0;
     while (dut.freeze_active && n<300000) begin

@@ -69,7 +69,7 @@ Board switches: SW0 reset · SW2 demo timer · SW15 pause (SW1 ไม่ใช�
 
 | byte | ความหมาย | ส่งเมื่อ |
 |---|---|---|
-| `00` kind[2:0] arg[2:0] | event: 0 lock ไม่มีแถวหาย · 1 line clear (arg = COMBO, 7 = 7+) · 2 เริ่มบังคับระเบิด · 3 ระเบิดแตก · 4 FREEZE เริ่ม · 5 level up · 6 game over | ทันทีที่เกิด (< 0.2 ms) ไม่มี event หาย |
+| `00` kind[2:0] arg[2:0] | event: 0 lock ไม่มีแถวหาย · 1 line clear (arg = COMBO, 7 = 7+) · 2 เริ่มบังคับระเบิด · 3 ระเบิดแตก · 4 FREEZE เริ่ม · 5 level up · 6 game over · 7 เสียง UI (arg 0 pause, 1 resume, 2 เลื่อนตัวเลือกเมนู, 3 ยืนยัน — 2/3 รอชิ้นเมนู) | ทันทีที่เกิด (< 0.2 ms) ไม่มี event หาย |
 | `01` {bomb, chaos, paused, over, menu, playing} | สถานะ | ทุก 50 ms (สลับกับ byte ถัดไป ห่างกัน 25 ms) |
 | `11` {freeze, time[4:0]} | time = วินาทีที่เหลือของ CHAOS ตอน CHAOS ทำงาน, ไม่งั้นเป็นวินาทีก่อน CHAOS | ทุก 50 ms |
 
