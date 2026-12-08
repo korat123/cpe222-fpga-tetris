@@ -237,7 +237,7 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | [3:0] | `level` |  |
 | input | [7:0] | `lines` | total cleared lines from score_combo (shown as 3 digits, #90) |
 | input | [3:0] | `combo` | from score_combo |
-| input | [2:0] | `game_state` | S_* from tetris_defs.vh (GAME OVER text) |
+| input | [2:0] | `game_state` | S_* from tetris_defs.vh: `S_START_MENU` = full-screen main menu (title, START GAME / QUIT, no board); `S_GAME_OVER` = GAME OVER box (x 200..439, y 112..367) with SCORE / HIGH / NEW RECORD, a gap, RESTART / MAIN MENU |
 | input | [3:0] | `charges` | power-up charges |
 | input | 1 | `select_level` | BTNC selection: 0 = bomb, 1 = freeze |
 | input | 1 | `freeze_active` | FREEZE theme: ice-blue empty cells, white-blue frames, frost on the board edge, falling snow on empty cells |
@@ -249,6 +249,9 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | 1 | `paused` | show the PAUSED box (SW15 RESUME) |
 | input | 1 | `bomb_active` | draw a rainbow bomb at (`piece_x`, `piece_y`) instead of the piece |
 | input | 1 | `bomb_blast` | 1-cycle pulse (game_fsm `bomb_done`): flash the 3×3 around (`piece_x`, `piece_y`) white for `FLASH_CLKS` |
+| input | 1 | `menu_sel` | from menu_control: arrow on the upper (0) or lower (1) option of the menu / game over screen |
+| input | [23:0] | `high_bcd` | from menu_control: HIGH line on the game over screen |
+| input | 1 | `new_record` | from menu_control: HIGH in yellow and the NEW RECORD line |
 | output | [3:0] | `vga_r` | registered; colour of `pixel_x`/`pixel_y` appears 4 clocks later (one pixel after HS/VS) |
 | output | [3:0] | `vga_g` |  |
 | output | [3:0] | `vga_b` |  |

@@ -1,4 +1,4 @@
-// vga_renderer.v — v5: board, falling piece, next piece, score/status UI,
+// vga_renderer.v — v6: full-screen main menu; board, falling piece, next piece, score/status UI,
 // power-up / CHAOS / FREEZE hints and a centred status box (layout A,
 // docs/research/falling-block-ui.md).
 //
@@ -45,6 +45,9 @@ module vga_renderer #(
   input  wire          paused,
   input  wire          bomb_active,   // the active piece is a 1-cell bomb at piece_x/y
   input  wire          bomb_blast,    // pulse: blast centred on piece_x/y just finished
+  input  wire          menu_sel,      // menu_control: 0 = upper option, 1 = lower option
+  input  wire [23:0]   high_bcd,      // menu_control: best score (BCD)
+  input  wire          new_record,    // menu_control: this game beat the high score
   output wire [3:0]    vga_r,
   output wire [3:0]    vga_g,
   output wire [3:0]    vga_b
@@ -140,6 +143,7 @@ module vga_renderer #(
         "N": g = 35'b10001_11001_10101_10011_10001_10001_10001;
         "O": g = 35'b01110_10001_10001_10001_10001_10001_01110;
         "P": g = 35'b11110_10001_10001_11110_10000_10000_10000;
+        "Q": g = 35'b01110_10001_10001_10001_10101_10010_01101;
         "R": g = 35'b11110_10001_10001_11110_10100_10010_10001;
         "S": g = 35'b01111_10000_10000_01110_00001_00001_11110;
         "T": g = 35'b11111_00100_00100_00100_00100_00100_00100;
@@ -149,6 +153,7 @@ module vga_renderer #(
         "X": g = 35'b10001_10001_01010_00100_01010_10001_10001;
         "Y": g = 35'b10001_10001_01010_00100_00100_00100_00100;
         "Z": g = 35'b11111_00001_00010_00100_01000_10000_11111;
+        "/": g = 35'b00001_00010_00010_00100_01000_01000_10000;
         ">": g = 35'b01000_00100_00010_00001_00010_00100_01000;
         8'h01: g = 35'b11111_11111_11111_11111_11111_11111_11111;
         8'h02: g = 35'b11111_10001_10001_10001_10001_10001_11111;
@@ -297,14 +302,16 @@ module vga_renderer #(
   wire       in_menu     = (game_state == `S_START_MENU);
   wire       in_over     = (game_state == `S_GAME_OVER);
 
-  // Status box mode: game over > paused > start menu.
-  localparam [1:0] M_NONE = 2'd0, M_START = 2'd1, M_PAUSE = 2'd2, M_OVER = 2'd3;
-  wire [1:0] box_mode = in_over ? M_OVER : (paused && !in_menu) ? M_PAUSE :
-                        in_menu ? M_START : M_NONE;
-  // Box: x 216..423 (board 220..419 plus 4 px), y 176..271 (one title line)
-  // or 176..303 (GAME / OVER); 2 px border.
-  localparam [9:0] BOX_X0 = 10'd216, BOX_X1 = 10'd424, BOX_Y0 = 10'd176;
-  wire [9:0] box_y1 = (box_mode == M_OVER) ? 10'd304 : 10'd272;
+  // Status box mode: game over > paused. The main menu is a full screen
+  // (menu plan 2026-12-09, mockup m2), not a box.
+  localparam [1:0] M_NONE = 2'd0, M_PAUSE = 2'd2, M_OVER = 2'd3;
+  wire [1:0] box_mode = in_over ? M_OVER : (paused && !in_menu) ? M_PAUSE : M_NONE;
+  // PAUSED box: x 216..423 (board 220..419 plus 4 px), y 176..271.
+  // GAME OVER box (mockup 4.1): x 200..439, y 112..367; 2 px border.
+  wire [9:0] box_x0 = (box_mode == M_OVER) ? 10'd200 : 10'd216;
+  wire [9:0] box_x1 = (box_mode == M_OVER) ? 10'd440 : 10'd424;
+  wire [9:0] box_y0 = (box_mode == M_OVER) ? 10'd112 : 10'd176;
+  wire [9:0] box_y1 = (box_mode == M_OVER) ? 10'd368 : 10'd272;
 
   // ==================================================================
   // S1: geometry from pixel_x / pixel_y.
@@ -339,13 +346,35 @@ module vga_renderer #(
   wire next_gap = (nx10[3:0] == 4'd0) || (nx10[3:0] == 4'd15) ||
                   (ny10[3:0] == 4'd0) || (ny10[3:0] == 4'd15);
 
-  // Big (4x) title tiles; "START" (5 letters) is shifted 16 px to centre it.
-  wire [9:0] big_x = pixel_x + ((box_mode == M_START) ? 10'd16 : 10'd0);
-  wire unused_bx = &{1'b0, big_x[1:0]};
-  wire in_box  = (box_mode != M_NONE) && (pixel_x >= BOX_X0) && (pixel_x < BOX_X1) &&
-                 (pixel_y >= BOX_Y0) && (pixel_y < box_y1);
-  wire box_edge = (pixel_x < BOX_X0 + 10'd2) || (pixel_x >= BOX_X1 - 10'd2) ||
-                  (pixel_y < BOX_Y0 + 10'd2) || (pixel_y >= box_y1 - 10'd2);
+  // Small text tiles; the menu text is shifted 8 px to centre "START GAME".
+  wire [9:0] txt_x = pixel_x + (in_menu ? 10'd8 : 10'd0);
+  wire unused_tx = &{1'b0, txt_x[0], pixel_x[1:0]};
+  wire in_box  = (box_mode != M_NONE) && (pixel_x >= box_x0) && (pixel_x < box_x1) &&
+                 (pixel_y >= box_y0) && (pixel_y < box_y1);
+  wire box_edge = (pixel_x < box_x0 + 10'd2) || (pixel_x >= box_x1 - 10'd2) ||
+                  (pixel_y < box_y0 + 10'd2) || (pixel_y >= box_y1 - 10'd2);
+  // GAME OVER text lines sit on a 24 px pitch (mockup 4.1), off the 16 px
+  // tile rows: line 1 SCORE y 208, 2 HIGH 232, 3 NEW RECORD 256, then a gap,
+  // 4 RESTART 304, 5 MAIN MENU 328. ov_dy = pixel row inside the line.
+  reg [2:0] ov_line;
+  reg [9:0] ov_dy;
+  always @* begin
+    ov_line = 3'd0;
+    ov_dy   = 10'd0;
+    if      (pixel_y >= 10'd208 && pixel_y < 10'd222) begin ov_line = 3'd1; ov_dy = pixel_y - 10'd208; end
+    else if (pixel_y >= 10'd232 && pixel_y < 10'd246) begin ov_line = 3'd2; ov_dy = pixel_y - 10'd232; end
+    else if (pixel_y >= 10'd256 && pixel_y < 10'd270) begin ov_line = 3'd3; ov_dy = pixel_y - 10'd256; end
+    else if (pixel_y >= 10'd304 && pixel_y < 10'd318) begin ov_line = 3'd4; ov_dy = pixel_y - 10'd304; end
+    else if (pixel_y >= 10'd328 && pixel_y < 10'd342) begin ov_line = 3'd5; ov_dy = pixel_y - 10'd328; end
+  end
+  wire unused_ov = &{1'b0, ov_dy[9:4], ov_dy[0]};
+  // Menu T icon (mockup m2): four 18 px squares above the title.
+  wire icon_on = ((pixel_y >= 10'd68) && (pixel_y < 10'd86) &&
+                  (pixel_x >= 10'd310) && (pixel_x < 10'd328)) ||
+                 ((pixel_y >= 10'd88) && (pixel_y < 10'd106) &&
+                  (((pixel_x >= 10'd290) && (pixel_x < 10'd308)) ||
+                   ((pixel_x >= 10'd310) && (pixel_x < 10'd328)) ||
+                   ((pixel_x >= 10'd330) && (pixel_x < 10'd348))));
 
   // ---- FREEZE effect geometry (mockup freeze-C) ----
   // Frame counter: +1 each time pixel_y returns to 0 (one step per frame).
@@ -398,6 +427,8 @@ module vga_renderer #(
   reg [5:0]  s1_tcol;
   reg [4:0]  s1_trow;
   reg [2:0]  s1_gx, s1_gy;
+  reg [2:0]  s1_ovl, s1_ovgy;
+  reg        s1_icon;
   reg [4:0]  s1_bcol;
   reg [3:0]  s1_brow;
   reg [2:0]  s1_bgx, s1_bgy;
@@ -422,13 +453,16 @@ module vga_renderer #(
     s1_col    <= col5[3:0];
     s1_ncx    <= nx10[5:4];
     s1_ncy    <= ny10[5:4];
-    s1_tcol   <= pixel_x[9:4];
+    s1_tcol   <= txt_x[9:4];
     s1_trow   <= pixel_y[8:4];
-    s1_gx     <= pixel_x[3:1];
+    s1_gx     <= txt_x[3:1];
     s1_gy     <= pixel_y[3:1];
-    s1_bcol   <= big_x[9:5];
+    s1_ovl    <= ov_line;
+    s1_ovgy   <= ov_dy[3:1];
+    s1_icon   <= icon_on;
+    s1_bcol   <= pixel_x[9:5];
     s1_brow   <= pixel_y[8:5];
-    s1_bgx    <= big_x[4:2];
+    s1_bgx    <= pixel_x[4:2];
     s1_bgy    <= pixel_y[4:2];
     s1_box    <= in_box;
     s1_edge   <= box_edge;
@@ -528,10 +562,64 @@ module vga_renderer #(
   reg [7:0] ch;
   reg [3:0] csel;
   reg       otext;
+  // GAME OVER box text replaces the tile map in its columns on its lines.
+  wire ov_text = (box_mode == M_OVER) && (s1_ovl != 3'd0) && (tcol >= 6'd14) && (tcol < 6'd26);
   always @* begin
     ch = " ";
     csel = C_DIM;
     otext = 1'b0;
+    if (in_menu) begin                              // full-screen main menu
+      case (trow)
+        5'd15: begin                                // >START GAME
+          if (tcol == 6'd15 && !menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol >= 6'd16 && tcol < 6'd26) begin
+            ch = str_ch("START GAME", 4'd10, tcol - 6'd16); csel = menu_sel ? C_DIM : C_WHITE;
+          end
+        end
+        5'd17: begin                                // >QUIT
+          if (tcol == 6'd15 && menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol >= 6'd16 && tcol < 6'd20) begin
+            ch = str_ch("QUIT", 4'd4, tcol - 6'd16); csel = menu_sel ? C_WHITE : C_DIM;
+          end
+        end
+        5'd26: begin                                // DOWN MOVE   UP/A SELECT
+          if (tcol >= 6'd9 && tcol < 6'd18)  ch = str_ch("DOWN MOVE", 4'd9, tcol - 6'd9);
+          if (tcol >= 6'd21 && tcol < 6'd32) ch = str_ch("UP/A SELECT", 4'd11, tcol - 6'd21);
+        end
+        default: ;
+      endcase
+    end else if (ov_text) begin                     // GAME OVER box lines
+      otext = 1'b1;
+      case (s1_ovl)
+        3'd1: begin
+          csel = C_WHITE;
+          if (tcol < 6'd19) ch = str_ch("SCORE", 4'd5, tcol - 6'd14);
+          if (tcol >= 6'd20) ch = digit_ch(score_bcd[4*(6'd25 - tcol) +: 4]);
+        end
+        3'd2: begin
+          csel = new_record ? C_STATUS : C_DIM;
+          if (tcol < 6'd18) ch = str_ch("HIGH", 4'd4, tcol - 6'd14);
+          if (tcol >= 6'd20) ch = digit_ch(high_bcd[4*(6'd25 - tcol) +: 4]);
+        end
+        3'd3: begin
+          csel = C_STATUS;
+          if (new_record && tcol >= 6'd15 && tcol < 6'd25) ch = str_ch("NEW RECORD", 4'd10, tcol - 6'd15);
+        end
+        3'd4: begin
+          if (tcol == 6'd14 && !menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol >= 6'd15 && tcol < 6'd22) begin
+            ch = str_ch("RESTART", 4'd7, tcol - 6'd15); csel = menu_sel ? C_DIM : C_WHITE;
+          end
+        end
+        3'd5: begin
+          if (tcol == 6'd14 && menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol >= 6'd15 && tcol < 6'd24) begin
+            ch = str_ch("MAIN MENU", 4'd9, tcol - 6'd15); csel = menu_sel ? C_WHITE : C_DIM;
+          end
+        end
+        default: ;
+      endcase
+    end else
     case (trow)
       5'd1: begin                                   // SCORE 123456
         if (tcol >= 6'd8 && tcol < 6'd13) ch = str_ch("SCORE", 4'd5, tcol - 6'd8);
@@ -600,9 +688,6 @@ module vga_renderer #(
           end else
             ch = str_ch("CHAOS IN", 4'd8, tcol - 6'd27);
         end
-        if (box_mode == M_START && tcol >= 6'd15 && tcol < 6'd25) begin
-          ch = str_ch("PRESS BTNU", 4'd10, tcol - 6'd15); csel = C_WHITE; otext = 1'b1;
-        end
         if (box_mode == M_PAUSE && tcol >= 6'd14 && tcol < 6'd25) begin
           ch = str_ch("SW15 RESUME", 4'd11, tcol - 6'd14); csel = C_WHITE; otext = 1'b1;
         end
@@ -625,27 +710,27 @@ module vga_renderer #(
       5'd17: begin                                  // "3 S"
         if (chaos_on && tcol == 6'd27) begin ch = digit_ch({1'b0, chaos_remaining}); csel = C_WARN; end
         if (chaos_on && tcol == 6'd29) begin ch = "S"; csel = C_WARN; end
-        if (box_mode == M_OVER && tcol >= 6'd15 && tcol < 6'd24) begin
-          ch = str_ch("SW0 RESET", 4'd9, tcol - 6'd15); csel = C_WHITE; otext = 1'b1;
-        end
       end
       default: ;
     endcase
   end
 
-  // Big title characters (32 px tiles): row 6 (y 192..223), row 7 (224..255).
+  // Big title characters (32 px tiles): menu CHAOTETRIS row 4 (y 128..159);
+  // PAUSED row 6 (192..223); GAME / OVER rows 4 and 5 (128..191).
   reg [7:0] bch;
   always @* begin
     bch = " ";
+    if (in_menu) begin
+      if (s1_brow == 4'd4 && s1_bcol >= 5'd5 && s1_bcol < 5'd15)
+        bch = str_ch("CHAOTETRIS", 4'd10, {1'b0, s1_bcol - 5'd5});
+    end else
     case (box_mode)
-      M_START: if (s1_brow == 4'd6 && s1_bcol >= 5'd8 && s1_bcol < 5'd13)
-                 bch = str_ch("START", 4'd5, {1'b0, s1_bcol - 5'd8});
       M_PAUSE: if (s1_brow == 4'd6 && s1_bcol >= 5'd7 && s1_bcol < 5'd13)
                  bch = str_ch("PAUSED", 4'd6, {1'b0, s1_bcol - 5'd7});
       M_OVER: begin
-        if (s1_brow == 4'd6 && s1_bcol >= 5'd8 && s1_bcol < 5'd12)
+        if (s1_brow == 4'd4 && s1_bcol >= 5'd8 && s1_bcol < 5'd12)
           bch = str_ch("GAME", 4'd4, {1'b0, s1_bcol - 5'd8});
-        if (s1_brow == 4'd7 && s1_bcol >= 5'd8 && s1_bcol < 5'd12)
+        if (s1_brow == 4'd5 && s1_bcol >= 5'd8 && s1_bcol < 5'd12)
           bch = str_ch("OVER", 4'd4, {1'b0, s1_bcol - 5'd8});
       end
       default: ;
@@ -655,7 +740,7 @@ module vga_renderer #(
   reg        s2_on, s2_inb, s2_frame, s2_innext, s2_nfrm, s2_gap, s2_ngap, s2_box, s2_edge;
   reg [29:0] s2_rowc;
   reg [3:0]  s2_col;
-  reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash;
+  reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash, s2_icon;
   reg [11:0] s2_bcol;
   reg [2:0]  s2_band;
   reg        s2_snow, s2_snow_w;
@@ -690,7 +775,8 @@ module vga_renderer #(
     s2_otext  <= otext;
     s2_bch    <= bch;
     s2_gx     <= s1_gx;
-    s2_gy     <= s1_gy;
+    s2_gy     <= ov_text ? s1_ovgy : s1_gy;
+    s2_icon   <= s1_icon;
     s2_bgx    <= s1_bgx;
     s2_bgy    <= s1_bgy;
   end
@@ -713,7 +799,7 @@ module vga_renderer #(
   reg        s3_on, s3_inb, s3_frame, s3_innext, s3_nfrm, s3_gap, s3_ngap, s3_box, s3_edge;
   reg [2:0]  s3_cell;
   reg [3:0]  s3_csel;
-  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash;
+  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash, s3_icon;
   reg [11:0] s3_bcol;
   reg [2:0]  s3_band;
   reg        s3_snow, s3_snow_w;
@@ -743,6 +829,7 @@ module vga_renderer #(
     s3_otext  <= s2_otext;
     s3_text   <= text_on;
     s3_big    <= big_on;
+    s3_icon   <= s2_icon;
   end
 
   // ==================================================================
@@ -789,9 +876,13 @@ module vga_renderer #(
   always @* begin
     if (!s3_on)
       pixel_color = 12'h000;
+    else if (in_menu)                               // full-screen main menu
+      pixel_color = s3_big  ? text_color(C_STATUS) :
+                    s3_icon ? COLOR_T :
+                    s3_text ? text_color(s3_csel) : COLOR_BG;
     else if (s3_box)
       pixel_color = (s3_edge || s3_big) ? text_color(C_STATUS) :
-                    (s3_text && s3_otext) ? text_color(C_WHITE) : dimmed;
+                    (s3_text && s3_otext) ? text_color(s3_csel) : dimmed;
     else
       pixel_color = base_color;
   end

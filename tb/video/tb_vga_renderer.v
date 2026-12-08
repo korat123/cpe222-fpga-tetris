@@ -39,6 +39,9 @@ module tb_vga_renderer;
   reg paused = 0;
   reg bomb_active = 0;
   reg bomb_blast = 0;
+  reg menu_sel = 0;
+  reg [23:0] high_bcd = 0;
+  reg new_record = 0;
 
   wire [3:0] vga_r;
   wire [3:0] vga_g;
@@ -78,6 +81,9 @@ module tb_vga_renderer;
     .paused(paused),
     .bomb_active(bomb_active),
     .bomb_blast(bomb_blast),
+    .menu_sel(menu_sel),
+    .high_bcd(high_bcd),
+    .new_record(new_record),
 
     .vga_r(vga_r),
     .vga_g(vga_g),
@@ -448,21 +454,76 @@ module tb_vga_renderer;
     game_state = `S_FALL;
     paused = 1'b0;
     check_pixel(310,       185,        12'h2de, "no box while playing: board shows normally");
-    game_state = `S_START_MENU;
-    check_pixel(216,       200,        12'hfc1, "START box left border");
-    check_pixel(310,       185,        12'h045, "board under the box is dimmed (2de -> 045)");
-    check_pixel(244,       192,        12'hfc1, "START title S at 4x");
-    check_pixel(15*16,     15*16,      12'hfff, "PRESS BTNU hint in white");
-    check_pixel(218,       280,        12'h79b, "START box ends at y 271 (board frame below)");
     game_state = `S_FALL;
     paused = 1'b1;
+    check_pixel(216,       200,        12'hfc1, "PAUSED box left border");
+    check_pixel(310,       185,        12'h045, "board under the box is dimmed (2de -> 045)");
     check_pixel(224,       192,        12'hfc1, "PAUSED title P at 4x");
     check_pixel(14*16 + 2, 15*16,      12'hfff, "SW15 RESUME hint");
+    check_pixel(218,       280,        12'h79b, "PAUSED box ends at y 271 (board frame below)");
+
+    // Main menu, full screen (menu plan 2026-12-09, mockup m2): no board.
+    paused = 1'b0;
+    game_state = `S_START_MENU;
+    menu_sel = 1'b0;
+    check_pixel(310,       185,        12'h012, "menu hides the board");
+    check_pixel(218,       280,        12'h012, "menu hides the board frame");
+    check_pixel(551,       120,        12'h012, "menu hides the next box");
+    check_pixel(8*16 + 2,  1*16,       12'h012, "menu hides the SCORE line");
+    check_pixel(165,       129,        12'hfc1, "CHAOTETRIS title C at 4x");
+    check_pixel(161,       129,        12'h012, "title C left column is blank");
+    check_pixel(315,       70,         12'ha5f, "T icon top cell");
+    check_pixel(295,       90,         12'ha5f, "T icon bottom-left cell");
+    check_pixel(308,       90,         12'h012, "T icon gap between cells");
+    check_pixel(234,       240,        12'hfff, "arrow on START GAME");
+    check_pixel(250,       240,        12'hfff, "START GAME white when selected");
+    check_pixel(250,       272,        12'h8ab, "QUIT grey when not selected");
+    check_pixel(234,       272,        12'h012, "no arrow on QUIT");
+    check_pixel(136,       416,        12'h8ab, "hint DOWN MOVE");
+    check_pixel(368,       416,        12'h8ab, "hint slash in UP/A");
+    menu_sel = 1'b1;
+    check_pixel(234,       240,        12'h012, "arrow moves off START GAME");
+    check_pixel(250,       240,        12'h8ab, "START GAME grey when not selected");
+    check_pixel(234,       272,        12'hfff, "arrow on QUIT");
+    check_pixel(250,       272,        12'hfff, "QUIT white when selected");
+    paused = 1'b1;
+    check_pixel(250,       272,        12'hfff, "SW15 does not cover the menu");
+
+    // Game over box (mockup 4.1): SCORE/HIGH, NEW RECORD, a gap, RESTART/MAIN MENU.
     game_state = `S_GAME_OVER;                     // game over wins over pause
-    check_pixel(260,       192,        12'hfc1, "GAME title");
-    check_pixel(260,       224,        12'hfc1, "OVER title on the second line");
-    check_pixel(300,       302,        12'hfc1, "GAME OVER box bottom border at y 302");
-    check_pixel(15*16 + 2, 17*16,      12'hfff, "SW0 RESET hint");
+    menu_sel = 1'b0;
+    score_bcd = 24'h002400;
+    high_bcd = 24'h003100;
+    new_record = 1'b0;
+    check_pixel(200,       200,        12'hfc1, "GAME OVER box left border at x 200");
+    check_pixel(300,       112,        12'hfc1, "GAME OVER box top border at y 112");
+    check_pixel(300,       366,        12'hfc1, "GAME OVER box bottom border at y 366");
+    check_pixel(305,       375,        12'h013, "below the box the board shows normally");
+    check_pixel(310,       185,        12'h045, "board under the box is dimmed");
+    check_pixel(260,       128,        12'hfc1, "GAME title");
+    check_pixel(260,       160,        12'hfc1, "OVER title on the second line");
+    check_pixel(226,       208,        12'hfff, "SCORE label white");
+    check_pixel(354,       208,        12'hfff, "SCORE digit 2 of 002400");
+    check_pixel(224,       232,        12'h8ab, "HIGH grey without a record");
+    check_pixel(352,       232,        12'h8ab, "HIGH digit 3 of 003100");
+    check_pixel(240,       256,        12'h012, "no NEW RECORD text without a record");
+    check_pixel(240,       290,        12'h012, "empty gap row before the options");
+    check_pixel(226,       304,        12'hfff, "arrow on RESTART");
+    check_pixel(240,       304,        12'hfff, "RESTART white when selected");
+    check_pixel(240,       328,        12'h8ab, "MAIN MENU grey when not selected");
+    check_pixel(226,       328,        12'h012, "no arrow on MAIN MENU");
+    new_record = 1'b1;
+    high_bcd = 24'h002400;
+    check_pixel(224,       232,        12'hfc1, "HIGH yellow on a new record");
+    check_pixel(354,       232,        12'hfc1, "HIGH digit 2 of 002400");
+    check_pixel(240,       256,        12'hfc1, "NEW RECORD in yellow");
+    menu_sel = 1'b1;
+    check_pixel(226,       304,        12'h012, "arrow moves off RESTART");
+    check_pixel(240,       304,        12'h8ab, "RESTART grey when not selected");
+    check_pixel(226,       328,        12'hfff, "arrow on MAIN MENU");
+    check_pixel(240,       328,        12'hfff, "MAIN MENU white when selected");
+    menu_sel = 1'b0;
+    new_record = 1'b0;
     paused = 1'b0;
 
     // Bomb (mockup 3b-B): rainbow disc, white rim, spark, inside cell (4,6)

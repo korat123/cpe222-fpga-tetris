@@ -394,6 +394,9 @@ module tetris_top (
     .paused          (pause),
     .bomb_active     (bomb_active),
     .bomb_blast      (bomb_done),
+    .menu_sel        (menu_sel),
+    .high_bcd        (high_bcd),
+    .new_record      (new_record),
 
     .vga_r           (vga_r_c),
     .vga_g           (vga_g_c),
