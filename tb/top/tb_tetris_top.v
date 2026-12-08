@@ -38,6 +38,7 @@ module tb_tetris_top;
   defparam dut.u_button_control.DEBOUNCE_CLKS = 2;
   defparam dut.u_button_control.REPEAT_DELAY_CLKS = 10000;
   defparam dut.u_button_control.REPEAT_RATE_CLKS = 10000;
+  defparam dut.u_button_control.HOLD_CLKS = 6;          // board_key(4) (12 clocks) = a BTNC hold = use
   defparam dut.u_uart_rx.CLKS_PER_BIT = 8;
   defparam dut.u_host_input.TIMEOUT_CLKS = 1000000;
   defparam dut.u_timers.FALL_BASE_CLKS = 1400;
@@ -362,6 +363,26 @@ module tb_tetris_top;
     @(negedge clk); saved_rot = {dut.hsync_c, dut.vsync_c};
     cycle;
     `CHECK({hs, vs} == saved_rot, "VGA sync pins follow vga_sync one clock later")
+
+    // CHAOS reaches gameplay (test from #105 by Atom, moved here because #106
+    // already wires chaos_controller). Force one game second per clock and a
+    // fixed roll so the first event is REVERSE.
+    reset_game;
+    force dut.tick_second = 1'b1;
+    force dut.rand_bits = 2'b00;
+    repeat (30) cycle;
+    release dut.tick_second;
+    release dut.rand_bits;
+    `CHECK(dut.chaos_reverse && !dut.chaos_fast && dut.chaos_remaining == 3'd5,
+           "CHAOS starts reversed movement for five game seconds")
+    saved_x = dut.piece_x;
+    board_key(0);
+    `CHECK(dut.piece_x == saved_x + 1, "CHAOS reverse: board LEFT moves the piece right")
+    force dut.tick_second = 1'b1;
+    repeat (5) cycle;
+    release dut.tick_second;
+    `CHECK(!dut.chaos_reverse && !dut.chaos_fast && dut.chaos_remaining == 3'd0,
+           "CHAOS effect expires after five game-second ticks")
 
     // Board test 2026-12-09 (#103): the first piece was always I. Start after
     // different menu waits with the real LFSR; it must not always be I.

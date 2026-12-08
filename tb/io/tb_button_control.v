@@ -13,11 +13,11 @@ module tb_button_control;
   localparam DEB   = 4;   // DEBOUNCE_CLKS
   localparam DELAY = 40;  // REPEAT_DELAY_CLKS
   localparam RATE  = 16;  // REPEAT_RATE_CLKS
+  localparam HOLD  = 60;  // HOLD_CLKS (BTNC tap vs hold)
 
   reg           clk = 0;
   reg           rst = 0;
   reg  [4:0]    btn_raw = 0;
-  reg           sw_select = 0;
   reg           sw_pause = 0;
   reg           sw_demo = 0;
   reg  [5:0]    host_keys = 0;
@@ -33,11 +33,11 @@ module tb_button_control;
   wire          demo_level;
   integer errors = 0;
 
-  button_control #(.REPEAT_DELAY_CLKS(DELAY), .REPEAT_RATE_CLKS(RATE), .DEBOUNCE_CLKS(DEB)) dut (
+  button_control #(.REPEAT_DELAY_CLKS(DELAY), .REPEAT_RATE_CLKS(RATE), .DEBOUNCE_CLKS(DEB),
+                  .HOLD_CLKS(HOLD)) dut (
     .clk(clk),
     .rst(rst),
     .btn_raw(btn_raw),
-    .sw_select(sw_select),
     .sw_pause(sw_pause),
     .sw_demo(sw_demo),
     .host_keys(host_keys),
@@ -129,18 +129,23 @@ module tb_button_control;
     host_keys[`KEY_ROTATE] = 1; clocks(DELAY + 4 * RATE); host_keys = 6'd0; clocks(3);
     `CHECK(n_rot == 1, "host ROTATE held: one rotate")
 
-    // 6) BTNC with SW1 = 0 -> bomb, SW1 = 1 -> freeze; flipping SW1 while BTNC is held: no new pulse
+    // 6) BTNC without SW1 (board test 2026-12-09: SW1 was awkward in play):
+    //    tap (< HOLD) swaps BOMB <-> FREEZE, hold (>= HOLD) uses the selected one once.
     clear_counts;
-    bounce_press(`BTN_C); settle; btn_raw[`BTN_C] = 0; settle;
-    `CHECK(n_bomb == 1 && n_frz == 0, "BTNC + SW1=0 -> use_bomb")
-    sw_select = 1; settle;
-    `CHECK(select_level == 1'b1, "select_level follows SW1")
-    btn_raw[`BTN_C] = 1; settle;
-    `CHECK(n_bomb == 1 && n_frz == 1, "BTNC + SW1=1 -> use_freeze")
-    sw_select = 0; settle; sw_select = 1; settle;
+    `CHECK(select_level == 1'b0, "BTNC selection starts at BOMB")
+    bounce_press(`BTN_C); clocks(HOLD / 3); btn_raw[`BTN_C] = 0; settle;
+    `CHECK(select_level == 1'b1 && n_bomb == 0 && n_frz == 0, "BTNC tap: select FREEZE, no use")
+    btn_raw[`BTN_C] = 1; clocks(HOLD / 3); btn_raw[`BTN_C] = 0; settle;
+    `CHECK(select_level == 1'b0 && n_bomb == 0 && n_frz == 0, "BTNC tap again: back to BOMB")
+    btn_raw[`BTN_C] = 1; clocks(HOLD + DEB + 8);
+    `CHECK(n_bomb == 1 && n_frz == 0, "BTNC hold: use_bomb once while still held")
+    clocks(3 * HOLD);
+    `CHECK(n_bomb == 1, "BTNC held longer: no second use")
     btn_raw[`BTN_C] = 0; settle;
-    `CHECK(n_bomb == 1 && n_frz == 1, "flipping SW1 while BTNC held: no new pulse")
-    sw_select = 0; settle;
+    `CHECK(select_level == 1'b0, "release after a hold does not swap")
+    btn_raw[`BTN_C] = 1; clocks(HOLD / 3); btn_raw[`BTN_C] = 0; settle;
+    btn_raw[`BTN_C] = 1; clocks(HOLD + DEB + 8); btn_raw[`BTN_C] = 0; settle;
+    `CHECK(select_level == 1'b1 && n_bomb == 1 && n_frz == 1, "tap then hold: use_freeze once")
 
     // 7) host BOMB / FREEZE keys, held: one pulse each
     clear_counts;
@@ -187,7 +192,7 @@ module tb_button_control;
 
     // 13) reset clears everything
     btn_raw = 5'b11111; settle;
-    rst = 1; clocks(1); `CHECK(!soft_drop && !pause_level, "reset clears levels")
+    rst = 1; clocks(1); `CHECK(!soft_drop && !pause_level && !select_level, "reset clears levels and selection")
     rst = 0; btn_raw = 0; settle;
 
     `TB_FINISH("tb_button_control")

@@ -17,7 +17,7 @@ Which modules are finished: [rtl/README.md](../rtl/README.md).
 ```mermaid
 flowchart LR
   PIN_UART[UART_TXD_IN] --> URX[uart_rx] --> HI[host_input]
-  PIN_BTN[BTNL/R/U/D/C, SW1, SW2, SW15] --> BC[button_control]
+  PIN_BTN[BTNL/R/U/D/C, SW2, SW15] --> BC[button_control]
   HI -->|host_keys, link_ok| BC
   BC -->|move_left/right, rotate, pause| FSM[game_fsm]
   BC -->|use_bomb, use_freeze, pause| PU[powerup_controller]
@@ -51,7 +51,7 @@ flowchart LR
 Text version (same content):
 ```
 UART_TXD_IN → uart_rx → host_input ─┐
-BTNL/R/U/D/C, SW1, SW2, SW15 ───────┴→ button_control ─→ game_fsm, powerup_controller, timers
+BTNL/R/U/D/C, SW2, SW15 ───────────┴→ button_control ─→ game_fsm, powerup_controller, timers
 timers ─ tick_pixel → vga_sync → vga_renderer → VGA
        ─ tick_fall, tick_second → game_fsm, chaos_controller, powerup_controller
 game_fsm ⇄ tetromino + collision (test position)        lfsr → game_fsm (new piece), chaos_controller (rand_bits)

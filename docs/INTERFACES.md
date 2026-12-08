@@ -22,8 +22,9 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
   appears only after that press; the menu shows an empty board (no active or next piece). The existing `rotate` input is interpreted as start while in the menu.
 - A clearing piece advances the combo and adds `50 × combo` points to its normal line-clear score.
   A locked piece that clears no line resets combo to zero.
-- Level is `1 + floor(total_lines / 10)`, capped at 15. `FALL_SPEED_PER_LEVEL=3` adds three
-  timer-rate units per level above level 1; `SOFT_DROP_SPEED=6` uses six additional rate units.
+- Level is `1 + floor(total_lines / 10)`, capped at 15. Fall speed follows the guideline curve
+  `(0.8 − (L−1)·0.007)^(L−1)` s per row: 1000, 793, 618, 473, 355, 262, 190, 135, 94, 64, 43, 28,
+  18, 11, 7 ms for levels 1–15. Soft drop falls every 50 ms (or the level period if faster).
 - SW2 demo mode makes `tick_second` run four times faster (one tick per 25,000,000 clocks).
 - LED15 reports host link. LED[3:0] show charge count, LED4 freeze active, LED5 chaos active;
   LED[14:6] are reserved low.
@@ -51,11 +52,12 @@ with `!pause` at the power-up controller to discard an already registered tick.
 | `PIXEL_PERIOD_CLKS` | 4 | clocks between `tick_pixel` pulses |
 | `SECOND_PERIOD_CLKS` | `CLKS_PER_SECOND` | clocks per game second outside demo mode |
 | `DEMO_PERIOD_CLKS` | `DEMO_CLKS_PER_SECOND` | clocks per game second in demo mode |
-| `FALL_BASE_CLKS` | 50,000,000 | base fall interval at level 1 without soft drop or chaos |
+| `FALL_BASE_CLKS` | 100,000,000 | fall interval at level 1 (1 s) without soft drop or chaos |
+| `SOFT_DROP_CLKS` | `FALL_BASE_CLKS / 20` | fall interval while soft drop is held (50 ms) |
 
-Fall rate units are `1 + 3 × (level − 1) + 6 × soft_drop`; level 0 is treated as level 1.
-The interval is `FALL_BASE_CLKS / rate_units`, rounded down to whole clocks and clamped to at least
-one clock. `chaos_fast` halves the resulting interval, also clamped to one clock.
+The level interval is `FALL_BASE_CLKS / 1000 × table[level]` with the per-mille table above (level 0
+is treated as level 1). Soft drop uses `min(level interval, SOFT_DROP_CLKS)`. `chaos_fast` halves the
+resulting interval; it is clamped to at least one clock.
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
@@ -78,13 +80,13 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | `REPEAT_DELAY_CLKS` | 20_000_000 | hold time before L/R auto-repeat (200 ms) |
 | `REPEAT_RATE_CLKS` | 8_000_000 | L/R auto-repeat period (80 ms) |
 | `DEBOUNCE_CLKS` | 1_000_000 | board button / switch must be stable this long (10 ms) |
+| `HOLD_CLKS` | 40_000_000 | BTNC held this long uses the selected power-up; a shorter tap swaps it (400 ms) |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
 | input | 1 | `rst` | sync, active-high |
 | input | [4:0] | `btn_raw` | raw board buttons {C,D,U,R,L}, asynchronous |
-| input | 1 | `sw_select` | raw SW1: 0 = bomb, 1 = freeze (BTNC only) |
 | input | 1 | `sw_pause` | raw SW15: 1 = paused |
 | input | 1 | `sw_demo` | raw SW2: 1 = demo timer |
 | input | [5:0] | `host_keys` | from host_input, level {FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT} |
@@ -93,10 +95,10 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | output | 1 | `move_right` | 1-cycle pulse per press + auto-repeat; none while L and R both held |
 | output | 1 | `rotate` | 1-cycle pulse per press, no repeat; starts from `S_START_MENU`, rotates while playing |
 | output | 1 | `soft_drop` | level: board BTND OR host SOFT_DROP, debounced |
-| output | 1 | `use_bomb` | 1-cycle pulse: host BOMB, or BTNC with SW1 = 0 (SW1 read at the moment BTNC is pressed) |
-| output | 1 | `use_freeze` | 1-cycle pulse: host FREEZE, or BTNC with SW1 = 1 |
+| output | 1 | `use_bomb` | 1-cycle pulse: host BOMB, or BTNC held `HOLD_CLKS` (400 ms) while BOMB is selected |
+| output | 1 | `use_freeze` | 1-cycle pulse: host FREEZE, or BTNC held `HOLD_CLKS` while FREEZE is selected |
 | output | 1 | `pause_level` | level: synchronized SW15 (1 = paused) |
-| output | 1 | `select_level` | level: synchronized SW1 (for the UI) |
+| output | 1 | `select_level` | level: BTNC selection 0 = bomb, 1 = freeze; a BTNC tap (< `HOLD_CLKS`) swaps it; reset = bomb |
 | output | 1 | `demo_level` | level: synchronized SW2 (to timers) |
 
 ## `uart_rx` — `rtl/io/uart_rx.v` — owner: Korat
@@ -173,7 +175,7 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | input | [3:0] | `combo` | from score_combo |
 | input | [2:0] | `game_state` | S_* from tetris_defs.vh (GAME OVER text) |
 | input | [3:0] | `charges` | power-up charges |
-| input | 1 | `select_level` | SW1: selected power-up 0 = bomb, 1 = freeze |
+| input | 1 | `select_level` | BTNC selection: 0 = bomb, 1 = freeze |
 | input | 1 | `freeze_active` |  |
 | input | [2:0] | `freeze_remaining` | seconds |
 | input | 1 | `chaos_reverse` | active chaos effect |
@@ -377,7 +379,7 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | input | 1 | `BTNL` | move left (backup input) |
 | input | 1 | `BTNR` | move right (backup input) |
 | input | 1 | `BTND` | soft drop (backup input) |
-| input | [15:0] | `SW` | SW0 reset · SW1 power-up select · SW2 demo timer · SW15 pause |
+| input | [15:0] | `SW` | SW0 reset · SW2 demo timer · SW15 pause (SW1 unused) |
 | input | 1 | `UART_TXD_IN` | UART laptop → FPGA (115200 8N1), idle 1 |
 | output | [15:0] | `LED` | LED15 host link; LED[3:0] charge count; LED4 freeze active; LED5 chaos active; LED[14:6] reserved low |
 | output | 1 | `CA` | 7-seg segment a, active-low |

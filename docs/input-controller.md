@@ -10,7 +10,7 @@ Laptop keyboard ─┐
 Game controller ─┴─► scripts/host/bridge.py ──UART 115200 (micro-USB เส้นเดิม)──► uart_rx ─► host_input ─┐
                                                                                                          ├─► button_control ─► game_fsm / powerup_controller
 Board buttons BTNL/R/U/D/C (สำรองเสมอ) ──────────────────────────────────────────────────────────────────┘
-Board switches: SW0 reset · SW1 select (board-button mode) · SW2 demo timer · SW15 pause
+Board switches: SW0 reset · SW2 demo timer · SW15 pause (SW1 ไม่ใช้แล้ว)
 ```
 
 - สาย micro-USB เส้นเดียวใช้ได้ทั้งโปรแกรมบอร์ด (JTAG) และส่งข้อมูล (UART) พร้อมกัน
@@ -25,10 +25,10 @@ Board switches: SW0 reset · SW1 select (board-button mode) · SW2 demo timer ·
 | `SOFT_DROP` | **กดค้าง** = ตกเร็ว (ใช้อัตรา soft drop ของ `timers`) · ปล่อย = กลับความเร็วปกติ | ↓ / D-pad ↓ / BTND |
 | `BOMB` | ใช้ bomb 1 ครั้งต่อการกด ถ้ามี charge ≥ 1 | B / X(□) |
 | `FREEZE` | ใช้ freeze 1 ครั้งต่อการกด ถ้ามี charge ≥ 1 และ freeze ยังไม่ทำงานอยู่ | F / Y(△) |
-| `POWERUP` (บอร์ดเท่านั้น) | BTNC ใช้ power-up ที่เลือกด้วย SW1 (0 = bomb, 1 = freeze) — ตาม proposal | BTNC + SW1 |
+| `POWERUP` (บอร์ดเท่านั้น) | BTNC กดสั้น = สลับ BOMB/FREEZE, กดค้าง 0.4 s = ใช้ตัวที่เลือก (เปลี่ยนจาก SW1 หลังทดสอบบอร์ด 9 ธ.ค. เพราะสับ SW1 ระหว่างเล่นลำบาก) | BTNC |
 
-**ทำไม keyboard/controller มีปุ่ม bomb และ freeze แยกกัน:** ผู้เล่นจะได้ไม่ต้องเอื้อมไปสับ SW1 บนบอร์ดระหว่างเล่น (ตรงกับเหตุผลที่ไม่อยากจับบอร์ด) · ปุ่มบนบอร์ดยังทำงานตาม proposal เดิม (BTNC + SW1)
-→ `powerup_controller` รับคำขอ 2 แบบ: "use bomb", "use freeze" (BTNC+SW1 ถูกแปลงเป็นหนึ่งในสองแบบนี้ใน `button_control`) · ตกลงแล้ว (ปุ่ม bomb/freeze แยก)
+**ทำไม keyboard/controller มีปุ่ม bomb และ freeze แยกกัน:** ผู้เล่นจะได้ไม่ต้องเอื้อมไปสับ SW1 บนบอร์ดระหว่างเล่น (ตรงกับเหตุผลที่ไม่อยากจับบอร์ด) · ปุ่มบนบอร์ดใช้ BTNC กดสั้น/กดค้างแทน SW1
+→ `powerup_controller` รับคำขอ 2 แบบ: "use bomb", "use freeze" (BTNC กดค้างถูกแปลงเป็นหนึ่งในสองแบบนี้ใน `button_control`) · ตกลงแล้ว (ปุ่ม bomb/freeze แยก)
 
 **ไม่มีใน input:** pause (ใช้ SW15), reset (SW0), demo timer (SW2) — นาน ๆ ใช้ครั้ง ไม่ต้องจับบอร์ดระหว่างเล่น
 **chaos "สลับซ้ายขวา"** ทำใน `game_fsm` หลังชั้น input — `bridge.py` และ `button_control` ไม่ต้องรู้สถานะเกมเลย
@@ -39,7 +39,7 @@ Board switches: SW0 reset · SW1 select (board-button mode) · SW2 demo timer ·
 |---|---|---|---|
 | LEFT | ← | A | D-pad ← หรือ stick ซ้ายเอียงซ้าย |
 | RIGHT | → | D | D-pad → หรือ stick ซ้ายเอียงขวา |
-| ROTATE | ↑ | W | A (✕) หรือ D-pad ↑ |
+| ROTATE | ↑ | W | A (✕) เท่านั้น (D-pad ↑ ไม่มีผล ตามผลทดสอบ 9 ธ.ค.) |
 | SOFT_DROP | ↓ | S | D-pad ↓ หรือ stick ซ้ายเอียงลง |
 | BOMB | B | Q | X (□) |
 | FREEZE | F | E | Y (△) |
@@ -69,7 +69,7 @@ Board switches: SW0 reset · SW1 select (board-button mode) · SW2 demo timer ·
 |---|---|---|---|
 | `uart_rx` | `rtl/io/uart_rx.v` | รับ 8N1: synchronizer 2 FF → ตรวจ start bit → สุ่มกลางบิตทุก 868 clocks (100 MHz / 115200) → `rx_data[7:0]` + `rx_valid` (pulse) + `rx_error` (stop bit ผิด) | Korat |
 | `host_input` | `rtl/io/host_input.v` | ตรวจ header `10` → เก็บ `host_keys[5:0]` (level) → timeout 250 ms (25,000,000 clocks) → `link_ok` | Korat |
-| `button_control` (แก้) | `rtl/io/button_control.v` | debounce ปุ่มบอร์ด → **OR** กับ `host_keys` → edge pulse + auto-repeat ของ L/R → แปลง BTNC+SW1 เป็น bomb/freeze request | Korat |
+| `button_control` (แก้) | `rtl/io/button_control.v` | debounce ปุ่มบอร์ด → **OR** กับ `host_keys` → edge pulse + auto-repeat ของ L/R → แปลง BTNC (กดสั้นสลับ/กดค้างใช้) เป็น bomb/freeze request | Korat |
 
 พอร์ต (ฉบับจริงอยู่ใน `docs/INTERFACES.md` — `button_control` มี `sw_pause`, `sw_demo`, `pause_level`, `select_level`, `demo_level` และพารามิเตอร์ `DEBOUNCE_CLKS` เพิ่มจากด้านล่าง):
 
@@ -86,7 +86,6 @@ module host_input #(parameter TIMEOUT_CLKS = 25_000_000) (
 module button_control #(parameter REPEAT_DELAY_CLKS = 20_000_000, REPEAT_RATE_CLKS = 8_000_000) (
   input  wire clk, rst,
   input  wire [4:0] btn_raw,                // board buttons {C,D,U,R,L}
-  input  wire sw_select,                    // SW1: 0 = bomb, 1 = freeze (board BTNC only)
   input  wire [5:0] host_keys, input wire link_ok,
   output wire move_left, move_right, rotate,  // 1-cycle pulses (L/R auto-repeat)
   output wire soft_drop,                      // level
@@ -128,7 +127,7 @@ module button_control #(parameter REPEAT_DELAY_CLKS = 20_000_000, REPEAT_RATE_CL
 **Testbench (CI)**
 - `tb_uart_rx`: ส่ง `0x80`, `0x81`, `0xBF`, ส่งติดกันหลาย byte, stop bit ผิด → `rx_error`, สัญญาณรบกวนสั้น ๆ ไม่นับเป็น start bit
 - `tb_host_input`: header ผิดถูกทิ้ง · timeout → ปล่อยทุกปุ่ม + `link_ok=0` · heartbeat ต่อเนื่องไม่ timeout
-- `tb_button_control`: OR ปุ่มบอร์ดกับ host · auto-repeat ของ L/R ตามเวลา · ROTATE ไม่ repeat · L+R = ไม่เลื่อน · BTNC+SW1 → use_bomb/use_freeze
+- `tb_button_control`: OR ปุ่มบอร์ดกับ host · auto-repeat ของ L/R ตามเวลา · ROTATE ไม่ repeat · L+R = ไม่เลื่อน · BTNC tap สลับ / hold → use_bomb/use_freeze
 
 **บนบอร์ด (P2 gate เพิ่ม)**
 - `bridge.py` ต่อแล้ว LED15 ติด · กดแต่ละปุ่มบนคีย์บอร์ด/จอย → LED0–5 ตรงกับตาราง §4

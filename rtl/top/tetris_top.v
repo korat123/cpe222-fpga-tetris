@@ -76,7 +76,6 @@ module tetris_top (
     .clk          (CLK100MHZ),
     .rst          (rst),
     .btn_raw      ({BTNC, BTND, BTNU, BTNR, BTNL}),
-    .sw_select    (SW[1]),
     .sw_pause     (SW[15]),
     .sw_demo      (SW[2]),
     .host_keys    (host_keys),

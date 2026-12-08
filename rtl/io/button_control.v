@@ -4,10 +4,10 @@
 //   parameter REPEAT_DELAY_CLKS = 20_000_000  hold time before L/R auto-repeat (200 ms)
 //   parameter REPEAT_RATE_CLKS = 8_000_000  L/R auto-repeat period (80 ms)
 //   parameter DEBOUNCE_CLKS = 1_000_000  board button / switch must be stable this long (10 ms)
+//   parameter HOLD_CLKS = 40_000_000  BTNC held this long = use power-up; shorter tap = swap (400 ms)
 //   input           clk          100 MHz system clock
 //   input           rst          sync, active-high
 //   input  [4:0]    btn_raw      raw board buttons {C,D,U,R,L}, asynchronous
-//   input           sw_select    raw SW1: 0 = bomb, 1 = freeze (BTNC only)
 //   input           sw_pause     raw SW15: 1 = paused
 //   input           sw_demo      raw SW2: 1 = demo timer
 //   input  [5:0]    host_keys    from host_input, level {FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}
@@ -16,13 +16,13 @@
 //   output          move_right   1-cycle pulse per press + auto-repeat; none while L and R both held
 //   output          rotate       1-cycle pulse per press, no repeat
 //   output          soft_drop    level: board BTND OR host SOFT_DROP, debounced
-//   output          use_bomb     1-cycle pulse: host BOMB, or BTNC with SW1 = 0
-//   output          use_freeze   1-cycle pulse: host FREEZE, or BTNC with SW1 = 1
+//   output          use_bomb     1-cycle pulse: host BOMB, or BTNC held HOLD_CLKS with BOMB selected
+//   output          use_freeze   1-cycle pulse: host FREEZE, or BTNC held HOLD_CLKS with FREEZE selected
 //   output          pause_level  level: synchronized SW15 (1 = paused)
-//   output          select_level level: synchronized SW1 (for the UI)
+//   output          select_level level: BTNC selection, 0 = bomb, 1 = freeze (a tap swaps it; for the UI)
 //   output          demo_level   level: synchronized SW2 (to timers)
 //
-// Steps: (1) the 8 board signals (5 buttons, SW1, SW2, SW15) go through a 2-FF synchronizer and a
+// Steps: (1) the 7 board signals (5 buttons, SW2, SW15) go through a 2-FF synchronizer and a
 // debouncer; (2) host keys count only while link_ok = 1 and are OR-ed with the board buttons, so a
 // key held on both sources is one press; (3) edges become 1-cycle pulses; (4) LEFT/RIGHT repeat
 // after REPEAT_DELAY_CLKS, then every REPEAT_RATE_CLKS. This module knows nothing about the game:
@@ -33,12 +33,12 @@
 module button_control #(
   parameter REPEAT_DELAY_CLKS = 20_000_000,
   parameter REPEAT_RATE_CLKS = 8_000_000,
-  parameter DEBOUNCE_CLKS = 1_000_000
+  parameter DEBOUNCE_CLKS = 1_000_000,
+  parameter HOLD_CLKS = 40_000_000
 ) (
   input  wire          clk,
   input  wire          rst,
   input  wire [4:0]    btn_raw,
-  input  wire          sw_select,
   input  wire          sw_pause,
   input  wire          sw_demo,
   input  wire [5:0]    host_keys,
@@ -68,20 +68,22 @@ module button_control #(
   localparam [DW-1:0] DEB_LAST   = DEBOUNCE_CLKS - 1;
   localparam [RW-1:0] DELAY_LAST = REPEAT_DELAY_CLKS - 1;
   localparam [RW-1:0] RATE_LAST  = REPEAT_RATE_CLKS - 1;
+  localparam HW = (clog2(HOLD_CLKS) < 1) ? 1 : clog2(HOLD_CLKS);
+  localparam [HW-1:0] HOLD_LAST  = HOLD_CLKS - 1;
 
-  // bit positions of the 8 board signals after synchronization/debounce
-  localparam SW_SEL = 5, SW_PAUSE = 6, SW_DEMO = 7;
+  // bit positions of the 7 board signals after synchronization/debounce
+  localparam SW_PAUSE = 5, SW_DEMO = 6;
   localparam [1:0] DIR_NONE = 2'b00, DIR_L = 2'b01, DIR_R = 2'b10;
 
   // ---------- (1) synchronizer + debouncer for the board signals ----------
-  wire [7:0] raw = {sw_demo, sw_pause, sw_select, btn_raw};
-  reg  [7:0] sync1_q, sync2_q;
-  wire [7:0] db;  // debounced levels
+  wire [6:0] raw = {sw_demo, sw_pause, btn_raw};
+  reg  [6:0] sync1_q, sync2_q;
+  wire [6:0] db;  // debounced levels
 
   always @(posedge clk) begin
     if (rst) begin
-      sync1_q <= 8'd0;
-      sync2_q <= 8'd0;
+      sync1_q <= 7'd0;
+      sync2_q <= 7'd0;
     end else begin
       sync1_q <= raw;
       sync2_q <= sync1_q;
@@ -90,7 +92,7 @@ module button_control #(
 
   genvar g;
   generate
-    for (g = 0; g < 8; g = g + 1) begin : g_debounce
+    for (g = 0; g < 7; g = g + 1) begin : g_debounce
       reg [DW-1:0] cnt_q;
       reg          level_q;
       always @(posedge clk) begin
@@ -129,6 +131,9 @@ module button_control #(
   reg          first_q;      // 1 = waiting for the first repeat (REPEAT_DELAY), 0 = repeating
   reg [RW-1:0] rep_q;
   reg          left_q, right_q, rotate_q, drop_q, bomb_q, freeze_q;
+  reg          sel_q;        // BTNC selection: 0 = bomb, 1 = freeze
+  reg [HW-1:0] hold_q;       // clocks BTNC has been held
+  reg          used_q;       // this BTNC press already fired a power-up
 
   always @(posedge clk) begin
     if (rst) begin
@@ -138,6 +143,7 @@ module button_control #(
       rep_q    <= {RW{1'b0}};
       left_q   <= 1'b0; right_q  <= 1'b0; rotate_q <= 1'b0;
       drop_q   <= 1'b0; bomb_q   <= 1'b0; freeze_q <= 1'b0;
+      sel_q    <= 1'b0; hold_q   <= {HW{1'b0}}; used_q <= 1'b0;
     end else begin
       rotate_d <= rotate_lv;
       btnc_d   <= btnc_lv;
@@ -146,9 +152,25 @@ module button_control #(
 
       rotate_q <= rotate_lv & ~rotate_d;
       drop_q   <= drop_lv;
-      // BTNC picks bomb or freeze from SW1 at the moment of the press only
-      bomb_q   <= (btnc_lv & ~btnc_d & ~db[SW_SEL]) | (bomb_lv & ~bomb_d);
-      freeze_q <= (btnc_lv & ~btnc_d &  db[SW_SEL]) | (freeze_lv & ~freeze_d);
+      // BTNC: a tap (released before HOLD_CLKS) swaps the selection; holding it
+      // HOLD_CLKS uses the selected power-up once. Host keys use them directly.
+      bomb_q   <= bomb_lv & ~bomb_d;
+      freeze_q <= freeze_lv & ~freeze_d;
+      if (btnc_lv) begin
+        if (!used_q) begin
+          if (hold_q == HOLD_LAST) begin
+            used_q <= 1'b1;
+            if (sel_q) freeze_q <= 1'b1;
+            else       bomb_q   <= 1'b1;
+          end else begin
+            hold_q <= hold_q + 1'b1;
+          end
+        end
+      end else begin
+        if (btnc_d && !used_q) sel_q <= ~sel_q;   // released after a tap
+        hold_q <= {HW{1'b0}};
+        used_q <= 1'b0;
+      end
 
       // left/right: move at once, again after REPEAT_DELAY, then every REPEAT_RATE
       left_q  <= 1'b0;
@@ -179,7 +201,7 @@ module button_control #(
   assign use_bomb     = bomb_q;
   assign use_freeze   = freeze_q;
   assign pause_level  = db[SW_PAUSE];
-  assign select_level = db[SW_SEL];
+  assign select_level = sel_q;
   assign demo_level   = db[SW_DEMO];
 
 endmodule
