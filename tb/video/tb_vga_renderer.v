@@ -333,12 +333,24 @@ module tb_vga_renderer;
     check_pixel(27*16 + 2, 15*16,      12'hf3c, "CHAOS label warns while active");
     check_pixel(27*16,     16*16,      12'hf3c, "REVERSE shown");
     check_pixel(27*16,     17*16,      12'hf3c, "chaos seconds left 3");
-    check_pixel(28*16 + 2, 17*16,      12'h012, "space between seconds left and S");
+    check_pixel(28*16 + 2, 17*16,      12'h400, "space between seconds left and S (fire band 4)");
     check_pixel(29*16 + 2, 17*16,      12'hf3c, "seconds-left S after a space (3 S)");
     chaos_reverse = 1'b0;
     chaos_fast = 1'b1;
     check_pixel(27*16,     16*16,      12'hf3c, "FAST shown");
+    // CHAOS fire theme (mockup round3 5-A): background and empty cells by
+    // 64 px band (pixel_y[8:6]), orange board and NEXT frames.
+    board = 600'd0;
+    check_pixel(5,         5,          12'h200, "chaos background top band dark red");
+    check_pixel(5,         470,        12'h830, "chaos background bottom band orange");
+    check_pixel(230,       60,         12'h300, "chaos empty cell top band");
+    check_pixel(230,       432,        12'h510, "chaos empty cell band 6");
+    check_pixel(220,       432,        12'h620, "chaos cell gap uses the band background");
+    check_pixel(218,       100,        12'hf60, "chaos board frame orange");
+    check_pixel(551,       120,        12'hf60, "chaos NEXT frame orange");
     chaos_fast = 1'b0;
+    check_pixel(5,         470,        12'h012, "normal background again after chaos");
+    check_pixel(218,       100,        12'h79b, "normal frame again after chaos");
 
     // Next piece box: T at rotation 0 -> cell (1,0) filled, (0,0) empty.
     next_type = 3'd3;

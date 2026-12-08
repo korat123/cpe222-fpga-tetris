@@ -200,6 +200,34 @@ module vga_renderer #(
     end
   endfunction
 
+  // CHAOS fire theme (mockup round3 5-A): dark red at the top to orange at
+  // the bottom, by 64 px band (pixel_y[8:6]); no flashing.
+  function [11:0] fire_bg;
+    input [2:0] b;
+    begin
+      case (b)
+        3'd0, 3'd1: fire_bg = 12'h200;
+        3'd2, 3'd3: fire_bg = 12'h300;
+        3'd4:       fire_bg = 12'h400;
+        3'd5:       fire_bg = 12'h510;
+        3'd6:       fire_bg = 12'h620;
+        default:    fire_bg = 12'h830;
+      endcase
+    end
+  endfunction
+  function [11:0] fire_empty;
+    input [2:0] b;
+    begin
+      case (b)
+        3'd0, 3'd1, 3'd2: fire_empty = 12'h300;
+        3'd3, 3'd4:       fire_empty = 12'h400;
+        3'd5:             fire_empty = 12'h410;
+        3'd6:             fire_empty = 12'h510;
+        default:          fire_empty = 12'h610;
+      endcase
+    end
+  endfunction
+
   // Bomb sprite (mockup 3b-B): a rainbow disc with diagonal stripes, a white
   // rim and a spark on top, drawn inside one 20 px cell (offsets ox, oy).
   function [8:0] sq5;            // a*a for 0..19
@@ -293,6 +321,7 @@ module vga_renderer #(
 
   reg        s1_on, s1_inb, s1_frame, s1_innext, s1_nfrm, s1_gap, s1_ngap, s1_box, s1_edge;
   reg [4:0]  s1_ox, s1_oy;   // pixel offset inside the 20 px cell
+  reg [2:0]  s1_band;        // 64 px band for the CHAOS theme
   reg [4:0]  s1_row;
   reg [3:0]  s1_col;
   reg [1:0]  s1_ncx, s1_ncy;
@@ -311,6 +340,7 @@ module vga_renderer #(
     s1_nfrm   <= in_nfrm;
     s1_gap    <= cell_gap;
     s1_ox     <= {cxr, 2'b00} + {3'b000, bx[1:0]};
+    s1_band   <= pixel_y[8:6];
     s1_oy     <= {cyr, 2'b00} + {3'b000, by[1:0]};
     s1_ngap   <= next_gap;
     s1_row    <= row;
@@ -540,6 +570,7 @@ module vga_renderer #(
   reg [3:0]  s2_col;
   reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash;
   reg [11:0] s2_bcol;
+  reg [2:0]  s2_band;
   reg [7:0]  s2_ch, s2_bch;
   reg [3:0]  s2_csel;
   reg [2:0]  s2_gx, s2_gy, s2_bgx, s2_bgy;
@@ -559,6 +590,7 @@ module vga_renderer #(
     s2_active <= active_hit;
     s2_bomb   <= bomb_hit && bomb_px;
     s2_bcol   <= bomb_col;
+    s2_band   <= s1_band;
     s2_flash  <= flash_hit;
     s2_nhit   <= next_hit;
     s2_ch     <= ch;
@@ -591,6 +623,7 @@ module vga_renderer #(
   reg [3:0]  s3_csel;
   reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash;
   reg [11:0] s3_bcol;
+  reg [2:0]  s3_band;
   always @(posedge clk) begin
     if (rst) s3_on <= 1'b0;
     else     s3_on <= s2_on;
@@ -607,6 +640,7 @@ module vga_renderer #(
     s3_active <= s2_active;
     s3_bomb   <= s2_bomb;
     s3_bcol   <= s2_bcol;
+    s3_band   <= s2_band;
     s3_flash  <= s2_flash;
     s3_nhit   <= s2_nhit;
     s3_otext  <= s2_otext;
@@ -617,26 +651,31 @@ module vga_renderer #(
   // ==================================================================
   // S4: final colour -> rgb_q.
   // ==================================================================
+  // Theme colours: normal blue, or the fire bands while CHAOS is on.
+  wire [11:0] bg_c     = chaos_on ? fire_bg(s3_band)    : COLOR_BG;
+  wire [11:0] empty_c  = chaos_on ? fire_empty(s3_band) : COLOR_EMPTY;
+  wire [11:0] border_c = chaos_on ? 12'hf60             : COLOR_BORDER;
+
   // Colour under the status box (board, frame, side text).
   reg [11:0] base_color;
   always @* begin
     if (s3_inb && s3_flash)
       base_color = 12'hfff;
     else if (s3_inb)
-      base_color = s3_gap ? COLOR_BG :
+      base_color = s3_gap ? bg_c :
                    s3_bomb ? s3_bcol :
                    s3_active ? piece_color(piece_type) :
-                   (s3_cell != 3'd0) ? piece_color(s3_cell) : COLOR_EMPTY;
+                   (s3_cell != 3'd0) ? piece_color(s3_cell) : empty_c;
     else if (s3_frame)
-      base_color = COLOR_BORDER;
+      base_color = border_c;
     else if (s3_innext)
-      base_color = (s3_nhit && !s3_ngap) ? piece_color(next_type) : COLOR_EMPTY;
+      base_color = (s3_nhit && !s3_ngap) ? piece_color(next_type) : empty_c;
     else if (s3_nfrm)
-      base_color = COLOR_BORDER;
+      base_color = border_c;
     else if (s3_text && !s3_otext)
       base_color = text_color(s3_csel);
     else
-      base_color = COLOR_BG;
+      base_color = bg_c;
   end
 
   // Status box: border and title in the status colour, hint in white, and the
