@@ -7,7 +7,8 @@ module timers #(
   parameter PIXEL_PERIOD_CLKS = 4,
   parameter SECOND_PERIOD_CLKS = `CLKS_PER_SECOND,
   parameter DEMO_PERIOD_CLKS = `DEMO_CLKS_PER_SECOND,
-  parameter FALL_BASE_CLKS = 50000000
+  parameter FALL_BASE_CLKS = 100000000,       // level 1 fall period (1 s)
+  parameter SOFT_DROP_CLKS = FALL_BASE_CLKS / 20 // soft drop period (50 ms)
 ) (
   input  wire          clk,
   input  wire          rst,
@@ -22,54 +23,45 @@ module timers #(
   output reg           tick_second
 );
 
-  localparam [5:0] FALL_SPEED_UNITS = `FALL_SPEED_PER_LEVEL;
-  localparam [5:0] SOFT_DROP_UNITS = `SOFT_DROP_SPEED;
-
   reg [31:0] pixel_count_q;
   reg [31:0] fall_count_q;
   reg [31:0] second_count_q;
-  reg [3:0] effective_level;
-  reg [5:0] fall_rate_units;
   reg [31:0] fall_period_clks;
   // Timing (#34): the fall limit is registered, so a level/soft-drop/chaos
   // change reaches the compare one clock later (no level math in that path).
   reg [31:0] fall_limit_q;
 
-  function [31:0] period_for_rate;
-    input [5:0] rate_units;
+  // Guideline gravity (Tetris Worlds curve): (0.8 - (L-1)*0.007)^(L-1) s per
+  // row, as per-mille of the level-1 period. Board test 2026-12-09: the old
+  // linear rate made level 2 four times faster than level 1.
+  function [31:0] period_for_level;
+    input [3:0] lv;
     begin
-      case (rate_units)
-        6'd1:  period_for_rate = FALL_BASE_CLKS / 1;
-        6'd4:  period_for_rate = FALL_BASE_CLKS / 4;
-        6'd7:  period_for_rate = FALL_BASE_CLKS / 7;
-        6'd10: period_for_rate = FALL_BASE_CLKS / 10;
-        6'd13: period_for_rate = FALL_BASE_CLKS / 13;
-        6'd16: period_for_rate = FALL_BASE_CLKS / 16;
-        6'd19: period_for_rate = FALL_BASE_CLKS / 19;
-        6'd22: period_for_rate = FALL_BASE_CLKS / 22;
-        6'd25: period_for_rate = FALL_BASE_CLKS / 25;
-        6'd28: period_for_rate = FALL_BASE_CLKS / 28;
-        6'd31: period_for_rate = FALL_BASE_CLKS / 31;
-        6'd34: period_for_rate = FALL_BASE_CLKS / 34;
-        6'd37: period_for_rate = FALL_BASE_CLKS / 37;
-        6'd40: period_for_rate = FALL_BASE_CLKS / 40;
-        6'd43: period_for_rate = FALL_BASE_CLKS / 43;
-        6'd46: period_for_rate = FALL_BASE_CLKS / 46;
-        6'd49: period_for_rate = FALL_BASE_CLKS / 49;
-        default: period_for_rate = FALL_BASE_CLKS / 1;
+      case (lv)
+        4'd0, 4'd1: period_for_level = FALL_BASE_CLKS;
+        4'd2:  period_for_level = FALL_BASE_CLKS / 1000 * 793;
+        4'd3:  period_for_level = FALL_BASE_CLKS / 1000 * 618;
+        4'd4:  period_for_level = FALL_BASE_CLKS / 1000 * 473;
+        4'd5:  period_for_level = FALL_BASE_CLKS / 1000 * 355;
+        4'd6:  period_for_level = FALL_BASE_CLKS / 1000 * 262;
+        4'd7:  period_for_level = FALL_BASE_CLKS / 1000 * 190;
+        4'd8:  period_for_level = FALL_BASE_CLKS / 1000 * 135;
+        4'd9:  period_for_level = FALL_BASE_CLKS / 1000 * 94;
+        4'd10: period_for_level = FALL_BASE_CLKS / 1000 * 64;
+        4'd11: period_for_level = FALL_BASE_CLKS / 1000 * 43;
+        4'd12: period_for_level = FALL_BASE_CLKS / 1000 * 28;
+        4'd13: period_for_level = FALL_BASE_CLKS / 1000 * 18;
+        4'd14: period_for_level = FALL_BASE_CLKS / 1000 * 11;
+        default: period_for_level = FALL_BASE_CLKS / 1000 * 7;
       endcase
     end
   endfunction
 
   always @* begin
-    // Treat an unset level as level 1. Each level adds configured rate units,
-    // increasing the tick frequency by shortening the fall period.
-    effective_level = (level == 4'd0) ? 4'd1 : level;
-    fall_rate_units = 6'd1 + (({2'b00, effective_level} - 6'd1) * FALL_SPEED_UNITS);
-    if (soft_drop)
-      fall_rate_units = fall_rate_units + SOFT_DROP_UNITS;
-
-    fall_period_clks = period_for_rate(fall_rate_units);
+    fall_period_clks = period_for_level(level);
+    // Soft drop is a fixed fast rate, never slower than the level itself.
+    if (soft_drop && SOFT_DROP_CLKS < fall_period_clks)
+      fall_period_clks = SOFT_DROP_CLKS;
     if (chaos_fast)
       fall_period_clks = fall_period_clks >> 1;
     if (fall_period_clks == 32'd0)

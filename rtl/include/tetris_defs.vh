@@ -49,9 +49,7 @@
 `define CHAOS_LEN_S      5              // Each chaos effect remains active for five game-seconds.
 `define CHAOS_REVERSE    1'b0           // rand bit value that selects reversed left/right
 `define CHAOS_FAST       1'b1           // rand bit value that selects double falling speed
-// Difficulty: level rises once per ten cleared lines; speed values are timer rate units.
+// Difficulty: level rises once per ten cleared lines; fall speed per level is in timers.v.
 `define LINES_PER_LEVEL  10             // Lines needed for each level increase (level starts at 1).
-`define FALL_SPEED_PER_LEVEL 3          // Add three fall-rate units for each level above level 1.
-`define SOFT_DROP_SPEED  6              // Soft drop uses six fall-rate units in addition to level speed.
 `define COMBO_BONUS_PER_COMBO 50        // Add 50 points times the updated combo count per clearing piece.
 `endif
