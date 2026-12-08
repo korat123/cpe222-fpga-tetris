@@ -343,6 +343,20 @@ module tb_tetris_top;
     `CHECK(ca == dut.seg_pattern[0] && cb == dut.seg_pattern[1] &&
            cf == dut.seg_pattern[5] && cg == dut.seg_pattern[6],
            "seven-segment pins CA..CG map to seg a..g")
+
+    // #96 LED map: {link, 9 reserved, chaos, freeze, charges[3:0]}.
+    force dut.link_ok = 1'b1;
+    force dut.charges = 4'd5;
+    force dut.freeze_active = 1'b1;
+    force dut.chaos_active = 1'b1;
+    #1;
+    `CHECK(led == 16'h8035, "LED map reports link, charges, freeze and chaos in assigned bits")
+    release dut.link_ok;
+    release dut.charges;
+    release dut.freeze_active;
+    release dut.chaos_active;
+    #1;
+    `CHECK(led[14:6] == 9'd0, "reserved LED bits remain off")
     `CHECK(dut.u_seven_segment.score_bcd == dut.score_bcd,
            "seven-segment display shows the live score")
     @(negedge clk); saved_rot = {dut.hsync_c, dut.vsync_c};

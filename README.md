@@ -54,6 +54,16 @@ Main input: laptop keyboard / game controller through the host bridge — see [d
 
 7-segment = score · LEDs = power-up / chaos status, LED15 = host link.
 
+### LED status
+
+| LED(s) | Meaning | On when |
+|---|---|---|
+| LED[3:0] | Available power-up charges (unsigned count) | Shows 0–5 charges |
+| LED4 | FREEZE active | Freeze timer is running |
+| LED5 | CHAOS active | Reversed controls or double-speed fall is active |
+| LED[14:6] | Reserved | Always off |
+| LED15 | Host link | A valid laptop/controller link is active |
+
 ## Status
 - **Phase:** P1 Modules (every module + testbench). Milestones and gates: GitHub → Issues → Milestones.
 - **Module status (single source of truth):** [rtl/README.md](rtl/README.md) — whoever merges a module PR updates its row.
