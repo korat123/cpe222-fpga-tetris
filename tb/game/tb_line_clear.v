@@ -207,6 +207,13 @@ module tb_line_clear;
       cells_empty; row_full(10, 4); row_hole(9, 1); row_hole(11, 2);
                                                      run_case("one row in the middle", 0);
       cells_empty; row_full(0, 5);                   run_case("top row (row 0)", 0);
+      // Board test 2026-12-09: a cell with a hole under it stays floating after a
+      // clear (naive gravity, as in guideline games). Rows above shift down by
+      // whole rows; no cell falls into a gap.
+      cells_empty; row_full(19, 1); grid[0][17] = 3'd6; grid[5][18] = 3'd2;
+                                                     run_case("floating cell stays floating", 0);
+      `CHECK(board[(18*10 + 0)*3 +: 3] == 3'd6 && board[(19*10 + 0)*3 +: 3] == 3'd0,
+             "floating cell moved down one row only, hole under it kept")
       cells_empty; row_full(0, 1); row_full(5, 2); row_full(10, 3); row_full(15, 4); row_full(19, 5);
       row_hole(18, 0);                               run_case("5 scattered rows", 0);
       cells_empty; row_full(19, 2); row_full(18, 2); row_hole(17, 1);

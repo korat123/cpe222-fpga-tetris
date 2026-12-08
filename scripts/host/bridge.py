@@ -53,7 +53,7 @@ PADMAP = {                      # game controller (SDL numbering; check yours wi
     "buttons": {0: ROTATE,      # Xbox A / PlayStation Cross
                 2: BOMB,        # Xbox X / PlayStation Square
                 3: FREEZE},     # Xbox Y / PlayStation Triangle
-    "hat": 0,                   # D-pad: left/right = move, up = rotate, down = soft drop
+    "hat": 0,                   # D-pad: left/right = move, down = soft drop; up does nothing (A rotates)
     "stick_x": 0,               # left stick axes: tilt left/right = move, tilt down = soft drop
     "stick_y": 1,
     "deadzone": 0.5,            # tilt more than half way to count
@@ -112,7 +112,6 @@ def pad_actions(pads: list) -> set[int]:
             hx, hy = js.get_hat(PADMAP["hat"])
             if hx < 0: acts.add(LEFT)
             if hx > 0: acts.add(RIGHT)
-            if hy > 0: acts.add(ROTATE)
             if hy < 0: acts.add(SOFT_DROP)
         if max(PADMAP["stick_x"], PADMAP["stick_y"]) < js.get_numaxes():
             x, y = js.get_axis(PADMAP["stick_x"]), js.get_axis(PADMAP["stick_y"])
