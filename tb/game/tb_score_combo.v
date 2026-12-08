@@ -42,13 +42,15 @@ module tb_score_combo;
     begin repeat (50) step; end   // up to 2 conversions if score changed mid-way
   endtask
 
-  // Normal clear sequence: a locked piece and completed line-clear pass.
+  // Match game_fsm/line_clear timing: lock starts the pass, then done reports it.
   task clear_piece;
     input [2:0] count;
     begin
-      @(negedge clk); lines_cleared = count; piece_locked = 1; clear_done = 1;
+      @(negedge clk); piece_locked = 1;
       step;
-      @(negedge clk); clear_done = 0; piece_locked = 0; lines_cleared = 0;
+      @(negedge clk); piece_locked = 0; lines_cleared = count; clear_done = 1;
+      step;
+      @(negedge clk); clear_done = 0; lines_cleared = 0;
       step;
     end
   endtask
@@ -57,7 +59,8 @@ module tb_score_combo;
   task lock_without_clear;
     begin
       @(negedge clk); piece_locked = 1; step;
-      @(negedge clk); piece_locked = 0; step;
+      @(negedge clk); piece_locked = 0; lines_cleared = 0; clear_done = 1; step;
+      @(negedge clk); clear_done = 0; step;
     end
   endtask
 
