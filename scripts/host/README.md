@@ -1,6 +1,7 @@
 # scripts/host — โปรแกรม bridge (คีย์บอร์ด/จอย → บอร์ด)
 
 `bridge.py` ทำให้โน้ตบุ๊กเป็น "ตัวแปลงจอย" อ่านปุ่มที่กดบนคีย์บอร์ดหรือจอย แล้วส่ง 1 byte ผ่านสาย micro-USB เส้นเดิม (UART 115200) ไปให้ FPGA
+และเล่นเสียงของเกม (SFX + เพลง) ตามสถานะที่ FPGA ส่งกลับมาทางสายเดียวกัน (`sound.py`)
 **ไม่มี logic ของเกมอยู่ในโปรแกรมนี้** ทุกอย่างตัดสินบน FPGA สเปกเต็มอยู่ที่ [docs/input-controller.md](../../docs/input-controller.md)
 เจ้าของ: Korat
 
@@ -23,6 +24,33 @@ py scripts/host/bridge.py --list-pad   # ดูเลขปุ่ม/แกน�
 - ถ้าเปลี่ยนไปคลิกหน้าต่างอื่น โปรแกรมจะปล่อยทุกปุ่มของคีย์บอร์ดเอง ตัวต่อจะได้ไม่วิ่งค้าง
 - ออก: กด **Esc** หรือปิดหน้าต่าง โปรแกรมจะส่ง `0x80` (ปล่อยทุกปุ่ม) ก่อนปิดเสมอ
 - ถ้าสายหลุด หน้าต่างจะขึ้น Disconnected และลองต่อใหม่ทุก 1 วินาทีเอง ไม่ต้องปิดโปรแกรม
+
+## เสียง (SFX + เพลง)
+```
+py scripts/host/bridge.py --sfx-dir "C:\Users\ASUS\Downloads" ^
+   --music-normal "C:\path\to\normal.mp3" --music-chaos "C:\path\to\chaos.mp3"
+py scripts/host/bridge.py --dry-run --sound-demo [option ด้านบน]   # ไม่ต่อบอร์ด: เล่นเกมปลอม ~45 วินาที ไว้ฟังระดับเสียง
+py scripts/host/test_sound.py                                      # unit test ไม่ต้องมีบอร์ด/ลำโพง
+```
+- SFX อยู่ที่ `media/sfx/` (ค่าเริ่มต้น) ชื่อไฟล์: `line_lock`, `tetris_lineclear1`..`4`, `bomb_hissing`, `bomb_explode`, `freeze`, `level_up`, `game_over` (.mp3/.ogg/.wav) ไฟล์ไหนไม่มีก็ข้ามเสียงนั้น
+- เพลงไม่อยู่ใน repo ให้ใส่ path เอง ถ้าไม่ใส่ก็ไม่มีเพลง
+- ปรับรวมหน้างาน: `--sfx-volume 0.8` / `--music-volume 0.5` (0..1) ปิดเสียง: `--no-sound`
+- หน้าต่าง bridge บรรทัดล่างบอก event ล่าสุดและเวลาจาก byte เข้าถึงสั่งเล่น
+
+| เหตุการณ์ | เสียง | ความดัง (RMS dBFS) | เพลงลดลง |
+|---|---|---|---|
+| ระเบิดแตก | bomb_explode | −14 (ติด peak −1 dB จริง ≈ −20) | 50% 1 s |
+| game over | game_over | −16 | เพลงหยุด |
+| clear combo ≥ 4 / 3 | tetris_lineclear4 / 3 | −16 / −18 | 50% / 60% 0.8 s |
+| level up (ตามหลัง clear 150 ms) | level_up | −18 | 50% 1.5 s |
+| clear combo 2 / 1 | tetris_lineclear2 / 1 | −20 / −21 | — |
+| กด FREEZE (หยุดพร้อม FREEZE) | freeze | −22 | 70% ตลอด |
+| บังคับระเบิด (วนจนแตก) | bomb_hissing | −24 | 70% ตลอด |
+| lock ไม่มีแถวหาย | line_lock | −26 | — |
+| เพลงปกติ / CHAOS | --music-normal / --music-chaos | −28 | — |
+
+- เพลง: ก่อน CHAOS 3 วินาที เพลงปกติค่อย ๆ เบาจนเงียบ → เพลง CHAOS → วินาทีสุดท้ายของ CHAOS เบาลง → เพลงปกติเล่นต่อจากจุดเดิม ดังขึ้นใน 1 วินาที · pause หยุดทุกเสียงชั่วคราว · game over / เมนู หยุดเพลง
+- **ดีเลย์:** ใช้ลำโพง/หูฟังแบบสาย (Bluetooth ช้า 100–200 ms) และตั้ง **Latency Timer ของพอร์ต FTDI เป็น 1 ms**: Device Manager → Ports → USB Serial Port (COMx) → Properties → Port Settings → Advanced → Latency Timer (ค่าเดิม 16 ms ทำให้ byte มาช้าได้ถึง 16 ms)
 
 ## ปุ่ม
 | Action | คีย์บอร์ด (หลัก) | คีย์บอร์ด (สำรอง) | จอย (Xbox / PlayStation) |

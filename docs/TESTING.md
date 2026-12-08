@@ -65,6 +65,22 @@ Photos: [T7 — live score 001100 on the 7-seg](../media/board/20261208-t7-live-
 | 10 | SW15 pause while the bomb falls: it stops, then continues | |
 | 11 | CHAOS reverse while the bomb falls: left/right swapped | |
 | 12 | FREEZE (Y): bomb/piece stops falling 5 s, FREEZE 4 S countdown shown | |
+| 13 | CHAOS: red → orange background bands, orange frames, grid visible in every band (GRID-1f57fd0 ✔ 2026-12-09) | ✔ |
+| 14 | FREEZE: ice-blue cells, frost on the board edge, snow falls only on empty cells | ✔ |
+
+### Sound checklist (bit with host_status v2 + bridge.py sound; wired speakers, FTDI latency timer 1 ms)
+| # | Check | Result |
+|---|---|---|
+| S1 | Lock without a clear: short line_lock click, in time with the piece landing | |
+| S2 | Line clear plays tetris_lineclear1/2/3/4 by the COMBO shown on screen (4 for 4 or more) | |
+| S3 | Level up: level_up right after the clear sound, both audible | |
+| S4 | BOMB: hissing starts at once and loops while steering; stops when it explodes; bomb_explode in time with the white flash | |
+| S5 | FREEZE: freeze sound starts with the effect and fades out when FREEZE ends | |
+| S6 | Music: normal song; 3 s before CHAOS it fades out, CHAOS song during CHAOS, fades in its last second, normal song continues from where it stopped | |
+| S7 | Music goes quieter for a moment on explode / combo 3-4 / level up, then comes back smoothly | |
+| S8 | SW15 pause silences everything; unpause continues | |
+| S9 | Game over: music stops, game_over plays once | |
+| S10 | Effects are clearly louder than the music; nothing distorts | |
 
 Not yet tried on the board: level speed-up · bomb/freeze (needs #98) · chaos (needs #96) · LED map (#96) · unplug the bridge while holding a key · demo timer SW2.
 

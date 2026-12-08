@@ -63,6 +63,19 @@ Board switches: SW0 reset · SW2 demo timer · SW15 pause (SW1 ไม่ใช�
 - **Timeout:** FPGA ไม่ได้รับ byte ที่ถูกต้องเกิน **250 ms** → ถือว่าปล่อยทุกปุ่ม และ `link_ok = 0`
   (กันกรณีโปรแกรมค้าง/ดึงสายขณะกดปุ่มค้าง แล้วตัวต่อวิ่งไม่หยุด)
 
+### 4.1 FPGA → laptop: สถานะเกมสำหรับเสียง (protocol v2)
+
+- สายอีกเส้น `UART_RXD_OUT` (ขา D4) 115200 8N1 ส่งจาก `host_status` + `uart_tx` แยกชนิดด้วย 2 bit บน:
+
+| byte | ความหมาย | ส่งเมื่อ |
+|---|---|---|
+| `00` kind[2:0] arg[2:0] | event: 0 lock ไม่มีแถวหาย · 1 line clear (arg = COMBO, 7 = 7+) · 2 เริ่มบังคับระเบิด · 3 ระเบิดแตก · 4 FREEZE เริ่ม · 5 level up · 6 game over | ทันทีที่เกิด (< 0.2 ms) ไม่มี event หาย |
+| `01` {bomb, chaos, paused, over, menu, playing} | สถานะ | ทุก 50 ms (สลับกับ byte ถัดไป ห่างกัน 25 ms) |
+| `11` {freeze, time[4:0]} | time = วินาทีที่เหลือของ CHAOS ตอน CHAOS ทำงาน, ไม่งั้นเป็นวินาทีก่อน CHAOS | ทุก 50 ms |
+
+- ตอนระเบิดลบแถว (post-bomb scan) ไม่ส่ง clear/lock เพราะเสียงระเบิดครอบคลุมแล้ว
+- ตารางเสียง ระดับความดัง และกติกาเพลง อยู่ใน `scripts/host/sound.py` (ส่วน "Mix settings") และ [`scripts/host/README.md`](../scripts/host/README.md)
+
 ## 5. ฝั่ง FPGA (Verilog)
 
 | โมดูล | ไฟล์ | หน้าที่ | เจ้าของ |
@@ -106,6 +119,8 @@ module button_control #(parameter REPEAT_DELAY_CLKS = 20_000_000, REPEAT_RATE_CL
 - รวมคีย์บอร์ดกับจอยด้วย OR (ใช้พร้อมกันได้ เช่น คนหนึ่งถือจอย อีกคนใช้คีย์บอร์ด)
 - โหมดทดสอบ: `--dry-run` (ไม่ต่อบอร์ด พิมพ์ byte ออกจอ) · `--list-pad` (แสดงเลขปุ่ม/แกนของจอย)
 - Esc หรือปิดหน้าต่าง = ส่ง `0x80` (ปล่อยทุกปุ่ม) ก่อนปิดเสมอ
+- **เสียง** (`sound.py`): thread แยกอ่าน byte สถานะ (§4.1) แล้วเล่น SFX ทันที โหลดเสียงล่วงหน้า ตัดความเงียบหัวไฟล์ ปรับความดังทุกไฟล์ให้ได้ระดับที่ตั้งไว้ และลดเพลงชั่วคราวตอนเสียงสำคัญ (ducking)
+  option: `--sfx-dir` (ค่าเริ่มต้น `media/sfx/`) · `--music-normal` / `--music-chaos` (path ในเครื่อง ไม่ commit) · `--sfx-volume` / `--music-volume` · `--no-sound` · `--sound-demo`
 - เจ้าของ: **Korat** · วิธีติดตั้งและใช้งาน: [`scripts/host/README.md`](../scripts/host/README.md)
 
 ## 7. กรณีพิเศษ (edge cases)
