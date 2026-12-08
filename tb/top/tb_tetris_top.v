@@ -81,6 +81,10 @@ module tb_tetris_top;
     CPU_RESETN = 1;
     cycle;
     `CHECK(dut.game_state == 3'd7, "reset leaves game in start menu")
+    // Board test 2026-12-09 (#25): the menu showed an I piece at the top.
+    // No active or next piece exists until start is pressed.
+    `CHECK(dut.piece_type == 3'd0 && dut.next_type == 3'd0,
+           "start menu shows an empty board (no active or next piece)")
 
     // Drive the conditioned action at the top boundary, then exercise the real FSM path.
     force dut.rotate = 1'b1;
