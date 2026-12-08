@@ -64,12 +64,12 @@ powerup_controller → game_fsm (bomb_req), timers (freeze_active), vga_renderer
 
 ## Game FSM
 `S_RESET → S_START_MENU → S_SPAWN → S_FALL → S_LOCK → S_CLEAR → S_SPAWN …` · blocked spawn → `S_GAME_OVER` ·
-`S_FALL → S_BOMB → S_FALL` when a bomb is served. Rotate/start begins play from the menu.
+`S_FALL` (piece becomes a steerable 1-cell bomb) `→ S_BOMB → S_CLEAR → S_SPAWN` (same piece respawns) when a bomb is used. Rotate/start begins play from the menu.
 
 ## Who changes the board
 - **Only `game_fsm` writes `board_memory`.** Lock = write the 4 piece cells; bomb = write 0 into the
-  3×3 locked cells centered at the center of the active piece's 4×4 box, one cell per clock, skipping cells outside the board
-  (the active piece is never part of `board`, so it is never removed); row clear = `board_shift_en`.
+  3×3 locked cells centred on the cell the falling bomb landed on, one cell per clock, skipping cells outside the board
+  (the bomb itself is never part of `board`); row clear = `board_shift_en`.
 - `line_clear` only finds full rows and sends `shift_req`; `game_fsm` forwards it as `board_shift_en`.
   After bomb removal completes, request a line-clear pass so newly completed or emptied rows are handled.
 - `powerup_controller` and `chaos_controller` only send requests/status (`bomb_req`, `freeze_active`,

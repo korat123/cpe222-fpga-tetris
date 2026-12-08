@@ -39,7 +39,8 @@ module game_fsm (
   output wire          piece_locked,
   output wire          bomb_done,
   output reg           bomb_cell_removed,
-  output wire          lfsr_step
+  output wire          lfsr_step,
+  output wire          bomb_active    // the active piece is a 1-cell bomb
 );
 
   reg [2:0] state_q;
@@ -53,6 +54,11 @@ module game_fsm (
   reg [1:0] spawn_stage_q;
   reg first_spawn_q;
   reg bomb_return_q;
+  // BOMB (board test 2026-12-09): the falling piece becomes a 1-cell bomb the
+  // player steers; it explodes 3x3 around the cell it lands on, then the same
+  // piece respawns at the top. piece_type_q keeps the original type meanwhile.
+  reg bomb_mode_q;
+  reg respawn_q;
   reg start_clear_q;
   reg piece_locked_q;
   reg bomb_done_q;
@@ -75,6 +81,8 @@ module game_fsm (
   reg [5:0] bomb_x;
   reg [5:0] bomb_y;
   reg bomb_cell_valid;
+  reg [4:0] bomb_sx;     // start cell of the bomb inside the piece box
+  reg [4:0] bomb_sy;
   // Timing (#34): one occupied bit per cell, then row/column muxes for the
   // bomb read (no y*10+x multiply into the 600-bit board).
   integer oi;
@@ -107,6 +115,7 @@ module game_fsm (
   assign piece_locked    = piece_locked_q;
   assign bomb_done       = bomb_done_q;
   assign lfsr_step       = lfsr_step_q;
+  assign bomb_active     = bomb_mode_q;
 
   function [2:0] legal_piece_type;
     input [2:0] value;
@@ -122,8 +131,22 @@ module game_fsm (
     lock_x = piece_x_q + {3'b000, cells[lock_cell_q*4 + 2 +: 2]};
     lock_y = piece_y_q + {3'b000, cells[lock_cell_q*4 +: 2]};
 
-    bomb_x = {piece_x_q[4], piece_x_q} + 6'd1 + {2'b00, (bomb_cell_q % 4'd3)};
-    bomb_y = {1'b0, piece_y_q} + 6'd1 + {2'b00, (bomb_cell_q / 4'd3)};
+    // 3x3 blast around (piece_x_q, piece_y_q) = the cell the bomb hit. A
+    // negative coordinate wraps to >= 59 and is skipped as out of board.
+    bomb_x = {piece_x_q[4], piece_x_q} - 6'd1 + {2'b00, (bomb_cell_q % 4'd3)};
+    bomb_y = {1'b0, piece_y_q} - 6'd1 + {2'b00, (bomb_cell_q / 4'd3)};
+    // Bomb start: box cell (1,1) if the piece covers it (all pieces except an
+    // upright I), else (2,1) (I at rot 1), else (1,2) (I at rot 2).
+    bomb_sx = 5'd1;
+    bomb_sy = 5'd1;
+    if (cells[3:0] != 4'b0101 && cells[7:4] != 4'b0101 &&
+        cells[11:8] != 4'b0101 && cells[15:12] != 4'b0101) begin
+      if (cells[3:0] == 4'b1001 || cells[7:4] == 4'b1001 ||
+          cells[11:8] == 4'b1001 || cells[15:12] == 4'b1001)
+        bomb_sx = 5'd2;
+      else
+        bomb_sy = 5'd2;
+    end
     bomb_cell_valid = (bomb_x < `BOARD_W) && (bomb_y < `BOARD_H);
     for (oi = 0; oi < `BOARD_W*`BOARD_H; oi = oi + 1)
       occupied[oi] = |board[oi*`CELL_BITS +: `CELL_BITS];
@@ -162,6 +185,8 @@ module game_fsm (
       spawn_stage_q <= 2'd0;
       first_spawn_q <= 1'b0;
       bomb_return_q <= 1'b0;
+      bomb_mode_q <= 1'b0;
+      respawn_q <= 1'b0;
       start_clear_q <= 1'b0;
       piece_locked_q <= 1'b0;
       bomb_done_q <= 1'b0;
@@ -210,7 +235,11 @@ module game_fsm (
 
         `S_SPAWN: begin
           if (spawn_stage_q == 2'd0) begin
-            if (!first_spawn_q) begin
+            if (respawn_q) begin              // same piece again after a bomb
+              piece_rot_q <= 2'd0;
+              piece_x_q <= 5'd3;
+              piece_y_q <= 5'd0;
+            end else if (!first_spawn_q) begin
               piece_type_q <= legal_piece_type(next_type_q);
               next_type_q <= legal_piece_type(new_type);
               piece_rot_q <= 2'd0;
@@ -228,6 +257,7 @@ module game_fsm (
             spawn_stage_q <= 2'd3;
           end else begin
             spawn_stage_q <= 2'd0;
+            respawn_q <= 1'b0;
             if (first_spawn_q) begin
               next_type_q <= legal_piece_type(new_type);
               first_spawn_q <= 1'b0;
@@ -256,7 +286,15 @@ module game_fsm (
                   piece_x_q <= test_x;
               end
               default: begin
-                if (collide_q) begin
+                if (collide_q && bomb_mode_q) begin
+                  // Blast centre: the cell below, or this cell on the floor.
+                  if (piece_y_q != 5'd19)
+                    piece_y_q <= piece_y_q + 5'd1;
+                  bomb_mode_q <= 1'b0;
+                  bomb_cell_q <= 4'd0;
+                  bomb_return_q <= 1'b1;
+                  state_q <= `S_BOMB;
+                end else if (collide_q) begin
                   lock_cell_q <= 2'd0;
                   state_q <= `S_LOCK;
                 end else begin
@@ -265,11 +303,11 @@ module game_fsm (
               end
             endcase
           end else if (!pause) begin
-            if (bomb_req) begin
-              bomb_cell_q <= 4'd0;
-              bomb_return_q <= 1'b1;
-              state_q <= `S_BOMB;
-            end else if (rotate) begin
+            if (bomb_req && !bomb_mode_q) begin
+              bomb_mode_q <= 1'b1;
+              piece_x_q <= piece_x_q + bomb_sx;
+              piece_y_q <= piece_y_q + bomb_sy;
+            end else if (rotate && !bomb_mode_q) begin
               act_q <= ACT_ROT;
               test_rot <= piece_rot_q + 2'd1;
               chk_q <= 2'd1;
@@ -305,7 +343,9 @@ module game_fsm (
           if (clear_done) begin
             if (bomb_return_q) begin
               bomb_return_q <= 1'b0;
-              state_q <= `S_FALL;
+              respawn_q <= 1'b1;
+              spawn_stage_q <= 2'd0;
+              state_q <= `S_SPAWN;
             end else begin
               state_q <= `S_SPAWN;
             end

@@ -37,6 +37,8 @@ module tb_vga_renderer;
   reg [4:0] chaos_countdown = 0;
   reg [2:0] chaos_remaining = 0;
   reg paused = 0;
+  reg bomb_active = 0;
+  reg bomb_blast = 0;
 
   wire [3:0] vga_r;
   wire [3:0] vga_g;
@@ -45,7 +47,7 @@ module tb_vga_renderer;
   integer errors = 0;
   integer i;
 
-  vga_renderer dut (
+  vga_renderer #(.FLASH_CLKS(40)) dut (
     .clk(clk),
     .rst(rst),
     .pixel_x(pixel_x),
@@ -74,6 +76,8 @@ module tb_vga_renderer;
     .chaos_countdown(chaos_countdown),
     .chaos_remaining(chaos_remaining),
     .paused(paused),
+    .bomb_active(bomb_active),
+    .bomb_blast(bomb_blast),
 
     .vga_r(vga_r),
     .vga_g(vga_g),
@@ -368,6 +372,34 @@ module tb_vga_renderer;
     check_pixel(300,       302,        12'hfc1, "GAME OVER box bottom border at y 302");
     check_pixel(15*16 + 2, 17*16,      12'hfff, "SW0 RESET hint");
     paused = 1'b0;
+
+    // Bomb (mockup 3b-B): rainbow disc, white rim, spark, inside cell (4,6)
+    // whose top-left pixel is (300,170). The held T is not drawn meanwhile.
+    board = 600'd0;
+    game_state = `S_FALL;
+    piece_type = 3'd3;
+    piece_rot = 2'd0;
+    piece_x = 5'd4;
+    piece_y = 5'd6;
+    bomb_active = 1'b1;
+    check_pixel(300 + 9,  170 + 9,  12'hf22, "bomb centre stripe red");
+    check_pixel(300 + 5,  170 + 10, 12'ha4f, "bomb stripe purple");
+    check_pixel(300 + 2,  170 + 9,  12'hfff, "bomb white rim");
+    check_pixel(300 + 1,  170 + 1,  12'h013, "bomb corner shows the empty cell");
+    check_pixel(300 + 12, 170 + 2,  12'hfe2, "bomb spark");
+    check_pixel(300,      170 + 9,  12'h012, "bomb cell keeps the 1 px gap");
+    check_pixel(300 + 10, 190 + 10, 12'h013, "held T piece is hidden while the bomb falls");
+    bomb_active = 1'b0;
+    check_pixel(300 + 10, 190 + 10, 12'ha5f, "T piece drawn again once the bomb is gone");
+    piece_type = 3'd0;
+
+    // Blast flash: white over cells (3..5, 5..7) for FLASH_CLKS clocks.
+    @(negedge clk); bomb_blast = 1'b1; @(negedge clk); bomb_blast = 1'b0;
+    check_pixel(280,      150,      12'hfff, "flash covers the 3x3 area, gaps included");
+    check_pixel(339,      209,      12'hfff, "flash bottom-right corner");
+    check_pixel(340 + 10, 170 + 10, 12'h013, "flash stops at the 3x3 edge");
+    repeat (50) @(posedge clk);
+    check_pixel(280 + 10, 150 + 10, 12'h013, "flash ends after FLASH_CLKS");
 
     // --------------------------------------------------
     // UI must not override board cells.

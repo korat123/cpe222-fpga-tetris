@@ -15,7 +15,9 @@
 `default_nettype none
 `include "tetris_defs.vh"
 
-module vga_renderer (
+module vga_renderer #(
+  parameter FLASH_CLKS = 25_000_000   // white 3x3 flash after a bomb, 0.25 s
+) (
   input  wire          clk,
   input  wire          rst,
   input  wire [9:0]    pixel_x,
@@ -41,6 +43,8 @@ module vga_renderer (
   input  wire [4:0]    chaos_countdown,
   input  wire [2:0]    chaos_remaining,
   input  wire          paused,
+  input  wire          bomb_active,   // the active piece is a 1-cell bomb at piece_x/y
+  input  wire          bomb_blast,    // pulse: blast centred on piece_x/y just finished
   output wire [3:0]    vga_r,
   output wire [3:0]    vga_g,
   output wire [3:0]    vga_b
@@ -196,6 +200,28 @@ module vga_renderer (
     end
   endfunction
 
+  // Bomb sprite (mockup 3b-B): a rainbow disc with diagonal stripes, a white
+  // rim and a spark on top, drawn inside one 20 px cell (offsets ox, oy).
+  function [8:0] sq5;            // a*a for 0..19
+    input [4:0] a;
+    begin sq5 = a * a; end
+  endfunction
+  function [11:0] rainbow;       // stripe ((ox + oy) mod 18) / 3
+    input [5:0] d;
+    reg [5:0] m;
+    begin
+      m = (d >= 6'd36) ? d - 6'd36 : (d >= 6'd18) ? d - 6'd18 : d;
+      case (m)
+        6'd0, 6'd1, 6'd2:    rainbow = 12'hf22;
+        6'd3, 6'd4, 6'd5:    rainbow = 12'hf81;
+        6'd6, 6'd7, 6'd8:    rainbow = 12'hfe2;
+        6'd9, 6'd10, 6'd11:  rainbow = 12'h2d4;
+        6'd12, 6'd13, 6'd14: rainbow = 12'h39f;
+        default:             rainbow = 12'ha4f;
+      endcase
+    end
+  endfunction
+
   // ------------------------------------------------------------------
   // Small binary -> decimal conversions (inputs change slowly).
   // ------------------------------------------------------------------
@@ -266,6 +292,7 @@ module vga_renderer (
                   (pixel_y < BOX_Y0 + 10'd2) || (pixel_y >= box_y1 - 10'd2);
 
   reg        s1_on, s1_inb, s1_frame, s1_innext, s1_nfrm, s1_gap, s1_ngap, s1_box, s1_edge;
+  reg [4:0]  s1_ox, s1_oy;   // pixel offset inside the 20 px cell
   reg [4:0]  s1_row;
   reg [3:0]  s1_col;
   reg [1:0]  s1_ncx, s1_ncy;
@@ -283,6 +310,8 @@ module vga_renderer (
     s1_innext <= in_next;
     s1_nfrm   <= in_nfrm;
     s1_gap    <= cell_gap;
+    s1_ox     <= {cxr, 2'b00} + {3'b000, bx[1:0]};
+    s1_oy     <= {cyr, 2'b00} + {3'b000, by[1:0]};
     s1_ngap   <= next_gap;
     s1_row    <= row;
     s1_col    <= col5[3:0];
@@ -319,11 +348,50 @@ module vga_renderer (
   integer ki;
   always @* begin
     active_hit = 1'b0;
-    if (piece_type != `P_EMPTY && adx[5:2] == 4'd0 && ady[5:2] == 4'd0)
+    if (!bomb_active && piece_type != `P_EMPTY && adx[5:2] == 4'd0 && ady[5:2] == 4'd0)
       for (ki = 0; ki < 4; ki = ki + 1)
         if (active_cells[4*ki+2 +: 2] == adx[1:0] && active_cells[4*ki +: 2] == ady[1:0])
           active_hit = 1'b1;
   end
+
+  // Bomb cell and sprite colour.
+  wire       bomb_hit = bomb_active && (s1_col == piece_x[3:0]) && (s1_row == piece_y);
+  wire [4:0] bax = (s1_ox >= 5'd10) ? {s1_ox[3:0], 1'b0} - 5'd19 : 5'd19 - {s1_ox[3:0], 1'b0};
+  wire [4:0] bay = (s1_oy >= 5'd10) ? {s1_oy[3:0], 1'b0} - 5'd19 : 5'd19 - {s1_oy[3:0], 1'b0};
+  wire [9:0] bd2 = {1'b0, sq5(bax)} + {1'b0, sq5(bay)};   // (2*dist)^2 from the centre
+  reg  [11:0] bomb_col;
+  reg         bomb_px;           // 1 = sprite pixel, 0 = empty cell colour
+  always @* begin
+    bomb_px  = 1'b1;
+    bomb_col = 12'hfff;
+    if (s1_ox == 5'd12 && s1_oy == 5'd2)       bomb_col = 12'hfe2;   // spark
+    else if (s1_ox == 5'd13 && s1_oy == 5'd1)  bomb_col = 12'hf81;
+    else if ((s1_ox == 5'd11 || s1_ox == 5'd12) && s1_oy == 5'd1) bomb_col = 12'hfff;
+    else if (bd2 <= 10'd196) bomb_col = rainbow({1'b0, s1_ox} + {1'b0, s1_oy});
+    else if (bd2 <= 10'd256) bomb_col = 12'hfff;                      // rim
+    else bomb_px = 1'b0;
+  end
+
+  // White 3x3 flash for FLASH_CLKS after a blast, centred where it hit.
+  reg [24:0] flash_q;
+  reg [3:0]  flash_x_q;
+  reg [4:0]  flash_y_q;
+  always @(posedge clk) begin
+    if (rst) begin
+      flash_q   <= 25'd0;
+      flash_x_q <= 4'd0;
+      flash_y_q <= 5'd0;
+    end else if (bomb_blast) begin
+      flash_q   <= FLASH_CLKS[24:0];
+      flash_x_q <= piece_x[3:0];
+      flash_y_q <= piece_y;
+    end else if (flash_q != 25'd0) begin
+      flash_q <= flash_q - 25'd1;
+    end
+  end
+  wire [4:0] fdx = {1'b0, s1_col} - {1'b0, flash_x_q} + 5'd1;   // 0..2 = inside
+  wire [5:0] fdy = {1'b0, s1_row} - {1'b0, flash_y_q} + 6'd1;
+  wire flash_hit = (flash_q != 25'd0) && (fdx <= 5'd2) && (fdy <= 6'd2);
 
   wire [15:0] next_cells;
   tetromino u_next_shape (.piece_type(next_type), .piece_rot(2'd0), .cells(next_cells));
@@ -470,7 +538,8 @@ module vga_renderer (
   reg        s2_on, s2_inb, s2_frame, s2_innext, s2_nfrm, s2_gap, s2_ngap, s2_box, s2_edge;
   reg [29:0] s2_rowc;
   reg [3:0]  s2_col;
-  reg        s2_active, s2_nhit, s2_otext;
+  reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash;
+  reg [11:0] s2_bcol;
   reg [7:0]  s2_ch, s2_bch;
   reg [3:0]  s2_csel;
   reg [2:0]  s2_gx, s2_gy, s2_bgx, s2_bgy;
@@ -488,6 +557,9 @@ module vga_renderer (
     s2_rowc   <= row_cells;
     s2_col    <= s1_col;
     s2_active <= active_hit;
+    s2_bomb   <= bomb_hit && bomb_px;
+    s2_bcol   <= bomb_col;
+    s2_flash  <= flash_hit;
     s2_nhit   <= next_hit;
     s2_ch     <= ch;
     s2_csel   <= csel;
@@ -517,7 +589,8 @@ module vga_renderer (
   reg        s3_on, s3_inb, s3_frame, s3_innext, s3_nfrm, s3_gap, s3_ngap, s3_box, s3_edge;
   reg [2:0]  s3_cell;
   reg [3:0]  s3_csel;
-  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big;
+  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash;
+  reg [11:0] s3_bcol;
   always @(posedge clk) begin
     if (rst) s3_on <= 1'b0;
     else     s3_on <= s2_on;
@@ -532,6 +605,9 @@ module vga_renderer (
     s3_cell   <= cell_type;
     s3_csel   <= s2_csel;
     s3_active <= s2_active;
+    s3_bomb   <= s2_bomb;
+    s3_bcol   <= s2_bcol;
+    s3_flash  <= s2_flash;
     s3_nhit   <= s2_nhit;
     s3_otext  <= s2_otext;
     s3_text   <= text_on;
@@ -544,8 +620,11 @@ module vga_renderer (
   // Colour under the status box (board, frame, side text).
   reg [11:0] base_color;
   always @* begin
-    if (s3_inb)
+    if (s3_inb && s3_flash)
+      base_color = 12'hfff;
+    else if (s3_inb)
       base_color = s3_gap ? COLOR_BG :
+                   s3_bomb ? s3_bcol :
                    s3_active ? piece_color(piece_type) :
                    (s3_cell != 3'd0) ? piece_color(s3_cell) : COLOR_EMPTY;
     else if (s3_frame)

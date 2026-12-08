@@ -118,6 +118,8 @@ module tetris_top (
   wire [4:0] test_y;
   wire [1:0] test_rot;
   wire [15:0] test_cells;
+  wire [15:0] test_shape;
+  wire bomb_active;
   wire collide;
   wire [2:0] lfsr_piece_type;
   wire [1:0] rand_bits;
@@ -217,8 +219,10 @@ module tetris_top (
   tetromino u_test_tetromino (
     .piece_type (piece_type),
     .piece_rot  (test_rot),
-    .cells      (test_cells)
+    .cells      (test_shape)
   );
+  // A bomb is one cell: four copies of box cell (0,0) at (test_x, test_y).
+  assign test_cells = bomb_active ? 16'h0000 : test_shape;
 
   collision u_collision (
     .test_x (test_x),
@@ -265,7 +269,8 @@ module tetris_top (
     .piece_locked     (piece_locked),
     .bomb_done        (bomb_done),
     .bomb_cell_removed(bomb_cell_removed),
-    .lfsr_step        (lfsr_step)
+    .lfsr_step        (lfsr_step),
+    .bomb_active      (bomb_active)
   );
 
   line_clear u_line_clear (
@@ -359,6 +364,8 @@ module tetris_top (
     .chaos_countdown (chaos_countdown),
     .chaos_remaining (chaos_remaining),
     .paused          (pause),
+    .bomb_active     (bomb_active),
+    .bomb_blast      (bomb_done),
 
     .vga_r           (vga_r_c),
     .vga_g           (vga_g_c),

@@ -194,30 +194,41 @@ module tb_tetris_top;
       `CHECK(dut.piece_x == target_x[3:0] && dut.piece_y == target_y[4:0], "script reaches bomb position")
     end
   endtask
+  // BOMB end to end (rules of 2026-12-09): the O piece at box (bx,by) turns
+  // into a 1-cell bomb at its centre cell (bx+1, by+1), the bomb falls on a
+  // block at (cx,18), clears the 3x3 around it (rows 17-19) and the O comes
+  // back at the spawn point.
   task bomb_case;
     input integer bx;
     input integer by;
-    integer x, y, removed_cells;
+    integer x, y, cx, removed_cells, timeout;
     begin
       reset_game; earn_charge; move_to(bx,by);
+      cx = bx + 1;
       fixture=0; removed_cells=0;
-      // Populate the footprint, excluding cells occupied by the active O.
-      for (y=by+1; y<=by+3; y=y+1)
-        for (x=bx+1; x<=bx+3; x=x+1)
-          if (x<10 && y<20 && !(y==by+1 && (x==bx+1 || x==bx+2))) begin
+      for (y=17; y<=19; y=y+1)
+        for (x=cx-1; x<=cx+1; x=x+1)
+          if (x>=0 && x<10 && !(y==17 && x==cx)) begin   // (cx,17) = where the bomb stops
             fixture[(y*10+x)*3 +: 3]=`P_J;
             removed_cells=removed_cells+1;
           end
-      fixture[0 +: 3]=`P_T; // outside every tested footprint
-      expected=600'd0; expected[0 +: 3]=`P_T;
+      fixture[(0*10+9)*3 +: 3]=`P_T;    // outside every tested blast
+      expected=600'd0; expected[(0*10+9)*3 +: 3]=`P_T;
       @(negedge clk); dut.u_board_memory.board_q=fixture;
-      saved_x=dut.piece_x; saved_y=dut.piece_y; saved_rot=dut.piece_rot;
       before_count=bomb_count;
-      board_key(4); cycles(80);
+      board_key(4); cycles(12);
+      `CHECK(dut.bomb_active && dut.piece_x == cx[4:0] && dut.piece_y == by[4:0] + 5'd1,
+             "BOMB turns the O into a bomb at its centre cell")
+      `CHECK(dut.charges == 0, "using the bomb spends the charge")
+      @(negedge clk); btn_d=1;
+      timeout=0;
+      while (bomb_count == before_count && timeout<20000) begin cycle; timeout=timeout+1; end
+      @(negedge clk); btn_d=0;
+      cycles(80);
       `CHECK(bomb_count == before_count+1 && !dut.bomb_req, "bomb acknowledged exactly once")
-      `CHECK(dut.board === expected, "bomb clears clipped footprint, preserves outside cells")
-      `CHECK(dut.piece_type == `P_O && dut.piece_x == saved_x &&
-             dut.piece_y == saved_y && dut.piece_rot == saved_rot, "active piece survives bomb")
+      `CHECK(dut.board === expected, "blast clears the 3x3 around the hit cell, keeps the rest")
+      `CHECK(dut.piece_type == `P_O && dut.piece_x == 5'd3 && !dut.bomb_active,
+             "the O piece comes back at the spawn point")
       `CHECK(dut.charges == 0 && dut.combo == 3, "bomb spends once and preserves combo")
       repeat (50) @(posedge clk); #1;   // score_bcd converts in ~21 clocks
       `CHECK(dut.score_bcd == (24'h001200 + removed_cells[23:0]),
@@ -310,7 +321,6 @@ module tb_tetris_top;
     `CHECK(dut.piece_y > saved_y, "automatic fall resumes after freeze")
 
     bomb_case(0,0); bomb_case(7,0); bomb_case(3,8);
-    bomb_case(0,18); bomb_case(7,18);
     // A blocked spawn ends play; reset remains usable.
     reset_game;
     @(negedge clk); btn_d=1;

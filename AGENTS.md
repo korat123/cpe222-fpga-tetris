@@ -8,9 +8,10 @@ STOP and ask in the issue. Keep this file under 200 lines.
 - Graded university project: CHAOTETRIS, an arcade falling-block game in Verilog-2001 on Digilent
   Nexys A7-100T (Artix-7, part xc7a100tcsg324-1), AMD Vivado. VGA 640x480@60, 7-seg, LEDs.
 - Core: 7 tetrominoes, 10x20 board, move/rotate/soft drop, collision, line clear, score, rising level.
-  Signature features: power-up charges (+1 per 5 lines) for BOMB (clears locked cells in a 3x3 area)
-  and FREEZE (no auto-fall for 5 s); CHAOS event every 30 s for 5 s (reversed L/R or double speed,
-  picked by LFSR); COMBO bonus; demo timer switch. Spec: docs/INTERFACES.md, docs/ARCHITECTURE.md.
+  Signature features: power-up charges (+1 per 5 lines) for BOMB (a steerable 1-cell bomb that
+  clears 3x3 where it lands) and FREEZE (no auto-fall for 5 s); CHAOS event every 30 s for 5 s
+  (reversed L/R or double speed, picked by LFSR); COMBO bonus; demo timer switch.
+  Spec: docs/INTERFACES.md, docs/ARCHITECTURE.md.
 - Controls: laptop keyboard / game controller via scripts/host/bridge.py over UART
   (docs/input-controller.md). Board buttons are backup: BTNL/BTNR move, BTNU rotate, BTND soft drop,
   BTNC tap = swap BOMB/FREEZE, hold = use it. SW0 reset, SW2 demo timer, SW15 pause. LED15 = host link.

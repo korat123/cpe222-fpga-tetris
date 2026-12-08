@@ -28,8 +28,13 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 - SW2 demo mode makes `tick_second` run four times faster (one tick per 25,000,000 clocks).
 - LED15 reports host link. LED[3:0] show charge count, LED4 freeze active, LED5 chaos active;
   LED[14:6] are reserved low.
-- Bomb center is the center of the active piece's 4×4 bounding box (`piece_x+2`, `piece_y+2`);
-  its 3×3 footprint is clipped at board edges. After bomb writes, run line clear again. Only full
+- BOMB (board test 2026-12-09): the falling piece turns into a 1-cell bomb at its centre cell
+  (box cell (1,1); an upright I uses (2,1), rot 2 I (1,2)). The player moves it left/right and
+  soft-drops it; rotate does nothing. When it cannot fall any more it explodes: the 3×3 centre is
+  the cell it landed on (or its own cell on the floor), clipped at board edges. Then the same
+  piece respawns at the spawn point (rot 0, NEXT unchanged; blocked spawn = game over).
+  `bomb_done` pulses when the blast ends, so a second BOMB press while the bomb falls is ignored
+  and spends nothing. After bomb writes, run line clear again. Only full
   rows are removed; a row the explosion empties is not collapsed (line_clear is unchanged).
   Full rows cleared in this pass score the normal 100/300/500/800, but the pass neither advances
   nor resets combo. score_combo tells it apart because its `clear_done` does not follow a
@@ -156,6 +161,10 @@ resulting interval; it is clamped to at least one clock.
 
 ## `vga_renderer` — `rtl/video/vga_renderer.v` — owner: Nassasi
 
+| Parameter | Default | Meaning |
+|---|---|---|
+| `FLASH_CLKS` | 25_000_000 | clocks of white flash after a bomb blast (0.25 s) |
+
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
@@ -182,7 +191,9 @@ resulting interval; it is clamped to at least one clock.
 | input | 1 | `chaos_fast` | active chaos effect |
 | input | [4:0] | `chaos_countdown` | seconds until next chaos event |
 | input | [2:0] | `chaos_remaining` | seconds left in active chaos event |
-| input | 1 | `paused` | show 'PAUSED - SW15 OFF to resume' |
+| input | 1 | `paused` | show the PAUSED box (SW15 RESUME) |
+| input | 1 | `bomb_active` | draw a rainbow bomb at (`piece_x`, `piece_y`) instead of the piece |
+| input | 1 | `bomb_blast` | 1-cycle pulse (game_fsm `bomb_done`): flash the 3×3 around (`piece_x`, `piece_y`) white for `FLASH_CLKS` |
 | output | [3:0] | `vga_r` | registered; colour of `pixel_x`/`pixel_y` appears 4 clocks later (one pixel after HS/VS) |
 | output | [3:0] | `vga_g` |  |
 | output | [3:0] | `vga_b` |  |
@@ -322,6 +333,7 @@ Controller ordering (no port changes):
 | output | 1 | `bomb_done` | 1-cycle pulse to powerup_controller |
 | output | 1 | `bomb_cell_removed` | 1-cycle pulse for each occupied in-board cell cleared by the bomb; connect to score_combo |
 | output | 1 | `lfsr_step` | 1-cycle pulse per spawn; held high in `S_START_MENU` so the first piece depends on when start is pressed (#25) |
+| output | 1 | `bomb_active` | level: the active piece is a 1-cell bomb at (`piece_x`, `piece_y`); `tetris_top` gives `collision` a single cell meanwhile; `piece_type` keeps the piece that respawns |
 
 ## `line_clear` — `rtl/game/line_clear.v` — owner: Korat
 
