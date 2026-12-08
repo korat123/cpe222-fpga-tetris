@@ -183,7 +183,7 @@ resulting interval; it is clamped to at least one clock.
 | input | [4:0] | `chaos_countdown` | seconds until next chaos event |
 | input | [2:0] | `chaos_remaining` | seconds left in active chaos event |
 | input | 1 | `paused` | show 'PAUSED - SW15 OFF to resume' |
-| output | [3:0] | `vga_r` |  |
+| output | [3:0] | `vga_r` | registered; colour of `pixel_x`/`pixel_y` appears 4 clocks later (one pixel after HS/VS) |
 | output | [3:0] | `vga_g` |  |
 | output | [3:0] | `vga_b` |  |
 
@@ -361,7 +361,7 @@ normal clearing scan increments it. This adapter changes no module ports.
 | input | [2:0] | `lines_cleared` | 0-4, valid with clear_done |
 | input | 1 | `piece_locked` | FSM lock indication aligned with `clear_done` by tetris_top; a lock with no clear resets combo |
 | input | 1 | `bomb_cell_removed` | 1-cycle pulse from game_fsm for each occupied cell erased by a bomb; adds 1 point, without changing lines or combo |
-| output | [23:0] | `score_bcd` | 6 BCD digits: +100/300/500/800 per lines cleared + 50×updated combo per clearing piece + 1 per occupied cell erased by a bomb |
+| output | [23:0] | `score_bcd` | 6 BCD digits, updated ~21 clocks after the score changes (serial conversion): +100/300/500/800 per lines cleared + 50×updated combo per clearing piece + 1 per occupied cell erased by a bomb |
 | output | [7:0] | `lines` | total cleared lines |
 | output | [3:0] | `level` | 1 + total_lines/LINES_PER_LEVEL (10), max 15 |
 | output | [3:0] | `combo` | consecutive clearing pieces |
