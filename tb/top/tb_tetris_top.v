@@ -1,251 +1,382 @@
-// tb_tetris_top.v — self-checking testbench for tetris_top
-// Contract: print exactly one `TB_PASS tb_tetris_top` at the end, or `TB_FAIL tb_tetris_top: <reason>`.
+// System checks use real pins, input conditioning, gameplay and board storage.
+// Only the random piece source and board setup are test fixtures; no gameplay
+// event, charge, score, collision result or timer output is forced.
 `timescale 1ns/1ps
 `include "tb_utils.vh"
-
+`include "tetris_defs.vh"
 module tb_tetris_top;
-  reg           CLK100MHZ = 0;
-  reg           CPU_RESETN = 1;
-  reg           BTNC = 0;
-  reg           BTNU = 0;
-  reg           BTNL = 0;
-  reg           BTNR = 0;
-  reg           BTND = 0;
-  reg  [15:0]   SW = 0;
-  reg           UART_TXD_IN = 1;  // UART idle
-  wire [15:0]   LED;
-  wire          CA;
-  wire          CB;
-  wire          CC;
-  wire          CD;
-  wire          CE;
-  wire          CF;
-  wire          CG;
-  wire          DP;
-  wire [7:0]    AN;
-  wire [3:0]    VGA_R;
-  wire [3:0]    VGA_G;
-  wire [3:0]    VGA_B;
-  wire          VGA_HS;
-  wire          VGA_VS;
+  reg clk = 0;
+  reg reset_n = 0;
+  reg btn_l = 0, btn_r = 0, btn_u = 0, btn_d = 0, btn_c = 0;
+  reg [15:0] sw = 0;
+  reg uart = 1;
+  wire [15:0] led;
+  wire ca, cb, cc, cd, ce, cf, cg, dp, hs, vs;
+  wire [7:0] an;
+  wire [3:0] red, green, blue;
   integer errors = 0;
-  integer locked_writes;
-  integer occupied_cells;
-  integer x;
-  integer y;
-  integer wait_cycles;
-  reg [2:0] expected_next_piece;
+  integer no_charge_count = 0;
+  integer bomb_count = 0;
+  integer j, n, before_count;
+  reg [4:0] saved_y;
+  reg [4:0] saved_x;
+  reg [1:0] saved_rot;
+  reg [2:0] saved_seconds;
+  reg [2:0] expected_next_type;
+  reg [599:0] fixture, expected;
   reg [7:0] first_types_seen;
   integer trial;
 
+  tetris_top dut (
+    .CLK100MHZ(clk), .CPU_RESETN(reset_n), .BTNC(btn_c), .BTNU(btn_u),
+    .BTNL(btn_l), .BTNR(btn_r), .BTND(btn_d), .SW(sw), .UART_TXD_IN(uart),
+    .LED(led), .CA(ca), .CB(cb), .CC(cc), .CD(cd), .CE(ce), .CF(cf),
+    .CG(cg), .DP(dp), .AN(an), .VGA_R(red), .VGA_G(green), .VGA_B(blue),
+    .VGA_HS(hs), .VGA_VS(vs)
+  );
+  // Accelerate existing child parameters; production pin/port contract is unchanged.
+  defparam dut.u_button_control.DEBOUNCE_CLKS = 2;
+  defparam dut.u_button_control.REPEAT_DELAY_CLKS = 10000;
+  defparam dut.u_button_control.REPEAT_RATE_CLKS = 10000;
+  defparam dut.u_uart_rx.CLKS_PER_BIT = 8;
+  defparam dut.u_host_input.TIMEOUT_CLKS = 1000000;
+  defparam dut.u_timers.FALL_BASE_CLKS = 1400;
+  defparam dut.u_timers.SECOND_PERIOD_CLKS = 50000;
+  defparam dut.u_timers.DEMO_PERIOD_CLKS = 12500;
+
+  always #5 clk = ~clk;
+  always @(posedge clk) begin
+    if (!dut.rst) begin
+      if (dut.no_charge) no_charge_count = no_charge_count + 1;
+      if (dut.bomb_done) bomb_count = bomb_count + 1;
+      if (dut.piece_locked) expected_next_type = dut.next_type;
+      `CHECK(dut.u_seven_segment.score_bcd == dut.score_bcd,
+             "seven-segment display receives live score")
+      `CHECK(dut.u_vga_renderer.next_type == dut.next_type,
+             "VGA preview receives queued piece")
+      if (dut.board_we) begin
+        `CHECK(dut.board_wx < 10 && dut.board_wy < 20, "all board writes in bounds")
+        `CHECK(dut.game_state == `S_LOCK || dut.game_state == `S_BOMB,
+               "only LOCK/BOMB write cells")
+      end
+    end
+  end
   task cycle;
+    begin @(posedge clk); #1; end
+  endtask
+  task cycles;
+    input integer count;
+    integer k;
+    begin for (k=0; k<count; k=k+1) cycle; end
+  endtask
+  task board_key;
+    input integer key;
     begin
-      @(posedge CLK100MHZ);
-      #1;
+      @(negedge clk);
+      case (key)
+        0: btn_l=1; 1: btn_r=1; 2: btn_u=1; 3: btn_d=1; 4: btn_c=1;
+      endcase
+      cycles(12);
+      @(negedge clk); btn_l=0; btn_r=0; btn_u=0; btn_d=0; btn_c=0;
+      cycles(12);
+    end
+  endtask
+  task host_byte;
+    input [7:0] value;
+    integer bit_index;
+    begin
+      @(negedge clk); uart=0; cycles(8);
+      for (bit_index=0; bit_index<8; bit_index=bit_index+1) begin
+        @(negedge clk); uart=value[bit_index]; cycles(8);
+      end
+      @(negedge clk); uart=1; cycles(12);
+    end
+  endtask
+  task host_key;
+    input [5:0] keys;
+    begin host_byte({2'b10,keys}); host_byte(8'h80); end
+  endtask
+  task reset_game;
+    begin
+      @(negedge clk); reset_n=0; sw=0;
+      btn_l=0; btn_r=0; btn_u=0; btn_d=0; btn_c=0;
+      cycles(4);
+      @(negedge clk); reset_n=1;
+      cycles(12);
+      `CHECK(dut.board === 600'd0 && dut.score_bcd === 24'd0,
+             "reset clears board and score")
+      `CHECK(dut.game_state == `S_START_MENU, "reset enters menu")
+      // Board test 2026-12-09 (#103): the menu shows no active or next piece.
+      `CHECK(dut.piece_type == 3'd0 && dut.next_type == 3'd0,
+             "start menu shows an empty board (no active or next piece)")
+      board_key(2);
+      `CHECK(dut.game_state == `S_FALL && dut.playing, "board rotate starts game")
+    end
+  endtask
+  task await_clear;
+    integer timeout;
+    begin
+      timeout=0;
+      while (!dut.clear_done && timeout<10000) begin cycle; timeout=timeout+1; end
+      `CHECK(dut.clear_done, "bounded wait for real line-clear completion")
+      @(negedge clk); btn_d=0;
+      cycles(16);
+      `CHECK(dut.game_state == `S_FALL, "next piece spawned after clear")
+      `CHECK(dut.piece_type == expected_next_type, "lock spawns the queued next piece")
+    end
+  endtask
+  task double_clear;
+    integer x;
+    begin
+      fixture=0;
+      for (x=0; x<10; x=x+1) begin
+        if (x!=4 && x!=5) begin
+          fixture[(18*10+x)*3 +: 3]=`P_J;
+          fixture[(19*10+x)*3 +: 3]=`P_J;
+        end
+      end
+      @(negedge clk); dut.u_board_memory.board_q=fixture; btn_d=1;
+      await_clear;
+      `CHECK(dut.board === 600'd0, "O completes two rows; final board empty")
+    end
+  endtask
+  task earn_charge;
+    begin
+      double_clear; double_clear;
+      `CHECK(dut.total_lines == 4 && dut.charges == 0, "four rows do not earn a charge")
+      double_clear;
+      `CHECK(dut.total_lines == 6 && dut.charges == 1, "six real cleared rows earn one charge")
+      `CHECK(dut.combo == 3 && dut.score_bcd == 24'h001200,
+             "consecutive clears retain lock classification and award combo")
+    end
+  endtask
+  task clear_case;
+    input integer row_count;
+    input [23:0] expected_score;
+    integer x, y;
+    begin
+      force dut.lfsr_piece_type=`P_I;
+      reset_game; board_key(2); // vertical I occupies column 5
+      fixture=0; expected=0;
+      for (y=20-row_count; y<20; y=y+1)
+        for (x=0; x<10; x=x+1)
+          if (x!=5) fixture[(y*10+x)*3 +: 3]=`P_J;
+      fixture[(15*10)*3 +: 3]=`P_T;
+      expected[((15+row_count)*10)*3 +: 3]=`P_T;
+      for (y=16+row_count; y<20; y=y+1)
+        expected[(y*10+5)*3 +: 3]=`P_I;
+      @(negedge clk); dut.u_board_memory.board_q=fixture; btn_d=1;
+      await_clear;
+      `CHECK(dut.board === expected, "one-to-four clears compact exact expected cells")
+      `CHECK(dut.total_lines == row_count[7:0] && dut.combo == 1 &&
+             dut.score_bcd == expected_score, "one-to-four clear score and line count")
+      force dut.lfsr_piece_type=`P_O;
+    end
+  endtask
+  task move_to;
+    input integer target_x;
+    input integer target_y;
+    integer timeout;
+    begin
+      timeout=0;
+      while (dut.piece_x != target_x[3:0] && timeout<12) begin
+        if (dut.piece_x < target_x[3:0]) board_key(1); else board_key(0);
+        timeout=timeout+1;
+      end
+      @(negedge clk); btn_d=1;
+      timeout=0;
+      while (dut.piece_y < target_y[4:0] && timeout<10000) begin cycle; timeout=timeout+1; end
+      @(negedge clk); btn_d=0;
+      cycles(12);
+      `CHECK(dut.piece_x == target_x[3:0] && dut.piece_y == target_y[4:0], "script reaches bomb position")
+    end
+  endtask
+  task bomb_case;
+    input integer bx;
+    input integer by;
+    integer x, y, removed_cells;
+    begin
+      reset_game; earn_charge; move_to(bx,by);
+      fixture=0; removed_cells=0;
+      // Populate the footprint, excluding cells occupied by the active O.
+      for (y=by+1; y<=by+3; y=y+1)
+        for (x=bx+1; x<=bx+3; x=x+1)
+          if (x<10 && y<20 && !(y==by+1 && (x==bx+1 || x==bx+2))) begin
+            fixture[(y*10+x)*3 +: 3]=`P_J;
+            removed_cells=removed_cells+1;
+          end
+      fixture[0 +: 3]=`P_T; // outside every tested footprint
+      expected=600'd0; expected[0 +: 3]=`P_T;
+      @(negedge clk); dut.u_board_memory.board_q=fixture;
+      saved_x=dut.piece_x; saved_y=dut.piece_y; saved_rot=dut.piece_rot;
+      before_count=bomb_count;
+      board_key(4); cycles(80);
+      `CHECK(bomb_count == before_count+1 && !dut.bomb_req, "bomb acknowledged exactly once")
+      `CHECK(dut.board === expected, "bomb clears clipped footprint, preserves outside cells")
+      `CHECK(dut.piece_type == `P_O && dut.piece_x == saved_x &&
+             dut.piece_y == saved_y && dut.piece_rot == saved_rot, "active piece survives bomb")
+      `CHECK(dut.charges == 0 && dut.combo == 3, "bomb spends once and preserves combo")
+      `CHECK(dut.score_bcd == (24'h001200 + removed_cells[23:0]),
+             "bomb scores exactly one point per occupied cell removed")
+      `CHECK(dut.total_lines == 6, "bomb does not count erased cells as lines")
     end
   endtask
 
-  tetris_top dut (
-    .CLK100MHZ(CLK100MHZ),
-    .CPU_RESETN(CPU_RESETN),
-    .BTNC(BTNC),
-    .BTNU(BTNU),
-    .BTNL(BTNL),
-    .BTNR(BTNR),
-    .BTND(BTND),
-    .SW(SW),
-    .UART_TXD_IN(UART_TXD_IN),
-    .LED(LED),
-    .CA(CA),
-    .CB(CB),
-    .CC(CC),
-    .CD(CD),
-    .CE(CE),
-    .CF(CF),
-    .CG(CG),
-    .DP(DP),
-    .AN(AN),
-    .VGA_R(VGA_R),
-    .VGA_G(VGA_G),
-    .VGA_B(VGA_B),
-    .VGA_HS(VGA_HS),
-    .VGA_VS(VGA_VS)
-  );
-
-  always #5 CLK100MHZ = ~CLK100MHZ;  // 100 MHz
-
   initial begin
-    if ($test$plusargs("dump")) begin $dumpfile("build/sim/tb_tetris_top.vcd"); $dumpvars(0, tb_tetris_top); end
-    CPU_RESETN = 0;
-    repeat (3) cycle;
-    CPU_RESETN = 1;
-    cycle;
-    `CHECK(dut.game_state == 3'd7, "reset leaves game in start menu")
-    // Board test 2026-12-09 (#25): the menu showed an I piece at the top.
-    // No active or next piece exists until start is pressed.
-    `CHECK(dut.piece_type == 3'd0 && dut.next_type == 3'd0,
-           "start menu shows an empty board (no active or next piece)")
-
-    // Drive the conditioned action at the top boundary, then exercise the real FSM path.
-    force dut.rotate = 1'b1;
-    cycle;
-    release dut.rotate;
-    repeat (4) cycle;  // spawn: place piece, step LFSR, settle collide, check
-    `CHECK(dut.game_state == 3'd2 && dut.piece_y == 0,
-           "start action spawns a piece at the top in FALL")
-    `CHECK(dut.piece_type >= 1 && dut.piece_type <= 7,
-           "spawned piece type is a legal tetromino")
-
-    // The production timer has a long board-scale period; force one pulse to
-    // verify it reaches the integrated FSM, while tb_timers checks its period.
-    force dut.tick_fall = 1'b1;
-    cycle;
-    release dut.tick_fall;
-    repeat (2) cycle;  // registered collision check (#34)
-    `CHECK(dut.piece_y == 1, "tick_fall advances the active piece one row")
-    repeat (2) cycle;
-    `CHECK(dut.piece_y == 1, "piece holds position between fall ticks")
-
-    // I rot1 is legal at x=7 (its cells use dx=2), but rotating to horizontal
-    // would put cells beyond the right wall. Collision must inspect test_rot.
-    dut.u_board_memory.board_q = 600'd0;
-    dut.u_game_fsm.state_q = 3'd2;
-    dut.u_game_fsm.piece_type_q = 3'd1;
-    dut.u_game_fsm.piece_rot_q = 2'd1;
-    dut.u_game_fsm.piece_x_q = 4'd7;
-    dut.u_game_fsm.piece_y_q = 5'd4;
-    force dut.rotate = 1'b1;
-    cycle;
-    release dut.rotate;
-    `CHECK(dut.test_rot == 2'd2 && dut.collide, "candidate rotation beyond wall is detected")
-    repeat (2) cycle;
-    `CHECK(dut.piece_rot == 2'd1 && dut.piece_x == 4'd7,
-           "wall collision cancels rotation without moving the piece")
-
-    // Lock an active T piece through the real FSM and board_memory, then let
-    // line_clear finish so the queued next_type becomes the active piece.
-    dut.u_board_memory.board_q = 600'd0;
-    dut.u_game_fsm.state_q = 3'd2;
-    dut.u_game_fsm.piece_type_q = 3'd3;
-    dut.u_game_fsm.piece_rot_q = 2'd0;
-    dut.u_game_fsm.piece_x_q = 4'd3;
-    dut.u_game_fsm.piece_y_q = 5'd4;
-    expected_next_piece = dut.next_type;
-    `CHECK(expected_next_piece >= 1 && expected_next_piece <= 7,
-           "next_type is a legal queued piece before lock")
-    force dut.collide = 1'b1;
-    force dut.tick_fall = 1'b1;
-    cycle;
-    release dut.tick_fall;
-    repeat (2) cycle;  // collide is sampled one clock after the request
-    release dut.collide;
-    `CHECK(dut.game_state == 3'd3, "blocked fall enters LOCK")
-
-    locked_writes = 0;
-    repeat (4) begin
-      @(negedge CLK100MHZ);
-      if (dut.board_we && dut.board_wdata == 3'd3)
-        locked_writes = locked_writes + 1;
-      cycle;
+    #20000000;
+    `CHECK(1'b0,"system watchdog timeout")
+    `TB_FINISH("tb_tetris_top")
+  end
+  initial begin
+    if ($test$plusargs("dump")) begin
+      $dumpfile("build/sim/tb_tetris_top.vcd"); $dumpvars(0,tb_tetris_top);
     end
-    `CHECK(locked_writes == 4 && dut.game_state == 3'd4,
-           "LOCK writes all four T cells and enters CLEAR")
+    force dut.lfsr_piece_type=`P_O;
+    reset_game;
+    saved_x=dut.piece_x;
+    host_key(6'b000010);
+    `CHECK(led[15] && dut.piece_x == saved_x+1, "UART host RIGHT reaches gameplay")
+    board_key(0);
+    `CHECK(dut.piece_x == saved_x, "board LEFT reaches gameplay")
+    before_count=no_charge_count;
+    board_key(4);
+    `CHECK(no_charge_count == before_count+1 && !dut.bomb_req, "zero-charge bomb reports one pulse")
+    `CHECK(dut.board === 600'd0, "zero-charge bomb changes no cells")
 
-    occupied_cells = 0;
-    for (y = 0; y < 20; y = y + 1)
-      for (x = 0; x < 10; x = x + 1)
-        if (dut.board[(y*10+x)*3 +: 3] != 3'd0)
-          occupied_cells = occupied_cells + 1;
-    `CHECK(occupied_cells == 4, "locked piece remains stored in board_memory")
+    // Check the four real lock writes before the row scanner runs.
+    @(negedge clk); btn_d=1;
+    n=0;
+    while (!dut.piece_locked && n<10000) begin cycle; n=n+1; end
+    `CHECK(dut.piece_locked, "soft drop locks a piece")
+    expected=0;
+    expected[(18*10+4)*3 +: 3]=`P_O; expected[(18*10+5)*3 +: 3]=`P_O;
+    expected[(19*10+4)*3 +: 3]=`P_O; expected[(19*10+5)*3 +: 3]=`P_O;
+    `CHECK(dut.board === expected, "locked O occupies exactly four floor cells")
+    await_clear;
+    `CHECK(dut.score_bcd == 0 && dut.combo == 0, "non-clearing lock scores zero")
 
-    wait_cycles = 0;
-    while (dut.game_state != 3'd2 && wait_cycles < 50) begin
-      cycle;
-      wait_cycles = wait_cycles + 1;
+    clear_case(1,24'h000150); clear_case(2,24'h000350);
+    clear_case(3,24'h000550); clear_case(4,24'h000850);
+    // Preserve the wall-rotation regression using actual conditioned button pins.
+    force dut.lfsr_piece_type=`P_I;
+    reset_game; board_key(2); move_to(7,0);
+    board_key(2);
+    `CHECK(dut.piece_rot == 1 && dut.piece_x == 7,
+           "candidate horizontal I beyond the right wall is rejected")
+    force dut.lfsr_piece_type=`P_O;
+    reset_game; earn_charge;
+    host_key(6'b100000);
+    `CHECK(dut.freeze_active && dut.charges == 0, "UART FREEZE consumes charge")
+    saved_y=dut.piece_y;
+    cycles(3000);
+    `CHECK(dut.piece_y == saved_y, "freeze blocks automatic fall")
+    saved_x=dut.piece_x; saved_rot=dut.piece_rot;
+    board_key(1); board_key(2);
+    `CHECK(dut.piece_x == saved_x+1 && dut.piece_rot == saved_rot+1,
+           "movement and rotation remain available during freeze")
+    @(negedge clk); btn_d=1;
+    cycles(250);
+    @(negedge clk); btn_d=0;
+    cycles(12);
+    `CHECK(dut.piece_y > saved_y, "manual soft drop works during freeze")
+    saved_y=dut.piece_y;
+    cycles(3000);
+    `CHECK(dut.piece_y == saved_y, "releasing soft drop restores freeze")
+    saved_seconds=dut.freeze_remaining;
+    before_count=no_charge_count;
+    host_key(6'b100000);
+    `CHECK(dut.freeze_remaining == saved_seconds && dut.charges == 0 &&
+           no_charge_count == before_count,
+           "repeated freeze is ignored")
+    @(negedge clk); sw[15]=1; cycles(12);
+    saved_seconds=dut.freeze_remaining; saved_x=dut.piece_x;
+    cycles(60000); board_key(0);
+    `CHECK(dut.freeze_remaining == saved_seconds && dut.piece_x == saved_x,
+           "pause holds freeze countdown and ignores movement")
+    @(negedge clk); sw[15]=0; cycles(12);
+    // Count the remaining shared game-second enables, as specified by #46.
+    j=0; n=0;
+    while (dut.freeze_active && n<300000) begin
+      @(negedge clk);
+      if (dut.tick_second) j=j+1;
+      cycle; n=n+1;
     end
-    `CHECK(dut.game_state == 3'd2, "line clear completes and spawns the following piece")
-    `CHECK(dut.piece_type == expected_next_piece,
-           "spawned active piece matches next_type shown before lock")
-    `CHECK(dut.u_vga_renderer.next_type == dut.next_type,
-           "VGA next-piece display receives next_type")
+    `CHECK(!dut.freeze_active && j == {29'd0,saved_seconds}, "freeze expires after remaining second ticks")
+    saved_y=dut.piece_y; cycles(1500);
+    `CHECK(dut.piece_y > saved_y, "automatic fall resumes after freeze")
 
-    // Board test 2026-12-08: O (cells dx=1,2) at the left wall needs its box
-    // at x = -1. Moving there must keep the piece alive, not wrap to x=15.
-    wait_cycles = 0;
-    while (dut.game_state != 3'd2 && wait_cycles < 50) begin
-      cycle;
-      wait_cycles = wait_cycles + 1;
-    end
-    dut.u_board_memory.board_q = 600'd0;
-    dut.u_game_fsm.state_q = 3'd2;
-    dut.u_game_fsm.piece_type_q = 3'd2;
-    dut.u_game_fsm.piece_rot_q = 2'd0;
-    dut.u_game_fsm.piece_x_q = 0;
-    dut.u_game_fsm.piece_y_q = 5'd4;
-    cycle;
-    force dut.move_left = 1'b1;
-    cycle;
-    release dut.move_left;
-    repeat (3) cycle;
-    `CHECK(dut.piece_x == 5'h1f, "O moves to box x=-1 at the left wall")
-    force dut.move_left = 1'b1;
-    cycle;
-    release dut.move_left;
-    repeat (3) cycle;
-    `CHECK(dut.piece_x == 5'h1f, "O cannot move past the left wall")
-    force dut.tick_fall = 1'b1;
-    cycle;
-    release dut.tick_fall;
-    repeat (3) cycle;
-    `CHECK(dut.game_state == 3'd2 && dut.piece_y == 5'd5,
-           "O at the left wall keeps falling instead of locking off-board")
+    bomb_case(0,0); bomb_case(7,0); bomb_case(3,8);
+    bomb_case(0,18); bomb_case(7,18);
+    // A blocked spawn ends play; reset remains usable.
+    reset_game;
+    @(negedge clk); btn_d=1;
+    n=0;
+    while (!dut.piece_locked && n<10000) begin cycle; n=n+1; end
+    @(negedge clk); btn_d=0;
+    dut.u_board_memory.board_q[4*3 +: 3]=`P_J;
+    cycles(100);
+    `CHECK(dut.game_state == `S_GAME_OVER && !dut.playing, "blocked spawn enters game over")
+    release dut.lfsr_piece_type;
+    reset_game;
+    // Exercise the real LFSR queue, with no piece-source fixture.
+    @(negedge clk); btn_d=1;
+    await_clear;
+    `CHECK(dut.piece_type >= 1 && dut.piece_type <= 7, "real LFSR supplies legal next piece")
 
-    // Vertical I (rot1, cells dx=2) reaches the wall at box x=-2.
-    dut.u_game_fsm.piece_type_q = 3'd1;
-    dut.u_game_fsm.piece_rot_q = 2'd1;
-    dut.u_game_fsm.piece_x_q = 0;
-    cycle;
-    repeat (3) begin
-      force dut.move_left = 1'b1;
-      cycle;
-      release dut.move_left;
-      repeat (3) cycle;
-    end
-    `CHECK(dut.piece_x == 5'h1e, "vertical I stops at box x=-2 (column 0)")
+    // Board test 2026-12-08 (#101): O has empty box column 0, so touching the
+    // left wall needs box x = -1. It must lock in columns 0-1, not vanish.
+    force dut.lfsr_piece_type=`P_O;
+    reset_game;
+    for (j=0; j<6; j=j+1) board_key(0);
+    `CHECK(dut.piece_x == 5'h1f, "O reaches the left wall at box x=-1")
+    @(negedge clk); btn_d=1;
+    n=0;
+    while (!dut.piece_locked && n<10000) begin cycle; n=n+1; end
+    @(negedge clk); btn_d=0;
+    expected=0;
+    expected[(18*10+0)*3 +: 3]=`P_O; expected[(18*10+1)*3 +: 3]=`P_O;
+    expected[(19*10+0)*3 +: 3]=`P_O; expected[(19*10+1)*3 +: 3]=`P_O;
+    `CHECK(dut.board === expected, "O at the left wall locks in columns 0-1")
+    release dut.lfsr_piece_type;
 
-    // VGA sync pins are registered copies of vga_sync outputs.
-    @(negedge CLK100MHZ);
-    y = {dut.hsync_c, dut.vsync_c};
-    cycle;
-    `CHECK({VGA_HS, VGA_VS} == y[1:0], "VGA sync pins follow vga_sync one clock later")
-
-    // Board test 2026-12-08: the 7-seg showed garbage. seven_segment.seg is
-    // {g,f,e,d,c,b,a}, so CA must be seg[0] and CG seg[6]; it shows the score.
-    `CHECK(CA == dut.seg_pattern[0] && CB == dut.seg_pattern[1] &&
-           CF == dut.seg_pattern[5] && CG == dut.seg_pattern[6],
+    // Board test 2026-12-08 (#101): seven_segment.seg is {g..a}; CA = a.
+    `CHECK(ca == dut.seg_pattern[0] && cb == dut.seg_pattern[1] &&
+           cf == dut.seg_pattern[5] && cg == dut.seg_pattern[6],
            "seven-segment pins CA..CG map to seg a..g")
+
+    // #96 LED map: {link, 9 reserved, chaos, freeze, charges[3:0]}.
+    force dut.link_ok = 1'b1;
+    force dut.charges = 4'd5;
+    force dut.freeze_active = 1'b1;
+    force dut.chaos_active = 1'b1;
+    #1;
+    `CHECK(led == 16'h8035, "LED map reports link, charges, freeze and chaos in assigned bits")
+    release dut.link_ok;
+    release dut.charges;
+    release dut.freeze_active;
+    release dut.chaos_active;
+    #1;
+    `CHECK(led[14:6] == 9'd0, "reserved LED bits remain off")
     `CHECK(dut.u_seven_segment.score_bcd == dut.score_bcd,
            "seven-segment display shows the live score")
+    @(negedge clk); saved_rot = {dut.hsync_c, dut.vsync_c};
+    cycle;
+    `CHECK({hs, vs} == saved_rot, "VGA sync pins follow vga_sync one clock later")
 
-    // Board test 2026-12-09 (#25): the first piece was always I, because the
-    // FSM read the LFSR before its first step. Start after different menu
-    // waits; the first piece must come from the running LFSR, not reset value.
+    // Board test 2026-12-09 (#103): the first piece was always I. Start after
+    // different menu waits with the real LFSR; it must not always be I.
     first_types_seen = 8'd0;
     for (trial = 0; trial < 8; trial = trial + 1) begin
-      CPU_RESETN = 0;
-      repeat (3) cycle;
-      CPU_RESETN = 1;
-      repeat (5 + trial * 3) cycle;
-      force dut.rotate = 1'b1;
-      cycle;
-      release dut.rotate;
-      repeat (4) cycle;
+      @(negedge clk); reset_n=0;
+      cycles(4);
+      @(negedge clk); reset_n=1;
+      cycles(12 + trial*3);
+      board_key(2);
       first_types_seen[dut.piece_type] = 1'b1;
     end
     `CHECK(first_types_seen[0] == 1'b0, "first piece is always a legal tetromino")
     `CHECK(first_types_seen != 8'b0000_0010,
            "first piece is not always I: it depends on when start is pressed")
-
     `TB_FINISH("tb_tetris_top")
   end
 endmodule

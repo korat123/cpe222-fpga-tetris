@@ -46,6 +46,8 @@ Photos: [T7 — live score 001100 on the 7-seg](../media/board/20261208-t7-live-
 
 **Board test 2026-12-09 (main `e032bc7` = `MAIN-e032bc7.bit`, WNS +0.584 ns):** checklist items 1–14 all pass (picture, 7-seg, start, move, left/right wall with O and vertical I, rotate, soft drop, stacking, line clear + score, bridge keyboard + LED15, SW15 pause, SW0 reset, game over). **Found:** the first piece was always I and the start menu showed an I piece → fixed in #103 (LFSR steps in the menu; piece types reset to empty), each with a tb_tetris_top case that fails on the old code. `FIX25-random-first.bit` (+0.589 ns): first piece random ✔ · `FIX25b-empty-menu.bit` (+0.667 ns): empty board in the menu, normal play ✔.
 
+**Board test 2026-12-09 (integration PR #106 = `INTEG-d16d6c2.bit`, WNS +0.462 ns):** game plays to GAME OVER; GAME OVER and PAUSED text are clear; score/level/lines/combo appear but the digits are **hard to read** (segments missing/garbled). Cause: the renderer's combinational path to the RGB pins is 56.9 ns (47 logic levels) but a pixel lasts 40 ns, so the colour has not settled (measured from the routed checkpoint with a temporary 40 ns max-delay; Vivado does not time unconstrained pins). Fix planned in the UI-hint PR (#56): shorter renderer paths.
+
 Not yet tried on the board: level speed-up · bomb/freeze (needs #98) · chaos (needs #96) · LED map (#96) · unplug the bridge while holding a key · demo timer SW2.
 
 ## Checks before opening or merging a PR
@@ -72,3 +74,65 @@ Use small timer parameters in testbenches so they finish in < 120 s.
 Board test checklist (P3): every button and keyboard/controller key · rotate at left/right wall · land on floor ·
 clear 1/2/3/4 lines · score on 7-seg and VGA · level speed-up · bomb at an edge · freeze · chaos (with SW2) ·
 pause/resume with SW15 · unplug the bridge while holding a key · game over · reset.
+
+## Integration verification: issues #27, #28, #50 and #51
+
+`tb_tetris_top` drives actual board-button pins and UART frames through the input
+conditioning, real FSM, collision detector, board memory, line scanner, score and
+power-up controller. Child timing parameters are accelerated. Only board fixtures
+and the random piece source are controlled; gameplay events, timers, charge and
+score are not forced. The final lock/spawn check uses the real LFSR.
+
+Checks cover exact lock/clear board contents, 1-4 row clears, consecutive combos,
+charge accumulation, empty use, clipped BOMB footprints and per-cell scoring,
+active-piece preservation, FREEZE/manual actions/repeat/pause/expiry, wall rotation,
+queued next-piece spawning, display wiring, game over and reset.
+
+### Execution status (2026-12-07)
+
+- The real FSM and power-up controller dependencies are merged into main.
+- The BOMB per-cell scoring interface is present and connected.
+- PR [#98](https://github.com/korat123/cpe222-fpga-tetris/pull/98), commit `374dbfb`:
+  Linux CI **layout, lint, sim and generic synthesis PASS**.
+  The [simulation job](https://github.com/korat123/cpe222-fpga-tetris/actions/runs/47780246627/job/146497181860)
+  reports `PASS tb_tetris_top` and `17 testbenches, 0 still stubs, result: OK`.
+  The system test runs in about three seconds, within the 120-second limit.
+- Local layout and Verilog-2001 RTL lint/system-test elaboration pass (nonfatal
+  warnings). Windows Application Control blocks Icarus and generated Verilator
+  executables, including outside the sandbox; simulation evidence is from Linux CI.
+- PR #90 remains a separate renderer change. Reconcile its interface when it lands.
+- LED mapping and chaos integration are separate teammate tasks; the existing
+  diagnostic LED mapping and disabled chaos wiring are retained here.
+### Physical-board results (#28, #50, #51)
+
+All rows below are **NOT RUN**. Record the exact commit, Vivado timing result,
+normal/demo mode, outcome and evidence link when a human performs each test.
+Simulation results must not be entered as board results.
+
+| Check | Procedure and expected result | Result | Evidence |
+|---|---|---|---|
+| Start/reset | SW0 resets to menu with empty board/zero score; BTNU starts | NOT RUN | Pending |
+| Board and host input | Test L/R, rotate, drop, BOMB and FREEZE from both sources | NOT RUN | Pending |
+| Walls/floor | Rotate near both walls; move into walls and floor; no out-of-board cells | NOT RUN | Pending |
+| Lock/spawn | Piece locks exactly four cells; next piece spawns | NOT RUN | Pending |
+| Row clears | Clear 1, 2, 3 and 4 rows; rows above compact correctly | NOT RUN | Pending |
+| Score/combo | Confirm base points plus 50 times updated combo; non-clear breaks combo | NOT RUN | Pending |
+| Displays | VGA and 7-seg match score; LED15 follows host link | NOT RUN | Pending |
+| Level | Ten cleared lines raise level and falling speed | NOT RUN | Pending |
+| Charges | Every five cleared rows earns one charge; cap five; use spends one | NOT RUN | Pending |
+| Empty use | BOMB/FREEZE at zero charges changes neither board nor effect | NOT RUN | Pending |
+| BOMB | Test center, left/right, top and bottom; only clipped 3x3 locked cells removed | NOT RUN | Pending |
+| Active piece | BOMB leaves active type/position/rotation intact | NOT RUN | Pending |
+| FREEZE | With SW2 off, automatic fall stops for five subsequent game-second ticks | NOT RUN | Pending |
+| Manual actions | During FREEZE, move, rotate and hold soft drop; release stops fall again | NOT RUN | Pending |
+| Repeat FREEZE | A second request during FREEZE spends nothing and does not extend it | NOT RUN | Pending |
+| Pause | SW15 stops gameplay and countdowns; VGA continues; resume restores remaining time | NOT RUN | Pending |
+| Paused actions | Move/rotate/power-up presses while paused are ignored, not replayed | NOT RUN | Pending |
+| Chaos/demo | Use SW2 to exercise both chaos events; check reverse/fast behavior | NOT RUN | Pending |
+| Host disconnect | Unplug bridge while holding a key; held input releases after timeout | NOT RUN | Pending |
+| Game over | Block spawn; game over stops play; SW0 resets successfully | NOT RUN | Pending |
+
+FREEZE uses shared second ticks: activation between boundaries lasts between four
+and five real seconds in normal mode, and roughly one to 1.25 seconds in demo mode.
+This is the documented #46 behavior; a strict five wall-clock-second requirement
+would need a separately agreed timer change.

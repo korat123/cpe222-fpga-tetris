@@ -102,6 +102,11 @@ module tetris_top (
   wire [23:0] score_bcd;
   wire [7:0] total_lines;
   wire [3:0] combo;
+  wire chaos_reverse;
+  wire chaos_fast;
+  wire [4:0] chaos_countdown;
+  wire [2:0] chaos_remaining;
+  wire chaos_active;
   wire [599:0] board;
   wire [2:0] game_state;
   wire playing;
@@ -132,15 +137,53 @@ module tetris_top (
   wire [4:0] clear_shift_row;
   wire clear_shift_req;
   wire [2:0] lines_cleared;
+  wire [3:0] charges;
+  wire bomb_req;
+  wire freeze_active;
+  wire [2:0] freeze_remaining;
+  wire no_charge;
+  reg lock_pending_q;
+
+  // The row scanner finishes after the FSM's lock pulse. Present both events
+  // together to score_combo, while keeping post-bomb scans out of the combo.
+  always @(posedge CLK100MHZ) begin
+    if (rst)
+      lock_pending_q <= 1'b0;
+    else if (piece_locked)
+      lock_pending_q <= 1'b1;
+    else if (clear_done)
+      lock_pending_q <= 1'b0;
+  end
+
+  powerup_controller u_powerup_controller (
+    .clk              (CLK100MHZ),
+    .rst              (rst),
+    .tick_second      (tick_second && !pause),
+    .playing          (playing),
+    .pause            (pause),
+    .clear_done       (clear_done),
+    .lines_cleared    (lines_cleared),
+    .use_bomb         (use_bomb),
+    .use_freeze       (use_freeze),
+    .bomb_done        (bomb_done),
+    .charges          (charges),
+    .bomb_req         (bomb_req),
+    .freeze_active    (freeze_active),
+    .freeze_remaining (freeze_remaining),
+    .no_charge        (no_charge)
+  );
+
+  assign chaos_active = chaos_reverse | chaos_fast;
 
   timers u_timers (
     .clk           (CLK100MHZ),
     .rst           (rst),
     .level         (level),
     .soft_drop     (soft_drop),
-    .freeze_active (1'b0),
-    .chaos_fast    (1'b0),
-    .pause         (pause),
+    // Soft drop is a manual action and remains available during FREEZE.
+    .freeze_active (freeze_active && !soft_drop),
+    .chaos_fast    (chaos_fast),
+    .pause         (pause || !playing),
     .demo_mode     (demo_mode),
     .tick_pixel    (tick_pixel),
     .tick_fall     (tick_fall),
@@ -191,13 +234,14 @@ module tetris_top (
     .rst              (rst),
     .move_left        (move_left),
     .move_right       (move_right),
-    .rotate           (rotate),
+    .rotate           (rotate && !pause),
     .pause            (pause),
-    .chaos_reverse    (1'b0),
-    .tick_fall        (tick_fall),
+    .chaos_reverse    (chaos_reverse),
+    // Discard an already registered tick when pause/FREEZE takes effect.
+    .tick_fall        (tick_fall && !pause && (!freeze_active || soft_drop)),
     .collide          (collide),
     .new_type         (lfsr_piece_type),
-    .bomb_req         (1'b0),
+    .bomb_req         (bomb_req),
     .clear_shift_req  (clear_shift_req),
     .clear_shift_row  (clear_shift_row),
     .clear_done       (clear_done),
@@ -242,12 +286,24 @@ module tetris_top (
     .rst              (rst),
     .clear_done       (clear_done),
     .lines_cleared    (lines_cleared),
-    .piece_locked     (piece_locked),
+    .piece_locked     (clear_done && (lock_pending_q || piece_locked)),
     .bomb_cell_removed(bomb_cell_removed),
     .score_bcd        (score_bcd),
     .lines            (total_lines),
     .level            (level),
     .combo            (combo)
+  );
+
+  chaos_controller u_chaos_controller (
+    .clk             (CLK100MHZ),
+    .rst             (rst),
+    .tick_second     (tick_second),
+    .playing         (playing),
+    .rand_bits       (rand_bits),
+    .chaos_reverse   (chaos_reverse),
+    .chaos_fast      (chaos_fast),
+    .chaos_countdown (chaos_countdown),
+    .chaos_remaining (chaos_remaining)
   );
 
   // ------------------------------------------------------------
@@ -292,16 +348,17 @@ module tetris_top (
     .piece_y         (piece_y),
     .score_bcd       (score_bcd),
     .level           (level),
+    .lines           (total_lines),
     .combo            (combo),
     .game_state      (game_state),
-    .charges         (4'd0),
-    .select_level    (1'b0),
-    .freeze_active   (1'b0),
-    .freeze_remaining(3'd0),
-    .chaos_reverse   (1'b0),
-    .chaos_fast      (1'b0),
-    .chaos_countdown (5'd0),
-    .chaos_remaining (3'd0),
+    .charges         (charges),
+    .select_level    (select_powerup),
+    .freeze_active   (freeze_active),
+    .freeze_remaining(freeze_remaining),
+    .chaos_reverse   (chaos_reverse),
+    .chaos_fast      (chaos_fast),
+    .chaos_countdown (chaos_countdown),
+    .chaos_remaining (chaos_remaining),
     .paused          (pause),
 
     .vga_r           (vga_r_c),
@@ -332,24 +389,7 @@ module tetris_top (
   assign VGA_HS = vga_hs_q;
   assign VGA_VS = vga_vs_q;
 
-  // P2 diagnostics: LEDs[14:6] count accepted input actions; LED[5:0]
-  // mirror host key bits {FREEZE, BOMB, SOFT_DROP, ROTATE, RIGHT, LEFT}.
-  reg [8:0] press_count_q;
-  reg soft_drop_d;
-  wire input_action = move_left | move_right | rotate | use_bomb | use_freeze |
-                      (soft_drop & ~soft_drop_d);
-
-  always @(posedge CLK100MHZ) begin
-    if (rst) begin
-      press_count_q <= 9'd0;
-      soft_drop_d <= 1'b0;
-    end else begin
-      soft_drop_d <= soft_drop;
-      if (input_action) press_count_q <= press_count_q + 9'd1;
-    end
-  end
-
-  assign LED = {link_ok, press_count_q, host_keys};
+  assign LED = {link_ok, 9'b0, chaos_active, freeze_active, charges};
 
   // Show the live game score on the board's seven-segment display.
   wire [7:0] seg_an;
