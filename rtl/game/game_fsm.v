@@ -194,6 +194,9 @@ module game_fsm (
         end
 
         `S_START_MENU: begin
+          // Keep the LFSR output moving while waiting, so the first piece
+          // depends on when start is pressed, not the reset value (#25).
+          lfsr_step_q <= 1'b1;
           if (rotate) begin
             piece_type_q <= legal_piece_type(new_type);
             piece_rot_q <= 2'd0;

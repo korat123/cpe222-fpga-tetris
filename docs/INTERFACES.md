@@ -217,7 +217,7 @@ one clock. `chaos_fast` halves the resulting interval, also clamped to one clock
 | input | 1 | `rst` | sync, active-high |
 | input | 1 | `seed_load` | 1-cycle pulse |
 | input | [15:0] | `seed` | from free-running counter at start |
-| input | 1 | `step` | 1-cycle pulse: next piece |
+| input | 1 | `step` | 1 = advance `piece_type`: 1-cycle pulse per spawn, held high in the start menu |
 | output | [2:0] | `piece_type` | always 1-7 |
 | output | [1:0] | `rand_bits` | free-running random bits for chaos_controller |
 
@@ -311,7 +311,7 @@ Controller ordering (no port changes):
 | output | 1 | `piece_locked` | 1-cycle pulse per locked piece (score_combo) |
 | output | 1 | `bomb_done` | 1-cycle pulse to powerup_controller |
 | output | 1 | `bomb_cell_removed` | 1-cycle pulse for each occupied in-board cell cleared by the bomb; connect to score_combo |
-| output | 1 | `lfsr_step` | 1-cycle pulse |
+| output | 1 | `lfsr_step` | 1-cycle pulse per spawn; held high in `S_START_MENU` so the first piece depends on when start is pressed (#25) |
 
 ## `line_clear` — `rtl/game/line_clear.v` — owner: Korat
 
