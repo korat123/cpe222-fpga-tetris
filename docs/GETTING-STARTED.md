@@ -13,7 +13,7 @@ The team rules are in [AGENTS.md](../AGENTS.md) and the step-by-step issue → b
   - **Power-up charges:** every 5 cleared lines give 1 charge.
   - **BOMB:** clears the locked cells in a 3×3 area around the falling piece.
   - **FREEZE:** stops automatic falling for 5 s (you can still move and rotate).
-  - **CHAOS event:** every 30 s, for 5 s, either left/right are swapped or pieces fall twice as fast.
+  - **CHAOS event:** 30 s after the last one ends (25 / 20 s from level 5 / 10), for 5-7 s, either left/right are swapped or pieces fall twice as fast.
   - **COMBO:** clearing lines with several pieces in a row gives a bonus.
   - **Demo timer (SW2):** makes the chaos/freeze timers short so we can show them quickly at the demo.
 - How to play: a laptop keyboard or game controller through `scripts/host/bridge.py` (it sends the held

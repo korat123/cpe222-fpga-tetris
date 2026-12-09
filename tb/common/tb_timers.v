@@ -108,14 +108,19 @@ module tb_timers;
     // Soft drop: 50 ms (base / 20), or the level period if that is faster.
     check_period(4'd1,  1'b1, 1'b0,   50, "soft drop at level 1 = base / 20");
     check_period(4'd15, 1'b1, 1'b0,    7, "soft drop never slower than the level");
-    // CHAOS fast halves whatever period applies.
+    // CHAOS fast halves the period, but never below the soft drop rate (base / 20), and never
+    // slows a level that is already faster than that (high levels would fall at once).
     check_period(4'd2,  1'b0, 1'b1,  396, "chaos fast halves level 2");
-    check_period(4'd1,  1'b1, 1'b1,   25, "chaos fast halves soft drop");
+    check_period(4'd8,  1'b0, 1'b1,   67, "chaos fast halves level 8 (135 -> 67)");
+    check_period(4'd9,  1'b0, 1'b1,   50, "chaos fast at level 9 stops at the soft drop rate");
+    check_period(4'd12, 1'b0, 1'b1,   28, "chaos fast keeps level 12 as it is");
+    check_period(4'd15, 1'b0, 1'b1,    7, "chaos fast keeps level 15 as it is");
+    check_period(4'd1,  1'b1, 1'b1,   50, "chaos fast + soft drop = soft drop rate");
 
-    // Freeze and pause hold the fall counter (period 25: soft drop + chaos).
-    level = 4'd1; soft_drop = 1; chaos_fast = 1;
+    // Freeze and pause hold the fall counter (period 50: soft drop).
+    level = 4'd1; soft_drop = 1; chaos_fast = 0;
     reset_timers;
-    for (i = 1; i <= 25; i = i + 1) cycle;
+    for (i = 1; i <= 50; i = i + 1) cycle;
     `CHECK(tick_fall, "fast period ticks before freeze test")
     freeze_active = 1;
     repeat (40) begin
@@ -123,9 +128,9 @@ module tb_timers;
       `CHECK(!tick_fall, "freeze gates gravity ticks")
     end
     freeze_active = 0;
-    for (i = 1; i <= 25; i = i + 1) begin
+    for (i = 1; i <= 50; i = i + 1) begin
       cycle;
-      if (i < 25) `CHECK(!tick_fall, "freeze resumes the held fall counter")
+      if (i < 50) `CHECK(!tick_fall, "freeze resumes the held fall counter")
     end
     `CHECK(tick_fall, "fall resumes after freeze is removed")
 
@@ -135,9 +140,9 @@ module tb_timers;
       `CHECK(!tick_fall, "pause gates gravity ticks")
     end
     pause = 0;
-    for (i = 1; i <= 25; i = i + 1) begin
+    for (i = 1; i <= 50; i = i + 1) begin
       cycle;
-      if (i < 25) `CHECK(!tick_fall, "pause resumes the held fall counter")
+      if (i < 50) `CHECK(!tick_fall, "pause resumes the held fall counter")
     end
     `CHECK(tick_fall, "fall resumes after pause is removed")
     soft_drop = 0; chaos_fast = 0;

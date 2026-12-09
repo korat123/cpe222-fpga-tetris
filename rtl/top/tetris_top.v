@@ -472,14 +472,17 @@ module tetris_top #(
     .combo            (combo)
   );
 
+  // Held in reset in the main menu, so the first CHAOS wait uses the SETTINGS and START LEVEL
+  // chosen there (play test 2026-12-09), not the ones of the menu-entry reset.
   chaos_controller u_chaos_controller (
     .clk             (CLK100MHZ),
-    .rst             (rst),
+    .rst             (rst | (game_state == `S_START_MENU)),
     .tick_second     (tick_second),
     .playing         (playing),
     .rand_bits       (rand_bits),
     .chaos_en        (set_chaos != 2'd0),
     .chaos_hard      (set_chaos == 2'd2),
+    .level           (level),
     .chaos_reverse   (chaos_reverse),
     .chaos_fast      (chaos_fast),
     .chaos_countdown (chaos_countdown),

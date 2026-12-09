@@ -93,7 +93,7 @@ When freeze overlaps double-speed chaos, freeze takes priority for automatic fal
 
 ## Pause (decided)
 - SW15 = pause (ON paused, OFF running). `button_control` synchronizes + debounces it → `pause_level`.
-- Pause gates game enables only: `tick_fall`, `tick_second` (so the chaos 30 s countdown, the chaos 5 s
+- Pause gates game enables only: `tick_fall`, `tick_second` (so the chaos countdown, the chaos
   effect and the freeze 5 s timer stop too). **Never** `clk`, `tick_pixel` or VGA.
 - `game_fsm` pauses only in `S_FALL`; LOCK / CLEAR / bomb finish first.
 - While paused, all action pulses (move, rotate, bomb, freeze) are ignored and not queued.
