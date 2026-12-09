@@ -31,7 +31,8 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 - BOMB (board test 2026-12-09): the falling piece turns into a 1-cell bomb at its centre cell
   (box cell (1,1); an upright I uses (2,1), rot 2 I (1,2)). The player moves it left/right and
   soft-drops it; rotate does nothing. When it cannot fall any more it explodes: the 3×3 centre is
-  the cell it landed on (or its own cell on the floor), clipped at board edges. Then the same
+  the cell it landed on, i.e. the cell below the bomb (or the bomb's own cell on the floor), clipped
+  at board edges. The P5 bomb ghost outlines the same 3×3 (centre `ghost_y + 1`, or row 19). Then the same
   piece respawns at the spawn point (rot 0, NEXT unchanged; blocked spawn = game over).
   `bomb_done` pulses when the blast ends, so a second BOMB press while the bomb falls is ignored
   and spends nothing. After bomb writes, run line clear again. Only full
@@ -252,6 +253,10 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | 1 | `menu_sel` | from menu_control: arrow on the upper (0) or lower (1) option of the menu / game over screen |
 | input | [23:0] | `high_bcd` | from menu_control: HIGH line on the game over screen |
 | input | 1 | `new_record` | from menu_control: HIGH in yellow and the NEW RECORD line |
+| input | [4:0] | `ghost_y` | from ghost_piece: box top where the piece lands; drawn as a 2 px outline in the piece colour on empty cells (bomb: red outline on the 3×3 it would clear, over locked cells too), only in `S_FALL` |
+| input | 1 | `ghost_valid` | from ghost_piece: 1 = draw the ghost (0 when `GHOST_EN` = 0) |
+| input | [19:0] | `anim_rows` | from clear_anim: bit y = row y is vanishing (0 when `CLEAR_ANIM_EN` = 0) |
+| input | [2:0] | `anim_step` | from clear_anim: at step k the cells with ring < k are drawn empty (ring 0 = columns 4,5 … ring 4 = columns 0,9) |
 | output | [3:0] | `vga_r` | registered; colour of `pixel_x`/`pixel_y` appears 4 clocks later (one pixel after HS/VS) |
 | output | [3:0] | `vga_g` |  |
 | output | [3:0] | `vga_b` |  |
@@ -467,9 +472,56 @@ as soon as the FSM is back in the menu.
 | output | 1 | `menu_move` | 1-clock pulse: arrow moved (host_status UI sound) |
 | output | 1 | `menu_select` | 1-clock pulse: option picked (host_status UI sound) |
 
+## `ghost_piece` — `rtl/features/ghost_piece.v` — owner: Korat (optional P5, #58)
+
+Where the falling piece would land. One shared tetromino + collision tests y+1, y+2, … one row every
+2 clocks (≤ ~45 clocks a scan); scans repeat, so a board change shows one scan later. A change of the
+piece restarts the scan and clears `ghost_valid` until it ends. A bomb is tested as one cell.
+
+| Dir | Width | Port | Meaning |
+|---|---|---|---|
+| input | 1 | `clk` | 100 MHz system clock |
+| input | 1 | `rst` | sync, active-high (game reset) |
+| input | [2:0] | `piece_type` | from game_fsm, 0 = none |
+| input | [1:0] | `piece_rot` | from game_fsm |
+| input | [4:0] | `piece_x` | from game_fsm, signed box x |
+| input | [4:0] | `piece_y` | from game_fsm |
+| input | 1 | `bomb_active` | from game_fsm: the piece is a 1-cell bomb |
+| input | [599:0] | `board` | from board_memory |
+| output | [4:0] | `ghost_y` | landing box top, valid with `ghost_valid` |
+| output | 1 | `ghost_valid` | 1 = `ghost_y` belongs to the current piece |
+
+## `clear_anim` — `rtl/features/clear_anim.v` — owner: Korat (optional P5, #60)
+
+Holds the line clear while the full rows vanish from the middle out. Sits between
+`game_fsm.start_clear` and `line_clear.start`; game_fsm already waits in `S_CLEAR` for `clear_done`.
+No full row → `start_out` the next clock (plain lock and bomb are not delayed). The clear sound still
+plays at `clear_done`, when the rows really go.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `STEP_CLKS` | 3_750_000 | clocks per step; 8 steps = 0.3 s |
+
+| Dir | Width | Port | Meaning |
+|---|---|---|---|
+| input | 1 | `clk` | 100 MHz system clock |
+| input | 1 | `rst` | sync, active-high (game reset) |
+| input | 1 | `start_in` | 1-cycle pulse from game_fsm `start_clear` |
+| input | [599:0] | `board` | from board_memory |
+| input | 1 | `paused` | SW15: the animation holds |
+| output | 1 | `start_out` | 1-cycle pulse to `line_clear.start` |
+| output | [19:0] | `anim_rows` | bit y = row y is animating |
+| output | [2:0] | `anim_step` | 0–7 while animating |
+
 ## `tetris_top` — `rtl/top/tetris_top.v` — owner: Pholawath
 
 Only module that touches board pins. Pins come only from Digilent's master XDC (see constraints/README.md).
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `GHOST_EN` | 1 | optional P5: ghost piece (0 = not built, `ghost_valid` = 0) |
+| `CLEAR_ANIM_EN` | 1 | optional P5: line clear animation (0 = not built, `start_clear` goes straight to line_clear) |
+| `CLEAR_STEP_CLKS` | 3_750_000 | clear_anim `STEP_CLKS` |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|

@@ -5,6 +5,10 @@
 `include "tb_utils.vh"
 `include "tetris_defs.vh"
 module tb_tetris_top;
+  // P5 features: FEAT=1 (default, as on the board) or FEAT=0 to show the game
+  // is unchanged without them: iverilog -Ptb_tetris_top.FEAT=0 ...
+  parameter FEAT = 1;
+  localparam STEP = 50;              // clear animation: 8 x 50 clocks in simulation
   reg clk = 0;
   reg reset_n = 0;
   reg btn_l = 0, btn_r = 0, btn_u = 0, btn_d = 0, btn_c = 0;
@@ -17,6 +21,8 @@ module tb_tetris_top;
   integer errors = 0;
   integer no_charge_count = 0;
   integer bomb_count = 0;
+  reg [4:0] ghost_at_use = 0;   // ghost_y when the bomb starts falling
+  reg [4:0] blast_y = 0;        // piece_y on entering S_BOMB = blast centre row
   integer j, n, before_count;
   reg [4:0] saved_y;
   reg [4:0] saved_x;
@@ -28,7 +34,7 @@ module tb_tetris_top;
   integer trial;
   integer before_lc, before_ex, before_lk, before_bs;
 
-  tetris_top dut (
+  tetris_top #(.GHOST_EN(FEAT), .CLEAR_ANIM_EN(FEAT), .CLEAR_STEP_CLKS(STEP)) dut (
     .CLK100MHZ(clk), .CPU_RESETN(reset_n), .BTNC(btn_c), .BTNU(btn_u),
     .BTNL(btn_l), .BTNR(btn_r), .BTND(btn_d), .SW(sw), .UART_TXD_IN(uart),
     .LED(led), .CA(ca), .CB(cb), .CC(cc), .CD(cd), .CE(ce), .CF(cf),
@@ -76,6 +82,7 @@ module tb_tetris_top;
     if (!dut.rst) begin
       if (dut.no_charge) no_charge_count = no_charge_count + 1;
       if (dut.bomb_done) bomb_count = bomb_count + 1;
+      if (dut.game_state == `S_BOMB) blast_y = dut.piece_y;
       if (dut.piece_locked) expected_next_type = dut.next_type;
       `CHECK(dut.u_seven_segment.score_bcd == dut.score_bcd,
              "seven-segment display receives live score")
@@ -140,11 +147,19 @@ module tb_tetris_top;
       `CHECK(dut.game_state == `S_FALL && dut.playing, "board rotate starts game")
     end
   endtask
+  reg saw_anim;
+  integer anim_clks;               // clocks the full rows stayed on the board, animating
   task await_clear;
     integer timeout;
     begin
-      timeout=0;
-      while (!dut.clear_done && timeout<10000) begin cycle; timeout=timeout+1; end
+      timeout=0; saw_anim=0; anim_clks=0;
+      while (!dut.clear_done && timeout<10000) begin
+        if (dut.anim_rows != 20'd0) begin
+          saw_anim=1;
+          if (!dut.u_line_clear.busy) anim_clks=anim_clks+1;
+        end
+        cycle; timeout=timeout+1;
+      end
       `CHECK(dut.clear_done, "bounded wait for real line-clear completion")
       @(negedge clk); btn_d=0;
       cycles(16);
@@ -196,6 +211,8 @@ module tb_tetris_top;
       @(negedge clk); dut.u_board_memory.board_q=fixture; btn_d=1;
       before_lc = lc_events;
       await_clear;
+      `CHECK(saw_anim == (FEAT != 0), "full rows play the clear animation only when CLEAR_ANIM_EN")
+      if (FEAT != 0) `CHECK(anim_clks >= 8*STEP - 8, "line_clear waits for the whole animation")
       `CHECK(dut.board === expected, "one-to-four clears compact exact expected cells")
       cycles(400);
       `CHECK(lc_events == before_lc + 1, "line clear sends one sound event to the laptop")
@@ -256,12 +273,21 @@ module tb_tetris_top;
       `CHECK(dut.bomb_active && dut.piece_x == cx[4:0] && dut.piece_y == by[4:0] + 5'd1,
              "BOMB turns the O into a bomb at its centre cell")
       `CHECK(dut.charges == 0, "using the bomb spends the charge")
+      // P5 ghost: the bomb stops at row 17; the 3x3 the renderer outlines
+      // (centre ghost_y+1, or 19 on the floor) must be the real blast centre.
+      timeout=0;
+      while (FEAT != 0 && !dut.ghost_valid && timeout<200) begin cycle; timeout=timeout+1; end
+      ghost_at_use = dut.ghost_y;
+      if (FEAT != 0) `CHECK(dut.ghost_valid && dut.ghost_y == 5'd17, "bomb ghost stops on the block")
       @(negedge clk); btn_d=1;
       timeout=0;
       while (bomb_count == before_count && timeout<20000) begin cycle; timeout=timeout+1; end
       @(negedge clk); btn_d=0;
       cycles(80);
       `CHECK(bomb_count == before_count+1 && !dut.bomb_req, "bomb acknowledged exactly once")
+      if (FEAT != 0)
+        `CHECK(blast_y == ((ghost_at_use == 5'd19) ? 5'd19 : ghost_at_use + 5'd1),
+               "bomb ghost 3x3 is centred where the blast really happens")
       `CHECK(dut.board === expected, "blast clears the 3x3 around the hit cell, keeps the rest")
       `CHECK(dut.piece_type == `P_O && dut.piece_x == 5'd3 && !dut.bomb_active,
              "the O piece comes back at the spawn point")
@@ -298,6 +324,10 @@ module tb_tetris_top;
     `CHECK(no_charge_count == before_count+1 && !dut.bomb_req, "zero-charge bomb reports one pulse")
     `CHECK(dut.board === 600'd0, "zero-charge bomb changes no cells")
 
+    // P5 ghost: the O (cells dy 0..1) on an empty board lands with its box top at 18.
+    cycles(100);
+    `CHECK(dut.ghost_valid == (FEAT != 0), "ghost shown only when GHOST_EN")
+    if (FEAT != 0) `CHECK(dut.ghost_y == 5'd18, "ghost of the O on an empty floor at 18")
     // Check the four real lock writes before the row scanner runs.
     @(negedge clk); btn_d=1;
     n=0;
@@ -309,6 +339,7 @@ module tb_tetris_top;
     `CHECK(dut.board === expected, "locked O occupies exactly four floor cells")
     before_lk = lk_events;
     await_clear;
+    `CHECK(!saw_anim, "a lock without a full row plays no animation")
     `CHECK(dut.score_bcd == 0 && dut.combo == 0, "non-clearing lock scores zero")
     cycles(400);
     `CHECK(lk_events == before_lk + 1, "lock without a clear sends one lock sound event")

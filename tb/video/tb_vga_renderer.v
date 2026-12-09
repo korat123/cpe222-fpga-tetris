@@ -42,6 +42,10 @@ module tb_vga_renderer;
   reg menu_sel = 0;
   reg [23:0] high_bcd = 0;
   reg new_record = 0;
+  reg [4:0] ghost_y = 0;
+  reg ghost_valid = 0;
+  reg [19:0] anim_rows = 0;
+  reg [2:0] anim_step = 0;
 
   wire [3:0] vga_r;
   wire [3:0] vga_g;
@@ -84,6 +88,10 @@ module tb_vga_renderer;
     .menu_sel(menu_sel),
     .high_bcd(high_bcd),
     .new_record(new_record),
+    .ghost_y(ghost_y),
+    .ghost_valid(ghost_valid),
+    .anim_rows(anim_rows),
+    .anim_step(anim_step),
 
     .vga_r(vga_r),
     .vga_g(vga_g),
@@ -582,6 +590,106 @@ module tb_vga_renderer;
     check_pixel(BOARD_X + 2*CELL_SIZE + 10,
                 BOARD_Y + 4*CELL_SIZE + 10,
                 12'h013, "O at box x=-1 leaves column 2 empty");
+
+    // --------------------------------------------------
+    // P5 ghost piece (#58, mockup p5 style A): 2 px outline in the piece
+    // colour (cell offsets 1-2 and 17-18), hollow inside, only on empty cells.
+    // Cell (c, r) has its top-left pixel at (220 + 20c, 50 + 20r).
+    // --------------------------------------------------
+    board = 600'd0;
+    game_state = `S_FALL;
+    piece_type = 3'd3; piece_rot = 2'd0; piece_x = 5'd3; piece_y = 5'd0;
+    ghost_y = 5'd18; ghost_valid = 1'b1;
+    // T ghost cells: (4,18), (3,19), (4,19), (5,19).
+    check_pixel(300 + 1,  410 + 10, 12'ha5f, "ghost: left outline in the T colour");
+    check_pixel(300 + 18, 410 + 10, 12'ha5f, "ghost: right outline");
+    check_pixel(300 + 10, 410 + 2,  12'ha5f, "ghost: top outline 2 px");
+    check_pixel(300 + 10, 410 + 10, 12'h013, "ghost: hollow inside");
+    check_pixel(300 + 3,  410 + 10, 12'h013, "ghost: outline is only 2 px wide");
+    check_pixel(300,      410 + 10, 12'h012, "ghost: cell gap kept");
+    check_pixel(280 + 1,  430 + 10, 12'ha5f, "ghost: bottom-left cell (3,19)");
+    check_pixel(320 + 18, 430 + 10, 12'ha5f, "ghost: bottom-right cell (5,19)");
+    check_pixel(280 + 1,  410 + 10, 12'h013, "ghost: (3,18) is not a ghost cell");
+    check_pixel(340 + 1,  430 + 10, 12'h013, "ghost: (6,19) is not a ghost cell");
+    check_pixel(300 + 10, 70 + 10,  12'ha5f, "falling T still drawn");
+    // Locked cell under the ghost: the block wins.
+    board[(19*10 + 3)*3 +: 3] = 3'd1;
+    check_pixel(280 + 1,  430 + 10, 12'h2de, "ghost does not draw over a locked cell");
+    board = 600'd0;
+    // The falling piece wins where it overlaps its own ghost.
+    piece_y = 5'd18;
+    check_pixel(300 + 1,  410 + 10, 12'ha5f, "piece on its ghost: piece colour");
+    check_pixel(300 + 10, 410 + 10, 12'ha5f, "piece on its ghost: filled, not hollow");
+    piece_y = 5'd0;
+    // Hidden when not valid, and outside S_FALL.
+    ghost_valid = 1'b0;
+    check_pixel(300 + 1,  410 + 10, 12'h013, "no ghost when ghost_valid = 0");
+    ghost_valid = 1'b1;
+    game_state = `S_CLEAR;
+    check_pixel(300 + 1,  410 + 10, 12'h013, "no ghost outside S_FALL");
+    game_state = `S_FALL;
+    // FREEZE theme: same outline over the icy empty cell.
+    freeze_active = 1'b1;
+    check_pixel(300 + 1,  410 + 10, 12'ha5f, "ghost outline on the FREEZE theme");
+    freeze_active = 1'b0;
+
+    // Bomb ghost: red (f22) outline on the 3x3 the bomb would clear. The
+    // blast is centred on the cell below where the bomb stops (game_fsm
+    // S_FALL), or on the bomb itself on the floor; drawn over locked cells.
+    // Bomb stops at (4,16) -> blast centre (4,17) -> rows 16-18.
+    bomb_active = 1'b1;
+    piece_x = 5'd4; piece_y = 5'd2; ghost_y = 5'd16;
+    board[(18*10 + 5)*3 +: 3] = 3'd1;
+    check_pixel(280 + 1,  370 + 10, 12'hf22, "bomb ghost: top-left cell (3,16) outline");
+    check_pixel(280 + 10, 370 + 10, 12'h013, "bomb ghost: hollow inside");
+    check_pixel(320 + 18, 410 + 10, 12'hf22, "bomb ghost: outline over a locked cell (5,18)");
+    check_pixel(320 + 10, 410 + 10, 12'h2de, "bomb ghost: locked cell kept inside");
+    check_pixel(340 + 1,  390 + 10, 12'h013, "bomb ghost: (6,17) outside the 3x3");
+    check_pixel(260 + 18, 390 + 10, 12'h013, "bomb ghost: (2,17) outside the 3x3");
+    check_pixel(300 + 1,  350 + 10, 12'h013, "bomb ghost: (4,15) above the blast");
+    check_pixel(300 + 1,  410 + 10, 12'hf22, "bomb ghost: (4,18) below the stop cell is blasted");
+    check_pixel(300 + 1,  430 + 10, 12'h013, "bomb ghost: (4,19) outside the 3x3");
+    check_pixel(300 + 9,  90 + 9,   12'hf22, "bomb sprite still drawn");
+    // On the floor the blast centre is the bomb's own cell: rows 18-19.
+    ghost_y = 5'd19;
+    board = 600'd0;
+    check_pixel(300 + 1,  430 + 10, 12'hf22, "bomb ghost on the floor: (4,19)");
+    check_pixel(300 + 1,  410 + 10, 12'hf22, "bomb ghost on the floor: (4,18)");
+    check_pixel(300 + 1,  390 + 10, 12'h013, "bomb ghost on the floor: (4,17) outside");
+    bomb_active = 1'b0;
+    piece_type = 3'd0; ghost_valid = 1'b0;
+    board = 600'd0;
+
+    // --------------------------------------------------
+    // P5 line clear animation (#60, mockup p5 style B): the cells of an
+    // animating row vanish from the middle out; at step k the columns with
+    // ring < k are empty (ring 0 = columns 4,5 ... ring 4 = columns 0,9).
+    // --------------------------------------------------
+    game_state = `S_CLEAR;
+    for (i = 0; i < 10; i = i + 1) board[(19*10 + i)*3 +: 3] = 3'd2;
+    board[(18*10 + 4)*3 +: 3] = 3'd2;
+    anim_rows = 20'h80000;
+    anim_step = 3'd0;
+    check_pixel(300 + 10, 430 + 10, 12'hfc1, "clear step 0: row still full");
+    anim_step = 3'd1;
+    check_pixel(300 + 10, 430 + 10, 12'h013, "clear step 1: column 4 gone");
+    check_pixel(320 + 10, 430 + 10, 12'h013, "clear step 1: column 5 gone");
+    check_pixel(280 + 10, 430 + 10, 12'hfc1, "clear step 1: column 3 still there");
+    check_pixel(340 + 10, 430 + 10, 12'hfc1, "clear step 1: column 6 still there");
+    anim_step = 3'd3;
+    check_pixel(260 + 10, 430 + 10, 12'h013, "clear step 3: column 2 gone");
+    check_pixel(360 + 10, 430 + 10, 12'h013, "clear step 3: column 7 gone");
+    check_pixel(220 + 10, 430 + 10, 12'hfc1, "clear step 3: column 0 still there");
+    check_pixel(400 + 10, 430 + 10, 12'hfc1, "clear step 3: column 9 still there");
+    anim_step = 3'd5;
+    check_pixel(220 + 10, 430 + 10, 12'h013, "clear step 5: column 0 gone");
+    check_pixel(400 + 10, 430 + 10, 12'h013, "clear step 5: column 9 gone");
+    anim_step = 3'd7;
+    check_pixel(300 + 10, 410 + 10, 12'hfc1, "clear: a row that is not animating stays");
+    anim_rows = 20'd0;
+    check_pixel(300 + 10, 430 + 10, 12'hfc1, "no animation: the full row is drawn");
+    board = 600'd0;
+    game_state = `S_FALL;
 
     `TB_FINISH("tb_vga_renderer")
   end
