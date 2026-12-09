@@ -102,18 +102,18 @@ Photos: [T7 — live score 001100 on the 7-seg](../media/board/20261208-t7-live-
 | M10 | CPU_RESET clears HIGH | ✔ |
 | M11 | Music stops in the menu / QUIT and starts again when play starts | ✔ |
 
-### P5 checklist (`P5-<sha>.bit`, ghost piece #58 + clear animation #60)
+### P5 checklist (ghost piece #58 + clear animation #60 + wall kicks) — passed 2026-12-09 on the board (bit built from abd64c0)
 | # | Check | Result |
 |---|---|---|
-| P1 | Ghost (piece-colour outline) sits exactly where the piece lands (soft drop to the bottom matches it) | |
-| P2 | Ghost follows moves and rotations, also with CHAOS reversed controls | |
-| P3 | BOMB shows a red 3×3 outline that matches the cells the blast clears | |
-| P4 | 1-row and 4-row clears: cells vanish from the middle out in 0.3 s, then the rows drop; SCORE / COMBO right; clear sound | |
-| P5 | SW15 during the animation holds it; switching back finishes it | |
-| P6 | Ghost easy to see on the FREEZE and CHAOS themes | |
-| P7 | (fix 2026-12-09) BOMB 3×3 outline = the cells that vanish, both above a stack and on the empty floor | |
-| P8 | Wall kicks: every piece (also I, both upright sides) rotates while touching the left and the right wall | |
-| P9 | A piece boxed in on all sides still does not rotate; no piece ever ends up inside blocks | |
+| P1 | Ghost (piece-colour outline) sits exactly where the piece lands (soft drop to the bottom matches it) | ✔ |
+| P2 | Ghost follows moves and rotations, also with CHAOS reversed controls | ✔ |
+| P3 | BOMB shows a red 3×3 outline that matches the cells the blast clears | ✔ |
+| P4 | 1-row and 4-row clears: cells vanish from the middle out in 0.3 s, then the rows drop; SCORE / COMBO right; clear sound | ✔ |
+| P5 | SW15 during the animation holds it; switching back finishes it | ✔ |
+| P6 | Ghost easy to see on the FREEZE and CHAOS themes | ✔ |
+| P7 | (fix 2026-12-09) BOMB 3×3 outline = the cells that vanish, both above a stack and on the empty floor | ✔ |
+| P8 | Wall kicks: every piece (also I, both upright sides) rotates while touching the left and the right wall | ✔ |
+| P9 | A piece boxed in on all sides still does not rotate; no piece ever ends up inside blocks | ✔ |
 
 Not yet tried on the board: level speed-up · bomb/freeze (needs #98) · chaos (needs #96) · LED map (#96) · unplug the bridge while holding a key · demo timer SW2.
 
