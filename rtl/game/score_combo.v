@@ -9,6 +9,7 @@ module score_combo (
   input  wire [2:0]    lines_cleared,
   input  wire          piece_locked,
   input  wire          bomb_cell_removed,
+  input  wire [3:0]    start_level,     // SETTINGS START LEVEL 1-10 (#111)
   output wire [23:0]   score_bcd,
   output reg  [7:0]    lines,
   output wire [3:0]    level,
@@ -66,10 +67,11 @@ module score_combo (
   // game_fsm pulses piece_locked when it starts the clear pass; clear_done
   // arrives later, after line_clear has determined whether any rows were full.
   assign normal_piece_clear = clear_done && (piece_locked || lock_pending_q);
-  // One level step is earned per LINES_PER_LEVEL cleared rows; level starts at 1.
+  // One level step is earned per LINES_PER_LEVEL cleared rows; level starts at
+  // start_level (SETTINGS, #111) and the 4-bit output tops out at 15.
   assign level_steps = lines / `LINES_PER_LEVEL;
-  // The 4-bit level output tops out at 15 (140 or more lines with current settings).
-  assign level = (level_steps >= 8'd14) ? 4'd15 : level_steps[3:0] + 4'd1;
+  wire [8:0] level_sum = {1'b0, level_steps} + {5'd0, start_level};
+  assign level = (level_sum >= 9'd15) ? 4'd15 : level_sum[3:0];
 
   always @* begin
     // Standard Tetris points for clearing one through four lines.

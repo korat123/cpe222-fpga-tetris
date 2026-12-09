@@ -39,7 +39,14 @@ module tb_vga_renderer;
   reg paused = 0;
   reg bomb_active = 0;
   reg bomb_blast = 0;
-  reg menu_sel = 0;
+  reg [1:0] menu_sel = 0;
+  // SETTINGS (#111)
+  reg settings = 0;
+  reg [2:0] set_row = 0;
+  reg [3:0] set_level = 4'd1;
+  reg set_bag = 1, set_ghost = 1, set_demo = 0, set_cb = 0;
+  reg [1:0] set_chaos = 2'd1;
+  reg [2:0] set_sound = 3'd3;
   reg [23:0] high_bcd = 0;
   reg new_record = 0;
   reg [4:0] ghost_y = 0;
@@ -88,6 +95,15 @@ module tb_vga_renderer;
     .bomb_active(bomb_active),
     .bomb_blast(bomb_blast),
     .menu_sel(menu_sel),
+    .settings(settings),
+    .set_row(set_row),
+    .set_level(set_level),
+    .set_bag(set_bag),
+    .set_chaos(set_chaos),
+    .set_ghost(set_ghost),
+    .set_demo(set_demo),
+    .set_sound(set_sound),
+    .set_cb(set_cb),
     .high_bcd(high_bcd),
     .new_record(new_record),
     .ghost_y(ghost_y),
@@ -217,6 +233,16 @@ module tb_vga_renderer;
     check_pixel(BOARD_X + 79,  BOARD_Y + 10, 12'h012, "cell col3 offset 19 is gap");
     check_pixel(BOARD_X + 70,  BOARD_Y + 19, 12'h012, "cell row0 y offset 19 is gap");
     check_pixel(BOARD_X + 70,  BOARD_Y + 18, 12'h2de, "cell row0 y offset 18 is filled");
+    // COLOURS CB (#111): Okabe-Ito palette for colour-blind players.
+    set_cb = 1'b1;
+    check_pixel(BOARD_X + 61,  BOARD_Y + 10, 12'h5be, "COLOURS CB: I piece sky blue");
+    board[3*3 +: 3] = 3'd5;
+    check_pixel(BOARD_X + 61,  BOARD_Y + 10, 12'hd50, "COLOURS CB: Z piece vermillion");
+    board[3*3 +: 3] = 3'd4;
+    check_pixel(BOARD_X + 61,  BOARD_Y + 10, 12'h0a7, "COLOURS CB: S piece bluish green");
+    set_cb = 1'b0;
+    check_pixel(BOARD_X + 61,  BOARD_Y + 10, 12'h2c5, "COLOURS NORMAL: S piece green");
+    board[3*3 +: 3] = 3'd1;
     board[(19*10 + 9)*3 +: 3] = 3'd2;            // last cell = O
     check_pixel(BOARD_X + 181, BOARD_Y + 381, 12'hfc1, "row 19 col 9 first inner pixel");
     check_pixel(BOARD_X + 198, BOARD_Y + 398, 12'hfc1, "row 19 col 9 last inner pixel");
@@ -517,17 +543,64 @@ module tb_vga_renderer;
     check_pixel(308,       90,         12'h012, "T icon gap between cells");
     check_pixel(229,       240,        12'hfff, "arrow on START GAME (x 227)");
     check_pixel(245,       240,        12'hfff, "START GAME white, starts at x 243");
-    check_pixel(293,       272,        12'h8ab, "QUIT grey, starts at x 291");
-    check_pixel(277,       272,        12'h012, "no arrow on QUIT");
+    check_pixel(291,       272,        12'h8ab, "SETTINGS grey under START GAME, T at x 291");
+    check_pixel(245,       272,        12'h012, "no arrow on SETTINGS");
+    check_pixel(293,       304,        12'h8ab, "QUIT grey on the third line, starts at x 291");
+    check_pixel(277,       304,        12'h012, "no arrow on QUIT");
     check_pixel(139,       400,        12'h8ab, "hint DOWN MOVE starts at x 139");
     check_pixel(371,       400,        12'h8ab, "hint slash in UP/A");
-    menu_sel = 1'b1;
+    menu_sel = 2'd1;
     check_pixel(229,       240,        12'h012, "arrow moves off START GAME");
     check_pixel(245,       240,        12'h8ab, "START GAME grey when not selected");
-    check_pixel(277,       272,        12'hfff, "arrow on QUIT (x 275)");
-    check_pixel(293,       272,        12'hfff, "QUIT white when selected");
+    check_pixel(245,       272,        12'hfff, "arrow on SETTINGS (x 243)");
+    check_pixel(291,       272,        12'hfff, "SETTINGS white when selected");
+    menu_sel = 2'd2;
+    check_pixel(245,       272,        12'h012, "arrow moves off SETTINGS");
+    check_pixel(277,       304,        12'hfff, "arrow on QUIT (x 275)");
+    check_pixel(293,       304,        12'hfff, "QUIT white when selected");
     paused = 1'b1;
-    check_pixel(293,       272,        12'hfff, "SW15 does not cover the menu");
+    check_pixel(293,       304,        12'hfff, "SW15 does not cover the menu");
+    paused = 1'b0;
+
+    // SETTINGS screen (#111, mockup c1): title, 8 rows (label left, value
+    // right), a bar behind the selected row, button hints and a help line.
+    settings = 1'b1;
+    set_row = 3'd2;
+    check_pixel(203,       33,         12'hfc1, "SETTINGS title S at 4x, starts at x 198");
+    check_pixel(170,       129,        12'h012, "no CHAOTETRIS title on SETTINGS");
+    check_pixel(315,       70,         12'h012, "no T icon on SETTINGS");
+    check_pixel(235,       180,        12'h012, "no HIGH line on SETTINGS (H ink, below the bar)");
+    check_pixel(245,       240,        12'h012, "no menu options on SETTINGS");
+    check_pixel(148,       96,         12'h8ab, "row 0 START LEVEL grey, T at x 147");
+    check_pixel(503,       96,         12'h8ab, "START LEVEL value 01: 1 (col 31) at x 503");
+    check_pixel(435,       128,        12'h8ab, "row 1 RANDOM value 7-BAG starts at x 435");
+    check_pixel(101,       160,        12'hfff, "arrow on the selected row CHAOS (x 99)");
+    check_pixel(147,       160,        12'hfff, "selected label CHAOS white, H at x 147");
+    check_pixel(419,       160,        12'hfc1, "selected value NORMAL gold, starts at x 419");
+    check_pixel(125,       156,        12'h124, "bar behind the selected row (x 120..519, y 154..179)");
+    check_pixel(119,       156,        12'h012, "bar starts at x 120");
+    check_pixel(125,       153,        12'h012, "bar starts at y 154");
+    check_pixel(125,       92,         12'h012, "no bar behind other rows");
+    check_pixel(101,       96,         12'h012, "no arrow on other rows");
+    check_pixel(471,       262,        12'h8ab, "SOUND 3: third square (x 467) filled");
+    check_pixel(487,       262,        12'h012, "SOUND 3: fourth square (x 483) empty inside");
+    check_pixel(483,       256,        12'h346, "SOUND 3: empty square outline in the slot colour");
+    check_pixel(139,       400,        12'h8ab, "hint DOWN NEXT starts at x 139");
+    check_pixel(99,        432,        12'h346, "help line for CHAOS starts at x 99");
+    set_row = 3'd7;
+    check_pixel(101,       320,        12'hfff, "arrow on BACK");
+    check_pixel(155,       432,        12'h346, "help line for BACK starts at x 155");
+    check_pixel(99,        432,        12'h012, "help line changes with the row");
+    set_row = 3'd0;
+    set_level = 4'd10;
+    check_pixel(487,       96,         12'hfc1, "START LEVEL 10: 1 at x 483 (gold, selected)");
+    set_chaos = 2'd2; set_bag = 1'b0;
+    check_pixel(451,       128,        12'h8ab, "RANDOM LFSR starts at x 451");
+    check_pixel(451,       160,        12'h8ab, "CHAOS HARD starts at x 451");
+    set_level = 4'd1; set_chaos = 2'd1; set_bag = 1'b1;
+    settings = 1'b0;
+    menu_sel = 2'd2;
+    paused = 1'b1;
     // A7: QUIT screen: black, dim title, PRESS ANY KEY.
     quit = 1'b1;
     paused = 1'b0;

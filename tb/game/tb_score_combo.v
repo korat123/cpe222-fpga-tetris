@@ -10,6 +10,7 @@ module tb_score_combo;
   reg  [2:0]    lines_cleared = 0;
   reg           piece_locked = 0;
   reg           bomb_cell_removed = 0;
+  reg  [3:0]    start_level = 4'd1;
   wire [23:0]   score_bcd;
   wire [7:0]    lines;
   wire [3:0]    level;
@@ -23,6 +24,7 @@ module tb_score_combo;
     .lines_cleared(lines_cleared),
     .piece_locked(piece_locked),
     .bomb_cell_removed(bomb_cell_removed),
+    .start_level(start_level),
     .score_bcd(score_bcd),
     .lines(lines),
     .level(level),
@@ -127,6 +129,16 @@ module tb_score_combo;
     @(negedge clk); dut.score_q = 20'd999999;
     wait_bcd;
     `CHECK(score_bcd == 24'h999999, "999999 converts to six nines")
+    // START LEVEL setting (#111): level = start level + one per 10 lines, up to 15.
+    `CHECK(lines == 12 && level == 4'd2, "start level 1: 12 lines -> level 2")
+    start_level = 4'd5; step;
+    `CHECK(level == 4'd6, "start level 5: 12 lines -> level 6")
+    start_level = 4'd10; step;
+    `CHECK(level == 4'd11, "start level 10: 12 lines -> level 11")
+    @(negedge clk); dut.lines = 8'd90; step;
+    `CHECK(level == 4'd15, "level stays at 15 (start 10 + 9 steps)")
+    @(negedge clk); dut.lines = 8'd0; step;
+    `CHECK(level == 4'd10, "start level 10 with no lines -> level 10")
     `TB_FINISH("tb_score_combo")
   end
 endmodule

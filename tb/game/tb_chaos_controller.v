@@ -10,6 +10,8 @@ module tb_chaos_controller;
   reg           tick_second = 0;
   reg           playing = 0;
   reg  [1:0]    rand_bits = 0;
+  reg           chaos_en = 1;
+  reg           chaos_hard = 0;
   wire          chaos_reverse;
   wire          chaos_fast;
   wire [4:0]    chaos_countdown;
@@ -23,6 +25,8 @@ module tb_chaos_controller;
     .tick_second(tick_second),
     .playing(playing),
     .rand_bits(rand_bits),
+    .chaos_en(chaos_en),
+    .chaos_hard(chaos_hard),
     .chaos_reverse(chaos_reverse),
     .chaos_fast(chaos_fast),
     .chaos_countdown(chaos_countdown),
@@ -102,6 +106,23 @@ module tb_chaos_controller;
     repeat (4) begin @(posedge clk); #1; end
     `CHECK(chaos_remaining == `CHAOS_LEN_S && chaos_fast,
            "timer changes only on tick_second")
+
+    // CHAOS setting (#111): HARD = an event every 15 game seconds.
+    chaos_hard = 1; playing = 1;
+    @(negedge clk) rst = 1; @(negedge clk) rst = 0;
+    `CHECK(chaos_countdown == 5'd15, "HARD: first event in 15 seconds")
+    for (i = 1; i < 15; i = i + 1) second_tick;
+    `CHECK(!chaos_reverse && !chaos_fast && chaos_countdown == 5'd1, "HARD: no event before 15 seconds")
+    second_tick;
+    `CHECK((chaos_reverse || chaos_fast) && chaos_countdown == 5'd15 && chaos_remaining == `CHAOS_LEN_S,
+           "HARD: event at 15 seconds, next one 15 seconds later")
+    // OFF: never starts an event.
+    chaos_hard = 0; chaos_en = 0;
+    @(negedge clk) rst = 1; @(negedge clk) rst = 0;
+    for (i = 0; i < 70; i = i + 1) begin
+      second_tick;
+      `CHECK(!chaos_reverse && !chaos_fast && chaos_remaining == 0, "OFF: no chaos event")
+    end
 
     `TB_FINISH("tb_chaos_controller")
   end

@@ -1,6 +1,6 @@
 // menu_control.v — owner: Korat
-// Main menu (START GAME / QUIT), game over choices (RESTART / MAIN MENU), QUIT screen-off and the
-// high score. game_fsm is unchanged: it still starts on a rotate pulse in S_START_MENU; this module
+// Main menu (START GAME / SETTINGS / QUIT), the SETTINGS screen (#111), game over choices
+// (RESTART / MAIN MENU), QUIT screen-off and the high score. game_fsm is unchanged: it still starts on a rotate pulse in S_START_MENU; this module
 // decides when that pulse reaches it and resets the game modules for RESTART / MAIN MENU / SW0.
 // Port contract: docs/INTERFACES.md.
 //   parameter SETTLE_CLKS = 64   wait after entering game over before reading score_bcd
@@ -12,11 +12,17 @@
 //   input  any_key      pulse when any key is pressed: wakes the screen after QUIT
 //   output game_rst     reset for the game modules (1 clock for RESTART / MAIN MENU, level for SW0)
 //   output fsm_rotate   rotate pulse for game_fsm
-//   output menu_sel     0 = upper option (START GAME / RESTART), 1 = lower (QUIT / MAIN MENU)
+//   output menu_sel     main menu: 0 START GAME, 1 SETTINGS, 2 QUIT; game over: 0 RESTART, 1 MAIN MENU
 //   output quit         1 = QUIT chosen: tetris_top blanks the screen, LEDs and 7-seg
 //   output high_bcd     best score since CPU_RESET (6 BCD digits)
 //   output new_record   1 on the game over screen when this game beat the old high score
 //   output menu_move, menu_select   1-clock pulses for the menu sounds (host_status)
+//   output settings     1 = the SETTINGS screen is open (in the main menu)
+//   output set_row      SETTINGS row 0-7: START LEVEL, RANDOM, CHAOS, GHOST, DEMO TIMER, SOUND,
+//                       COLOURS, BACK. Down moves to the next row (wraps); rotate changes the value.
+//   output set_*        the settings; kept through game resets and SW0, defaults after CPU_RESET:
+//                       set_level 1-10 (1), set_bag 1 = 7-BAG (1), set_chaos 0 OFF / 1 NORMAL /
+//                       2 HARD (1), set_ghost (1), set_demo (0), set_sound 0-5 (3), set_cb (0)
 `default_nettype none
 `include "tetris_defs.vh"
 
@@ -33,18 +39,30 @@ module menu_control #(
   input  wire          any_key,
   output wire          game_rst,
   output wire          fsm_rotate,
-  output wire          menu_sel,
+  output wire [1:0]    menu_sel,
   output wire          quit,
   output wire [23:0]   high_bcd,
   output wire          new_record,
   output wire          menu_move,
-  output wire          menu_select
+  output wire          menu_select,
+  output wire          settings,
+  output wire [2:0]    set_row,
+  output reg  [3:0]    set_level,
+  output reg           set_bag,
+  output reg  [1:0]    set_chaos,
+  output reg           set_ghost,
+  output reg           set_demo,
+  output reg  [2:0]    set_sound,
+  output reg           set_cb
 );
 
   wire in_menu = (game_state == `S_START_MENU);
   wire in_over = (game_state == `S_GAME_OVER);
 
-  reg        sel_q, quit_q, record_q, down_q, restart_q, rst_pulse_q;
+  reg [1:0]  sel_q;
+  reg        quit_q, record_q, down_q, restart_q, rst_pulse_q;
+  reg        settings_q;
+  reg [2:0]  row_q;
   reg        start_q, move_q, pick_q, judged_q, was_menu_q, was_over_q;
   reg [23:0] high_q;
   reg [6:0]  settle_q;
@@ -57,14 +75,25 @@ module menu_control #(
   assign new_record  = record_q;
   assign menu_move   = move_q;
   assign menu_select = pick_q;
+  assign settings    = settings_q;
+  assign set_row     = row_q;
 
   wire down_press = down && !down_q;
 
   always @(posedge clk) begin
     if (rst) begin
-      sel_q       <= 1'b0;
+      sel_q       <= 2'd0;
       quit_q      <= 1'b0;
       record_q    <= 1'b0;
+      settings_q  <= 1'b0;
+      row_q       <= 3'd0;
+      set_level   <= 4'd1;
+      set_bag     <= 1'b1;
+      set_chaos   <= 2'd1;
+      set_ghost   <= 1'b1;
+      set_demo    <= 1'b0;
+      set_sound   <= 3'd3;
+      set_cb      <= 1'b0;
       down_q      <= 1'b0;
       restart_q   <= 1'b0;
       rst_pulse_q <= 1'b0;
@@ -87,10 +116,11 @@ module menu_control #(
 
       // Every screen opens on its upper option.
       if ((in_menu && !was_menu_q) || (in_over && !was_over_q))
-        sel_q <= 1'b0;
+        sel_q <= 2'd0;
 
       if (sw_reset) begin
-        sel_q     <= 1'b0;
+        sel_q      <= 2'd0;
+        settings_q <= 1'b0;
         quit_q    <= 1'b0;
         record_q  <= 1'b0;
         restart_q <= 1'b0;
@@ -106,14 +136,37 @@ module menu_control #(
         end else if (quit_q) begin
           if (any_key) begin                       // wake up only; the key does not start a game
             quit_q <= 1'b0;
-            sel_q  <= 1'b0;
+            sel_q  <= 2'd0;
+          end
+        end else if (settings_q) begin             // SETTINGS screen
+          if (select) begin
+            pick_q <= 1'b1;
+            case (row_q)
+              3'd0: set_level <= (set_level == 4'd10) ? 4'd1 : set_level + 4'd1;
+              3'd1: set_bag   <= ~set_bag;
+              3'd2: set_chaos <= (set_chaos == 2'd2) ? 2'd0 : set_chaos + 2'd1;
+              3'd3: set_ghost <= ~set_ghost;
+              3'd4: set_demo  <= ~set_demo;
+              3'd5: set_sound <= (set_sound == 3'd5) ? 3'd0 : set_sound + 3'd1;
+              3'd6: set_cb    <= ~set_cb;
+              default: begin                       // BACK: arrow stays on SETTINGS
+                settings_q <= 1'b0;
+                sel_q      <= 2'd1;
+              end
+            endcase
+          end else if (down_press) begin
+            row_q  <= row_q + 3'd1;                // 7 (BACK) wraps to 0
+            move_q <= 1'b1;
           end
         end else if (select) begin
           pick_q <= 1'b1;
-          if (sel_q) quit_q  <= 1'b1;
-          else       start_q <= 1'b1;
+          case (sel_q)
+            2'd0:    start_q <= 1'b1;
+            2'd1: begin settings_q <= 1'b1; row_q <= 3'd0; end
+            default: quit_q  <= 1'b1;
+          endcase
         end else if (down_press) begin
-          sel_q  <= ~sel_q;
+          sel_q  <= (sel_q == 2'd2) ? 2'd0 : sel_q + 2'd1;
           move_q <= 1'b1;
         end
       end else if (in_over) begin
@@ -131,9 +184,9 @@ module menu_control #(
         if (select) begin
           pick_q      <= 1'b1;
           rst_pulse_q <= 1'b1;
-          restart_q   <= ~sel_q;                   // RESTART: start again after the reset
+          restart_q   <= (sel_q == 2'd0);          // RESTART: start again after the reset
         end else if (down_press) begin
-          sel_q  <= ~sel_q;
+          sel_q  <= {1'b0, ~sel_q[0]};
           move_q <= 1'b1;
         end
       end else begin

@@ -9,21 +9,26 @@ module chaos_controller (
   input  wire          tick_second,
   input  wire          playing,
   input  wire [1:0]    rand_bits,
+  input  wire          chaos_en,      // SETTINGS CHAOS: 0 = OFF, no events (#111)
+  input  wire          chaos_hard,    // SETTINGS CHAOS HARD: an event every 15 s instead of 30
   output reg           chaos_reverse,
   output reg           chaos_fast,
   output reg  [4:0]    chaos_countdown,
   output reg  [2:0]    chaos_remaining
 );
 
+  // The settings only change in the menu; the game reset reloads the period.
+  wire [4:0] period = chaos_hard ? 5'd15 : `CHAOS_PERIOD_S;
+
   always @(posedge clk) begin
     if (rst) begin
       chaos_reverse <= 1'b0;
       chaos_fast <= 1'b0;
-      chaos_countdown <= `CHAOS_PERIOD_S;
+      chaos_countdown <= period;
       chaos_remaining <= 3'd0;
-    end else if (tick_second && playing) begin
+    end else if (tick_second && playing && chaos_en) begin
       if (chaos_countdown <= 5'd1) begin
-        chaos_countdown <= `CHAOS_PERIOD_S;
+        chaos_countdown <= period;
         chaos_remaining <= `CHAOS_LEN_S;
         if ((rand_bits[0] ^ rand_bits[1]) == `CHAOS_REVERSE) begin
           chaos_reverse <= 1'b1;

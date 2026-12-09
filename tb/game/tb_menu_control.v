@@ -13,8 +13,14 @@ module tb_menu_control;
   reg         down = 0;
   reg         select = 0;
   reg         any_key = 0;
-  wire        game_rst, fsm_rotate, menu_sel, quit, new_record, menu_move, menu_select;
+  wire        game_rst, fsm_rotate, quit, new_record, menu_move, menu_select;
+  wire [1:0]  menu_sel;
   wire [23:0] high_bcd;
+  // SETTINGS (#111)
+  wire        settings, set_bag, set_ghost, set_demo, set_cb;
+  wire [2:0]  set_row, set_sound;
+  wire [3:0]  set_level;
+  wire [1:0]  set_chaos;
   integer     errors = 0;
   integer     n_rot = 0, n_rst = 0, n_move = 0, n_sel = 0;
 
@@ -22,7 +28,10 @@ module tb_menu_control;
     .clk(clk), .rst(rst), .sw_reset(sw_reset), .game_state(game_state), .score_bcd(score_bcd),
     .down(down), .select(select), .any_key(any_key),
     .game_rst(game_rst), .fsm_rotate(fsm_rotate), .menu_sel(menu_sel), .quit(quit),
-    .high_bcd(high_bcd), .new_record(new_record), .menu_move(menu_move), .menu_select(menu_select)
+    .high_bcd(high_bcd), .new_record(new_record), .menu_move(menu_move), .menu_select(menu_select),
+    .settings(settings), .set_row(set_row), .set_level(set_level), .set_bag(set_bag),
+    .set_chaos(set_chaos), .set_ghost(set_ghost), .set_demo(set_demo), .set_sound(set_sound),
+    .set_cb(set_cb)
   );
 
   always #5 clk = ~clk;
@@ -52,21 +61,24 @@ module tb_menu_control;
   endtask
 
   initial begin : body
-    integer r0, s0, m0, q0;
+    integer r0, s0, m0, q0, k;
     if ($test$plusargs("dump")) begin $dumpfile("build/sim/tb_menu_control.vcd"); $dumpvars(0, tb_menu_control); end
     repeat (3) @(negedge clk); rst = 0;
     repeat (2) @(negedge clk);
-    `CHECK(!menu_sel && !quit && high_bcd == 24'h0 && !new_record && !game_rst, "reset: START GAME selected, no high score")
+    `CHECK(menu_sel == 2'd0 && !quit && high_bcd == 24'h0 && !new_record && !game_rst, "reset: START GAME selected, no high score")
+    `CHECK(!settings && set_level == 4'd1 && set_bag && set_chaos == 2'd1 && set_ghost && !set_demo &&
+           set_sound == 3'd3 && !set_cb, "reset: default settings (level 1, 7-BAG, CHAOS NORMAL, ghost on, sound 3)")
 
-    // ---- main menu: down moves (wraps), select picks ----
+    // ---- main menu: START GAME / SETTINGS / QUIT; down moves (wraps), select picks ----
     m0 = n_move;
     press_down;
-    `CHECK(menu_sel == 1'b1 && n_move == m0 + 1, "down moves to QUIT and sends one move sound")
+    `CHECK(menu_sel == 2'd1 && n_move == m0 + 1, "down moves to SETTINGS and sends one move sound")
     press_down;
-    `CHECK(menu_sel == 1'b0 && n_move == m0 + 2, "down again wraps back to START GAME")
+    `CHECK(menu_sel == 2'd2 && n_move == m0 + 2, "down again moves to QUIT")
+    press_down;
+    `CHECK(menu_sel == 2'd0 && n_move == m0 + 3, "down again wraps back to START GAME")
     @(negedge clk); down = 1; repeat (40) @(negedge clk); down = 0; repeat (3) @(negedge clk);
-    `CHECK(menu_sel == 1'b1 && n_move == m0 + 3, "holding down moves only once")
-    press_down;
+    `CHECK(menu_sel == 2'd1 && n_move == m0 + 4, "holding down moves only once")
 
     // rotate in the menu is not passed to game_fsm unless START GAME is chosen
     r0 = n_rot; s0 = n_sel;
@@ -75,10 +87,54 @@ module tb_menu_control;
     `CHECK(quit && n_rot == r0 && n_sel == s0 + 1, "QUIT: screen off, no game start, select sound")
     // any key wakes up, but does not start a game
     press_select;
-    `CHECK(!quit && !menu_sel && n_rot == r0, "any key leaves QUIT back to START GAME without starting")
+    `CHECK(!quit && menu_sel == 2'd0 && n_rot == r0, "any key leaves QUIT back to START GAME without starting")
     press_down;
-    `CHECK(quit == 1'b0 && menu_sel == 1'b1, "menu works again after QUIT")
+    `CHECK(quit == 1'b0 && menu_sel == 2'd1, "menu works again after QUIT")
+
+    // ---- SETTINGS: down = next row (wraps), rotate = change the value, BACK returns ----
+    s0 = n_sel;
+    press_select;
+    `CHECK(settings && set_row == 3'd0 && n_rot == r0 && n_sel == s0 + 1, "SETTINGS opens on START LEVEL, no game start")
+    for (k = 0; k < 9; k = k + 1) press_select;
+    `CHECK(set_level == 4'd10, "START LEVEL goes up to 10")
+    press_select;
+    `CHECK(set_level == 4'd1, "START LEVEL wraps 10 -> 1")
+    press_select;
+    `CHECK(set_level == 4'd2 && settings, "START LEVEL 2; still in SETTINGS")
+    m0 = n_move;
     press_down;
+    `CHECK(set_row == 3'd1 && n_move == m0 + 1, "down moves to RANDOM with a move sound")
+    press_select;
+    `CHECK(!set_bag, "RANDOM: 7-BAG -> LFSR")
+    press_down; press_select;
+    `CHECK(set_chaos == 2'd2, "CHAOS: NORMAL -> HARD")
+    press_select;
+    `CHECK(set_chaos == 2'd0, "CHAOS: HARD -> OFF")
+    press_select; press_select;
+    `CHECK(set_chaos == 2'd2, "CHAOS: OFF -> NORMAL -> HARD")
+    press_down; press_select;
+    `CHECK(!set_ghost, "GHOST: ON -> OFF")
+    press_down; press_select;
+    `CHECK(set_demo, "DEMO TIMER: OFF -> ON")
+    press_down;
+    for (k = 0; k < 3; k = k + 1) press_select;
+    `CHECK(set_sound == 3'd0, "SOUND: 3 -> 4 -> 5 -> 0")
+    press_select;
+    `CHECK(set_sound == 3'd1, "SOUND: 0 -> 1")
+    press_down; press_select;
+    `CHECK(set_cb, "COLOURS: NORMAL -> CB")
+    press_down;
+    `CHECK(set_row == 3'd7, "row 7 is BACK")
+    press_down;
+    `CHECK(set_row == 3'd0 && settings, "down at BACK wraps to START LEVEL")
+    for (k = 0; k < 7; k = k + 1) press_down;
+    press_select;
+    `CHECK(!settings && menu_sel == 2'd1 && n_rot == r0, "BACK closes SETTINGS with the arrow on SETTINGS")
+    `CHECK(set_level == 4'd2 && !set_bag && set_chaos == 2'd2 && !set_ghost && set_demo &&
+           set_sound == 3'd1 && set_cb, "settings keep their values after BACK")
+
+    press_down; press_down;                         // -> QUIT -> START GAME
+    `CHECK(menu_sel == 2'd0, "back on START GAME")
     s0 = n_sel;
     press_select;
     `CHECK(n_rot == r0 + 1 && n_sel == s0 + 1, "START GAME sends one rotate pulse to game_fsm and a select sound")
@@ -93,7 +149,7 @@ module tb_menu_control;
     // ---- game over: first game sets the high score (new record) ----
     reach_game_over(24'h002400);
     `CHECK(high_bcd == 24'h002400 && new_record, "first game over: high = score, NEW RECORD")
-    `CHECK(menu_sel == 1'b0, "game over starts on RESTART")
+    `CHECK(menu_sel == 2'd0, "game over starts on RESTART")
     r0 = n_rot; q0 = n_rst;
     press_select;                                   // RESTART
     `CHECK(n_rst == q0 + 1, "RESTART resets the game once")
@@ -106,11 +162,15 @@ module tb_menu_control;
     `CHECK(high_bcd == 24'h002400 && !new_record, "lower score keeps the high score, no NEW RECORD")
     r0 = n_rot; q0 = n_rst; m0 = n_move;
     press_down;
-    `CHECK(menu_sel == 1'b1 && n_move == m0 + 1, "down moves to MAIN MENU with a move sound")
+    `CHECK(menu_sel == 2'd1 && n_move == m0 + 1, "down moves to MAIN MENU with a move sound")
+    press_down;
+    `CHECK(menu_sel == 2'd0, "game over has two options: down wraps to RESTART")
+    press_down;
     press_select;
     repeat (10) @(negedge clk);
     `CHECK(n_rst == q0 + 1 && n_rot == r0 && game_state == `S_START_MENU, "MAIN MENU resets to the menu without starting")
-    `CHECK(menu_sel == 1'b0, "menu opens on START GAME")
+    `CHECK(menu_sel == 2'd0 && !settings, "menu opens on START GAME")
+    `CHECK(set_level == 4'd2 && !set_bag && set_cb, "a game reset keeps the settings")
 
     // ---- equal score is not a record; BCD compare is numeric ----
     press_select; @(negedge clk); game_state = `S_FALL;
@@ -146,6 +206,8 @@ module tb_menu_control;
     @(negedge clk); rst = 1; @(negedge clk); rst = 0;
     @(negedge clk);
     `CHECK(high_bcd == 24'h0, "CPU_RESET clears the high score")
+    `CHECK(set_level == 4'd1 && set_bag && set_chaos == 2'd1 && set_ghost && !set_demo &&
+           set_sound == 3'd3 && !set_cb, "CPU_RESET restores the default settings")
 
     `TB_FINISH("tb_menu_control")
   end
