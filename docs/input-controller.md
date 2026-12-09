@@ -25,6 +25,8 @@ Board switches: SW0 กลับเมนู (เก็บ high score) · SW2 de
 | `SOFT_DROP` | **กดค้าง** = ตกเร็ว (ใช้อัตรา soft drop ของ `timers`) · ปล่อย = กลับความเร็วปกติ | ↓ / D-pad ↓ / BTND |
 | `BOMB` | ใช้ bomb 1 ครั้งต่อการกด ถ้ามี charge ≥ 1 | B / X(□) |
 | `FREEZE` | ใช้ freeze 1 ครั้งต่อการกด ถ้ามี charge ≥ 1 และ freeze ยังไม่ทำงานอยู่ | F / Y(△) |
+| `UP` (เมนูเท่านั้น, #113) | ในหน้า MAIN MENU / SETTINGS / GAME OVER เลื่อนลูกศรขึ้น 1 ช่องต่อการกด (วนรอบ) · ตอนเล่นไม่มีผล (↑ คีย์บอร์ดและ BTNU ส่ง ROTATE ด้วย จึงยังหมุนได้) · ถ้า UP กับ ROTATE มาพร้อมกันในเมนู = เลื่อนอย่างเดียว ไม่เลือก | ↑ / W / D-pad ↑ / BTNU |
+| เลือกในเมนู (#113) | ROTATE ที่ไม่มี UP = เลือก | Enter / Space / A / BTNC กดสั้น |
 | `POWERUP` (บอร์ดเท่านั้น) | BTNC กดสั้น = สลับ BOMB/FREEZE, กดค้าง 0.4 s = ใช้ตัวที่เลือก (เปลี่ยนจาก SW1 หลังทดสอบบอร์ด 9 ธ.ค. เพราะสับ SW1 ระหว่างเล่นลำบาก) | BTNC |
 
 **ทำไม keyboard/controller มีปุ่ม bomb และ freeze แยกกัน:** ผู้เล่นจะได้ไม่ต้องเอื้อมไปสับ SW1 บนบอร์ดระหว่างเล่น (ตรงกับเหตุผลที่ไม่อยากจับบอร์ด) · ปุ่มบนบอร์ดใช้ BTNC กดสั้น/กดค้างแทน SW1
@@ -39,7 +41,9 @@ Board switches: SW0 กลับเมนู (เก็บ high score) · SW2 de
 |---|---|---|---|
 | LEFT | ← | A | D-pad ← หรือ stick ซ้ายเอียงซ้าย |
 | RIGHT | → | D | D-pad → หรือ stick ซ้ายเอียงขวา |
-| ROTATE | ↑ | W | A (✕) เท่านั้น (D-pad ↑ ไม่มีผล ตามผลทดสอบ 9 ธ.ค.) |
+| ROTATE | ↑ (+ UP) | W (+ UP) | A (✕) เท่านั้น |
+| UP (เลื่อนขึ้นในเมนู, #113) | ↑ | W | D-pad ↑ (ตอนเล่นไม่มีผล ตามผลทดสอบ 9 ธ.ค.) |
+| เลือกในเมนู (= ROTATE) | Enter | Space | A (✕) |
 | SOFT_DROP | ↓ | S | D-pad ↓ หรือ stick ซ้ายเอียงลง |
 | BOMB | B | Q | X (□) |
 | FREEZE | F | E | Y (△) |
@@ -52,15 +56,17 @@ Board switches: SW0 กลับเมนู (เก็บ high score) · SW2 de
 ## 4. โปรโตคอล (laptop → FPGA)
 
 - UART **115200 baud, 8 data bits, no parity, 1 stop bit (8N1)**, ทางเดียว laptop → FPGA
-- ส่ง **1 byte = สถานะปุ่มทั้งหมด** เมื่อมีการเปลี่ยนแปลง **และ** ส่งซ้ำทุก 50 ms (heartbeat)
+- ส่ง **2 byte = สถานะปุ่มทั้งหมด** (key byte + extra-key byte) เมื่อมีการเปลี่ยนแปลง **และ** ส่งซ้ำทุก 50 ms (heartbeat)
 
 | bit | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
 |---|---|---|---|---|---|---|---|---|
 | ความหมาย | 1 | 0 | FREEZE | BOMB | SOFT_DROP | ROTATE | RIGHT | LEFT |
 
-- bit 7..6 ต้องเป็น `10` — ไม่ใช่ = ทิ้ง byte นั้น (กันข้อมูลขยะ)
-- ตัวอย่าง: ไม่กดอะไร = `0x80` · กด ← ค้าง = `0x81` · กด ← + ↓ = `0x89`
-- **Timeout:** FPGA ไม่ได้รับ byte ที่ถูกต้องเกิน **250 ms** → ถือว่าปล่อยทุกปุ่ม และ `link_ok = 0`
+- extra-key byte (#113): bit 7..6 = `11`, bit 0 = UP, bit 5..1 สำรอง (ส่ง 0) — `0xC0` = ไม่กด, `0xC1` = กด UP
+- byte แต่ละชนิดเปลี่ยนเฉพาะปุ่มของตัวเอง · header `00` / `01` = ทิ้ง byte นั้น (กันข้อมูลขยะ)
+- ใช้ร่วมกับของเก่าได้: FPGA รุ่นก่อน #113 ทิ้ง byte `11` · bridge รุ่นเก่าไม่ส่ง byte `11` → UP = 0 ตลอด
+- ตัวอย่าง: ไม่กดอะไร = `0x80 0xC0` · กด ← ค้าง = `0x81 0xC0` · กด ↑ = `0x84 0xC1`
+- **Timeout:** FPGA ไม่ได้รับ key byte (`10`) เกิน **250 ms** → ถือว่าปล่อยทุกปุ่ม (รวม UP) และ `link_ok = 0`
   (กันกรณีโปรแกรมค้าง/ดึงสายขณะกดปุ่มค้าง แล้วตัวต่อวิ่งไม่หยุด)
 
 ### 4.1 FPGA → laptop: สถานะเกมสำหรับเสียง (protocol v2)
@@ -70,8 +76,9 @@ Board switches: SW0 กลับเมนู (เก็บ high score) · SW2 de
 | byte | ความหมาย | ส่งเมื่อ |
 |---|---|---|
 | `00` kind[2:0] arg[2:0] | event: 0 lock ไม่มีแถวหาย · 1 line clear (arg = COMBO, 7 = 7+) · 2 เริ่มบังคับระเบิด · 3 ระเบิดแตก · 4 FREEZE เริ่ม · 5 level up · 6 game over · 7 เสียง UI (arg 0 pause, 1 resume, 2 เลื่อนตัวเลือกเมนู, 3 ยืนยัน — 2/3 รอชิ้นเมนู) | ทันทีที่เกิด (< 0.2 ms) ไม่มี event หาย |
-| `01` {bomb, chaos, paused, over, menu, playing} | สถานะ | ทุก 50 ms (สลับกับ byte ถัดไป ห่างกัน 25 ms) |
-| `11` {freeze, time[4:0]} | time = วินาทีที่เหลือของ CHAOS ตอน CHAOS ทำงาน, ไม่งั้นเป็นวินาทีก่อน CHAOS | ทุก 50 ms |
+| `01` {bomb, chaos, paused, over, menu, playing} | สถานะ | ทุก 75 ms (วน 3 byte: flags → time → sound ห่างกัน 25 ms) |
+| `11` {freeze, time[4:0]} | time = วินาทีที่เหลือของ CHAOS ตอน CHAOS ทำงาน, ไม่งั้นเป็นวินาทีก่อน CHAOS | ทุก 75 ms |
+| `10` {music[2:0], sfx[2:0]} | ค่า SFX และ MUSIC 0–5 ใน SETTINGS (#113): bridge เล่น effect ที่ sfx/5 และเพลงที่ music/5 (0 = เงียบ) · เปลี่ยน MUSIC ในเมนู = เพลงปกติเล่นตัวอย่าง 3 วิแล้ว fade | ทุก 75 ms |
 
 - ตอนระเบิดลบแถว (post-bomb scan) ไม่ส่ง clear/lock เพราะเสียงระเบิดครอบคลุมแล้ว
 - ตารางเสียง ระดับความดัง และกติกาเพลง อยู่ใน `scripts/host/sound.py` (ส่วน "Mix settings") และ [`scripts/host/README.md`](../scripts/host/README.md)
@@ -81,7 +88,7 @@ Board switches: SW0 กลับเมนู (เก็บ high score) · SW2 de
 | โมดูล | ไฟล์ | หน้าที่ | เจ้าของ |
 |---|---|---|---|
 | `uart_rx` | `rtl/io/uart_rx.v` | รับ 8N1: synchronizer 2 FF → ตรวจ start bit → สุ่มกลางบิตทุก 868 clocks (100 MHz / 115200) → `rx_data[7:0]` + `rx_valid` (pulse) + `rx_error` (stop bit ผิด) | Korat |
-| `host_input` | `rtl/io/host_input.v` | ตรวจ header `10` → เก็บ `host_keys[5:0]` (level) → timeout 250 ms (25,000,000 clocks) → `link_ok` | Korat |
+| `host_input` | `rtl/io/host_input.v` | ตรวจ header `10` / `11` → เก็บ `host_keys[6:0]` (level, bit 6 = UP) → timeout 250 ms (25,000,000 clocks) → `link_ok` | Korat |
 | `button_control` (แก้) | `rtl/io/button_control.v` | debounce ปุ่มบอร์ด → **OR** กับ `host_keys` → edge pulse + auto-repeat ของ L/R → แปลง BTNC (กดสั้นสลับ/กดค้างใช้) เป็น bomb/freeze request | Korat |
 
 พอร์ต (ฉบับจริงอยู่ใน `docs/INTERFACES.md` — `button_control` มี `sw_pause`, `sw_demo`, `pause_level`, `select_level`, `demo_level` และพารามิเตอร์ `DEBOUNCE_CLKS` เพิ่มจากด้านล่าง):
@@ -93,16 +100,17 @@ module uart_rx #(parameter CLKS_PER_BIT = 868) (
 
 module host_input #(parameter TIMEOUT_CLKS = 25_000_000) (
   input  wire clk, rst, input wire [7:0] rx_data, input wire rx_valid,
-  output wire [5:0] host_keys,              // {FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}, level
+  output wire [6:0] host_keys,              // {UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}, level
   output wire link_ok);
 
 module button_control #(parameter REPEAT_DELAY_CLKS = 20_000_000, REPEAT_RATE_CLKS = 8_000_000) (
   input  wire clk, rst,
   input  wire [4:0] btn_raw,                // board buttons {C,D,U,R,L}
-  input  wire [5:0] host_keys, input wire link_ok,
+  input  wire [6:0] host_keys, input wire link_ok,
   output wire move_left, move_right, rotate,  // 1-cycle pulses (L/R auto-repeat)
   output wire soft_drop,                      // level
-  output wire use_bomb, use_freeze);          // 1-cycle pulses
+  output wire use_bomb, use_freeze,           // 1-cycle pulses
+  output wire up_level, confirm);             // #113 menus: level BTNU|host UP, pulse BTNC tap
 ```
 
 - พารามิเตอร์ทุกตัวลดค่าได้ใน testbench (เช่น `CLKS_PER_BIT = 4`, `TIMEOUT_CLKS = 100`) ให้ simulation เร็ว
@@ -113,12 +121,12 @@ module button_control #(parameter REPEAT_DELAY_CLKS = 20_000_000, REPEAT_RATE_CL
 
 - Python 3.10+ · ไลบรารี: `pip install pygame pyserial` (pygame อ่านทั้งคีย์บอร์ดและจอย)
 - **หาพอร์ตบอร์ดเอง** (อุปกรณ์ USB-UART ของ Digilent/FTDI) — ถ้าเจอหลายพอร์ต/ไม่เจอ ใช้ `--port COM5`
-- เปิดหน้าต่างเล็กแสดง: พอร์ต, สถานะ Connected/Disconnected, ปุ่มที่กดอยู่ (6 ช่อง), จอยที่เจอ
+- เปิดหน้าต่างเล็กแสดง: พอร์ต, สถานะ Connected/Disconnected, ปุ่มที่กดอยู่ (7 ช่อง รวม UP), จอยที่เจอ
 - **คีย์บอร์ดต้องเลือกหน้าต่างนี้ไว้** (คลิกที่หน้าต่างก่อนเล่น) · จอยอ่านได้แม้ไม่ได้เลือกหน้าต่าง (ตั้ง `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`)
-- ส่ง byte เมื่อสถานะเปลี่ยน + ทุก 50 ms · สายหลุด → ขึ้น Disconnected แล้วพยายามเชื่อมต่อใหม่ทุก 1 วินาที
+- ส่ง 2 byte เมื่อสถานะเปลี่ยน + ทุก 50 ms · สายหลุด → ขึ้น Disconnected แล้วพยายามเชื่อมต่อใหม่ทุก 1 วินาที
 - รวมคีย์บอร์ดกับจอยด้วย OR (ใช้พร้อมกันได้ เช่น คนหนึ่งถือจอย อีกคนใช้คีย์บอร์ด)
 - โหมดทดสอบ: `--dry-run` (ไม่ต่อบอร์ด พิมพ์ byte ออกจอ) · `--list-pad` (แสดงเลขปุ่ม/แกนของจอย)
-- Esc หรือปิดหน้าต่าง = ส่ง `0x80` (ปล่อยทุกปุ่ม) ก่อนปิดเสมอ
+- Esc หรือปิดหน้าต่าง = ส่ง `0x80 0xC0` (ปล่อยทุกปุ่ม) ก่อนปิดเสมอ
 - **เสียง** (`sound.py`): thread แยกอ่าน byte สถานะ (§4.1) แล้วเล่น SFX ทันที โหลดเสียงล่วงหน้า ตัดความเงียบหัวไฟล์ ปรับความดังทุกไฟล์ให้ได้ระดับที่ตั้งไว้ และลดเพลงชั่วคราวตอนเสียงสำคัญ (ducking)
   option: `--sfx-dir` (ค่าเริ่มต้น `media/sfx/`) · `--music-normal` / `--music-chaos` (path ในเครื่อง ไม่ commit) · `--sfx-volume` / `--music-volume` · `--no-sound` · `--sound-demo`
 - เจ้าของ: **Korat** · วิธีติดตั้งและใช้งาน: [`scripts/host/README.md`](../scripts/host/README.md)

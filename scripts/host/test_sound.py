@@ -43,8 +43,144 @@ class DecodeTest(unittest.TestCase):
     def test_time(self):
         self.assertEqual(decode(tbyte(1, 17)), ("time", True, 17))
 
-    def test_key_byte_ignored(self):
-        self.assertIsNone(decode(0x81))
+    def test_volume_byte(self):                 # #113: 10 + {music[2:0], sfx[2:0]}, 0..5 each
+        self.assertEqual(decode(0x80), ("volume", 0, 0))
+        self.assertEqual(decode(0x9B), ("volume", 3, 3))
+        self.assertEqual(decode(0xA3), ("volume", 3, 4))     # SFX 3, MUSIC 4
+        self.assertEqual(decode(0xBF), ("volume", 5, 5))     # out of range: clamp
+
+
+def vbyte(sfx: int, music: int) -> int:
+    return 0x80 | music << 3 | sfx
+
+
+class VolumeTest(unittest.TestCase):
+    def test_masters_follow_the_settings(self):
+        d = SoundDirector()
+        self.assertEqual(d.on_byte(vbyte(3, 3), 0.0), [("sfx_master", 0.6), ("music_master", 0.6)])
+        self.assertEqual(d.on_byte(vbyte(3, 3), 0.1), [])           # same levels: no command
+        self.assertEqual(d.on_byte(vbyte(0, 3), 0.2), [("sfx_master", 0.0)])
+        self.assertEqual(d.on_byte(vbyte(0, 5), 0.3), [("music_master", 1.0)])
+
+    def test_player_scales_effects_and_music_apart(self):
+        class FakeSnd:
+            def __init__(self): self.vol = None
+            def set_volume(self, v): self.vol = v
+        class FakeMusic:
+            vol = None
+            def set_volume(self, v): FakeMusic.vol = v
+        class FakePg:
+            class mixer:
+                music = FakeMusic()
+        p = sound.Player.__new__(sound.Player)
+        p.pg, p.ok, p.track = FakePg, True, "normal"
+        p.sounds = {"lock": FakeSnd(), "hover": FakeSnd()}
+        p.sfx_volume, p.music_volume, p.sfx_master, p.music_master = 0.5, 1.0, 1.0, 1.0
+        p.music_gain = {"normal": 0.8}
+        p.last_music = 1.0
+        p.run([("music_volume", 0.5)])
+        self.assertAlmostEqual(FakeMusic.vol, 0.4)
+        p.run([("sfx_master", 0.4)])
+        self.assertAlmostEqual(p.sounds["lock"].vol, 0.2)
+        self.assertAlmostEqual(p.sounds["hover"].vol, 0.2)
+        self.assertAlmostEqual(FakeMusic.vol, 0.4)          # SFX level does not touch the music
+        p.run([("music_master", 0.4)])
+        self.assertAlmostEqual(FakeMusic.vol, 0.16)         # 0.8 gain x 0.5 fade x 0.4 music
+        self.assertAlmostEqual(p.sounds["lock"].vol, 0.2)   # ... nor the music level the effects
+        p.run([("music_master", 0.0)])
+        self.assertEqual(FakeMusic.vol, 0.0)
+        p.run([("music_volume", 1.0)])                      # later fades keep the level
+        self.assertEqual(FakeMusic.vol, 0.0)
+
+
+class PreviewTest(unittest.TestCase):
+    """#113: changing MUSIC in the menu plays the normal song 3 s at the new level."""
+    def setUp(self):
+        self.d = SoundDirector(music_len={"normal": 77.0, "chaos": 73.0})
+        self.d.on_byte(flags(menu=1, playing=0), 0.0)
+        self.d.on_byte(vbyte(3, 3), 0.0)                     # first value: no preview
+
+    def test_first_value_no_preview(self):
+        self.assertEqual(ops(self.d.tick(0.1), "music"), [])
+
+    def test_change_plays_three_seconds_then_fades(self):
+        self.d.on_byte(vbyte(3, 4), 1.0)
+        self.assertIn(("music", "normal", 0.0), self.d.tick(1.01))
+        self.d.tick(1.02)
+        self.assertAlmostEqual(self.d.last_volume, 1.0)
+        self.d.tick(3.9)
+        self.assertAlmostEqual(self.d.last_volume, 1.0)        # still full before 3 s
+        self.d.tick(4.25)
+        self.assertTrue(0.0 < self.d.last_volume < 1.0)        # fading
+        self.assertIn(("music_stop",), self.d.tick(4.6))       # gone after 3 s + 0.5 s fade
+
+    def test_second_change_extends_without_restart(self):
+        self.d.on_byte(vbyte(3, 4), 1.0)
+        self.d.tick(1.01)
+        self.d.on_byte(vbyte(3, 5), 3.0)
+        cmds = self.d.tick(3.01)
+        self.assertEqual(ops(cmds, "music"), [])               # no restart
+        self.assertEqual(ops(self.d.tick(4.6), "music_stop"), [])   # extended to 6 s
+        self.assertIn(("music_stop",), self.d.tick(6.6))
+
+    def test_sfx_change_does_not_preview(self):
+        self.d.on_byte(vbyte(4, 3), 1.0)
+        self.assertEqual(ops(self.d.tick(1.01), "music"), [])
+
+    def test_no_preview_while_playing(self):
+        self.d.on_byte(flags(), 1.0)                           # a game is running
+        self.d.tick(1.01)
+        self.d.on_byte(vbyte(3, 4), 2.0)
+        self.assertEqual(ops(self.d.tick(2.01), "music"), [])  # normal song keeps going
+
+    def test_game_start_ends_preview(self):
+        self.d.on_byte(vbyte(3, 4), 1.0)
+        self.d.tick(1.01)
+        self.d.on_byte(flags(), 1.5)                           # START GAME during the preview
+        self.assertIn(("music", "normal", 0.0), self.d.tick(1.51))   # the game song from the top
+        self.assertEqual(ops(self.d.tick(5.0), "music_stop"), [])     # and it keeps playing
+
+
+class BridgeKeysTest(unittest.TestCase):
+    """#113 laptop -> FPGA: key byte 10 + 6 keys, extra-key byte 11 + {00000, UP}."""
+    @classmethod
+    def setUpClass(cls):
+        import bridge
+        cls.b = bridge
+
+    def test_encode(self):
+        b = self.b
+        self.assertEqual(b.encode_state({b.LEFT, b.UP}), 0x81)   # UP is not in the key byte
+        self.assertEqual(b.encode_ext({b.LEFT}), 0xC0)
+        self.assertEqual(b.encode_ext({b.UP, b.ROTATE}), 0xC1)
+
+    def test_keyboard_up_is_rotate_and_up(self):
+        b = self.b
+        self.assertEqual(set(b.key_actions(b.pygame.K_UP)), {b.ROTATE, b.UP})
+        self.assertEqual(set(b.key_actions(b.pygame.K_w)), {b.ROTATE, b.UP})
+        for k in (b.pygame.K_RETURN, b.pygame.K_KP_ENTER, b.pygame.K_SPACE):
+            self.assertEqual(set(b.key_actions(k)), {b.ROTATE})
+
+    def test_dpad_up_is_up_only(self):
+        b = self.b
+        class Pad:
+            def get_numbuttons(self): return 0
+            def get_numhats(self): return 1
+            def get_hat(self, i): return (0, 1)
+            def get_numaxes(self): return 0
+        self.assertEqual(b.pad_actions([Pad()]), {b.UP})
+
+    def test_volume_line(self):                # what the bridge window shows for the SOUND byte
+        b = self.b
+        self.assertEqual(b.volume_line(None), "Volume from board: none yet")
+        self.assertEqual(b.volume_line(0x9B), "Volume from board: SFX 3/5  MUSIC 3/5 (byte 0x9B)")
+        self.assertEqual(b.volume_line(0xA0), "Volume from board: SFX 0/5  MUSIC 4/5 (byte 0xA0)")
+
+    def test_describe(self):
+        b = self.b
+        self.assertEqual(b.describe(0x84), "ROTATE")
+        self.assertEqual(b.describe(0xC1), "UP")
+        self.assertEqual(b.describe(0xC0), "(nothing)")
 
 
 class EffectsTest(unittest.TestCase):

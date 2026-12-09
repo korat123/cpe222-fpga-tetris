@@ -13,7 +13,7 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 - Rotation uses SRS wall kicks (P5, 2026-12-09): game_fsm tries the 5 clockwise kick offsets of the
   tetris.wiki Guideline tables (I has its own table) and takes the first that does not collide;
   if all 5 collide the rotation is cancelled. Each try takes 2 clocks (at most 10).
-- Board button bit order {C, D, U, R, L} = [4:0]. Host key bit order {FREEZE, BOMB, SOFT_DROP, ROTATE, RIGHT, LEFT} = [5:0].
+- Board button bit order {C, D, U, R, L} = [4:0]. Host key bit order {UP, FREEZE, BOMB, SOFT_DROP, ROTATE, RIGHT, LEFT} = [6:0] (UP from the extra-key byte, #113).
 - Constants live in `rtl/include/tetris_defs.vh`.
 - **Only `game_fsm` changes the board** (`board_we`, `board_shift_en`). `line_clear`, `powerup_controller`
   and `chaos_controller` only send requests/status.
@@ -30,7 +30,8 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
   18, 11, 7 ms for levels 1–15. Soft drop falls every 50 ms (or the level period if faster).
 - SW2 demo mode (or SETTINGS DEMO TIMER) makes `tick_second` run four times faster (one tick per 25,000,000 clocks).
 - SETTINGS (#111, from the main menu): START LEVEL 01-10, RANDOM 7-BAG (default) / LFSR, CHAOS OFF /
-  NORMAL (every 30 s) / HARD (every 15 s), GHOST ON/OFF, DEMO TIMER OFF/ON, SOUND 0-5 (default 3),
+  NORMAL (every 30 s) / HARD (every 15 s), GHOST ON/OFF, DEMO TIMER OFF/ON, SFX 0-5 and MUSIC 0-5 (default 3 each, #113:
+  laptop volumes; changing MUSIC plays a 3 s preview of the normal song),
   COLOURS NORMAL / CB. Kept through RESTART, MAIN MENU and SW0; CPU_RESET restores the defaults.
 - LED15 reports host link. LED[3:0] show charge count, LED4 freeze active, LED5 chaos active;
   LED[14:6] are reserved low.
@@ -101,7 +102,7 @@ resulting interval; it is clamped to at least one clock.
 | input | [4:0] | `btn_raw` | raw board buttons {C,D,U,R,L}, asynchronous |
 | input | 1 | `sw_pause` | raw SW15: 1 = paused |
 | input | 1 | `sw_demo` | raw SW2: 1 = demo timer |
-| input | [5:0] | `host_keys` | from host_input, level {FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT} |
+| input | [6:0] | `host_keys` | from host_input, level {UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT} |
 | input | 1 | `link_ok` | from host_input: 1 = laptop connected; host_keys are ignored while 0 |
 | output | 1 | `move_left` | 1-cycle pulse per press + auto-repeat; none while L and R both held |
 | output | 1 | `move_right` | 1-cycle pulse per press + auto-repeat; none while L and R both held |
@@ -112,6 +113,8 @@ resulting interval; it is clamped to at least one clock.
 | output | 1 | `pause_level` | level: synchronized SW15 (1 = paused) |
 | output | 1 | `select_level` | level: BTNC selection 0 = bomb, 1 = freeze; a BTNC tap (< `HOLD_CLKS`) swaps it; reset = bomb |
 | output | 1 | `demo_level` | level: synchronized SW2 (to timers) |
+| output | 1 | `up_level` | level (#113): board BTNU OR host UP, for the menus (move up). BTNU still rotates; `up_level` rises before that rotate pulse |
+| output | 1 | `confirm` | 1-cycle pulse (#113): BTNC tap (released before `HOLD_CLKS`) = menu select; tetris_top passes it only on the menu / game over screens |
 
 ## `uart_rx` — `rtl/io/uart_rx.v` — owner: Korat
 
@@ -130,6 +133,9 @@ resulting interval; it is clamped to at least one clock.
 
 ## `host_input` — `rtl/io/host_input.v` — owner: Korat
 
+Key byte `10` + 6 keys; extra-key byte `11` + {reserved[4:0], UP} (#113). Each byte type changes only
+its own keys. Only key bytes keep the link up; the timeout releases every key, UP too.
+
 | Parameter | Default | Meaning |
 |---|---|---|
 | `TIMEOUT_CLKS` | 25_000_000 | 250 ms without a valid byte -> release all keys |
@@ -140,7 +146,7 @@ resulting interval; it is clamped to at least one clock.
 | input | 1 | `rst` | sync, active-high |
 | input | [7:0] | `rx_data` | from uart_rx |
 | input | 1 | `rx_valid` | 1-cycle pulse from uart_rx |
-| output | [5:0] | `host_keys` | level {FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}; 0 after reset/timeout |
+| output | [6:0] | `host_keys` | level {UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}; 0 after reset/timeout |
 | output | 1 | `link_ok` | level: 1 = valid byte (header 10) within TIMEOUT_CLKS |
 
 ## `uart_tx` — `rtl/io/uart_tx.v` — owner: Korat
@@ -167,8 +173,9 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
   kind 0 lock without a clear · 1 line clear (arg = combo after the clear, 7 = 7 or more) · 2 bomb start ·
   3 bomb explodes · 4 FREEZE starts · 5 level up (only upwards, only while playing) · 6 game over ·
   7 UI sound: arg 0 pause, 1 resume (edges of `paused` while playing), 2 menu move, 3 menu select.
-- `01` + `{bomb, chaos, paused, over, menu, playing}` and `11` + `{freeze, time[4:0]}` (time =
-  `chaos_remaining` while chaos runs, else `chaos_countdown`): one of the two every `PERIOD_CLKS`, alternating.
+- `01` + `{bomb, chaos, paused, over, menu, playing}`, `11` + `{freeze, time[4:0]}` (time =
+  `chaos_remaining` while chaos runs, else `chaos_countdown`) and `10` + `{music[2:0], sfx[2:0]}` (#113,
+  SETTINGS volumes 0-5; the bridge plays effects at sfx/5 and music at music/5): one every `PERIOD_CLKS`, in this order.
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -194,6 +201,8 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | 1 | `playing` | level: a game is running |
 | input | [4:0] | `chaos_countdown` | seconds until the next chaos event |
 | input | [2:0] | `chaos_remaining` | seconds left in the active chaos event |
+| input | [2:0] | `sfx` | from menu_control `set_sfx` (#113): SETTINGS SFX 0-5 |
+| input | [2:0] | `music` | from menu_control `set_music` (#113): SETTINGS MUSIC 0-5 |
 | input | 1 | `tx_busy` | from uart_tx |
 | output | [7:0] | `tx_data` | byte for uart_tx, valid with `tx_start` |
 | output | 1 | `tx_start` | 1-cycle pulse to uart_tx |
@@ -264,14 +273,15 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | [15:0] | `banner_pts` | points of the clear, 4 BCD digits (leading zero not drawn) |
 | input | [3:0] | `banner_combo` | combo to show, 0 = no COMBO line |
 | input | [3:0] | `banner_level` | new level to show, 0 = no LEVEL UP line |
-| input | 1 | `settings` | from menu_control (#111): SETTINGS screen instead of the menu: SETTINGS title (4×, y 32), rows 0-7 on text rows 6, 8 … 20 (label from x 131, value right-aligned to x 512, selected row white/gold with `>` and a 12'h124 bar x 120..519), hints on row 25, help line for the selected row on row 27 |
-| input | [2:0] | `set_row` | from menu_control: selected SETTINGS row |
+| input | 1 | `settings` | from menu_control (#111): SETTINGS screen instead of the menu: SETTINGS title (4×, y 32), rows 0-8 on text rows 6, 8 … 22 (label from x 131, value right-aligned to x 512, selected row white/gold with `>` and a 12'h124 bar x 120..519), hints on row 25 (`UP/DOWN ROW  A/ENTER CHANGE`, #113), help line for the selected row on row 27 |
+| input | [3:0] | `set_row` | from menu_control: selected SETTINGS row 0-8 (#113: 4 bits) |
 | input | [3:0] | `set_level` | from menu_control: START LEVEL value shown (01-10) |
 | input | 1 | `set_bag` | from menu_control: RANDOM value shown (7-BAG / LFSR) |
 | input | [1:0] | `set_chaos` | from menu_control: CHAOS value shown (OFF / NORMAL / HARD) |
 | input | 1 | `set_ghost` | from menu_control: GHOST value shown (the ghost itself is gated in tetris_top) |
 | input | 1 | `set_demo` | from menu_control: DEMO TIMER value shown |
-| input | [2:0] | `set_sound` | from menu_control: SOUND value shown as 5 squares |
+| input | [2:0] | `set_sfx` | from menu_control (#113): SFX value shown as 5 squares |
+| input | [2:0] | `set_music` | from menu_control (#113): MUSIC value shown as 5 squares |
 | input | 1 | `set_cb` | from menu_control: COLOURS CB = Okabe-Ito piece colours (I 5be, O fe4, T c7a, S 0a7, Z d50, J 07b, L e90) for the board, ghost and NEXT |
 | input | [23:0] | `high_bcd` | from menu_control: HIGH line on the main menu and the game over screen |
 | input | 1 | `new_record` | from menu_control: the game over HIGH line becomes NEW RECORD in yellow |
@@ -487,8 +497,9 @@ normal clearing scan increments it. This adapter changes no module ports.
 Main menu (START GAME / SETTINGS / QUIT), the SETTINGS screen (#111), game over choices (RESTART /
 MAIN MENU), QUIT screen-off and the high score. game_fsm is unchanged: it starts on a rotate pulse in `S_START_MENU`; this module decides when
 that pulse reaches it, and resets the game modules for RESTART / MAIN MENU / SW0. Each screen opens on
-its upper option; down moves the arrow (wraps), rotate picks. RESTART = game reset, then a start pulse
-as soon as the FSM is back in the menu. SETTINGS: down = next row (wraps after BACK), rotate = next
+its upper option; down / up move the arrow (wrap), rotate picks; a select while `up` is held is
+dropped (the up arrow and BTNU also rotate), so up only moves (#113). RESTART = game reset, then a start pulse
+as soon as the FSM is back in the menu. SETTINGS: down / up = next / previous row (wrap), rotate = next
 value of the row (wraps); BACK returns to the menu with the arrow on SETTINGS. The settings live in this
 module (reset by CPU_RESET only), so RESTART, MAIN MENU and SW0 keep them.
 
@@ -504,8 +515,9 @@ module (reset by CPU_RESET only), so RESTART, MAIN MENU and SW0 keep them.
 | input | [2:0] | `game_state` | from game_fsm |
 | input | [23:0] | `score_bcd` | from score_combo |
 | input | 1 | `down` | level (button_control `soft_drop`); each new press moves the arrow |
-| input | 1 | `select` | rotate pulse from button_control |
-| input | 1 | `any_key` | pulse: any key pressed (wakes the screen after QUIT; does not start a game) |
+| input | 1 | `up` | level (#113, button_control `up_level`); each new press moves the arrow up; while high, `select` is ignored |
+| input | 1 | `select` | `rotate` OR (`confirm` on the menu / game over screens) from button_control |
+| input | 1 | `any_key` | pulse: any key pressed (wakes the screen after QUIT, so does a new `up`; does not start a game) |
 | output | 1 | `game_rst` | reset for the game modules: 1 clock for RESTART / MAIN MENU, level while SW0 is on |
 | output | 1 | `fsm_rotate` | rotate for game_fsm: `select` while playing; one start pulse in the menu |
 | output | [1:0] | `menu_sel` | menu: 0 START GAME, 1 SETTINGS, 2 QUIT; game over: 0 RESTART, 1 MAIN MENU |
@@ -515,13 +527,14 @@ module (reset by CPU_RESET only), so RESTART, MAIN MENU and SW0 keep them.
 | output | 1 | `menu_move` | 1-clock pulse: arrow moved (host_status UI sound) |
 | output | 1 | `menu_select` | 1-clock pulse: option picked (host_status UI sound) |
 | output | 1 | `settings` | 1 = SETTINGS screen open (only in the menu) |
-| output | [2:0] | `set_row` | SETTINGS row: 0 START LEVEL, 1 RANDOM, 2 CHAOS, 3 GHOST, 4 DEMO TIMER, 5 SOUND, 6 COLOURS, 7 BACK |
+| output | [3:0] | `set_row` | SETTINGS row: 0 START LEVEL, 1 RANDOM, 2 CHAOS, 3 GHOST, 4 DEMO TIMER, 5 SFX, 6 MUSIC, 7 COLOURS, 8 BACK |
 | output | [3:0] | `set_level` | START LEVEL 1-10 (default 1) → score_combo `start_level` |
 | output | 1 | `set_bag` | RANDOM: 1 = 7-BAG (default), 0 = LFSR → tetris_top `new_type` mux |
 | output | [1:0] | `set_chaos` | CHAOS: 0 OFF, 1 NORMAL (default), 2 HARD → chaos_controller |
 | output | 1 | `set_ghost` | GHOST: 1 = on (default) → gates `ghost_valid` in tetris_top |
 | output | 1 | `set_demo` | DEMO TIMER: 1 = on (default 0) → OR-ed with SW2 into timers `demo_mode` |
-| output | [2:0] | `set_sound` | SOUND 0-5 (default 3): shown only; sent to the laptop in #113 |
+| output | [2:0] | `set_sfx` | SFX 0-5 (default 3): laptop sound-effect volume, sent by host_status (#113) |
+| output | [2:0] | `set_music` | MUSIC 0-5 (default 3): laptop music volume, sent by host_status (#113) |
 | output | 1 | `set_cb` | COLOURS: 1 = CB palette (default 0) → vga_renderer |
 
 ## `ghost_piece` — `rtl/features/ghost_piece.v` — owner: Korat (optional P5, #58)

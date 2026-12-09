@@ -18,6 +18,8 @@ module tb_host_status;
   reg        bomb = 0, freeze = 0, chaos = 0, paused = 0, over = 0, menu = 0, playing = 0;
   reg  [4:0] chaos_countdown = 5'd0;
   reg  [2:0] chaos_remaining = 3'd0;
+  reg  [2:0] sfx = 3'd3;         // #113 SETTINGS SFX 0..5
+  reg  [2:0] music = 3'd4;       // #113 SETTINGS MUSIC 0..5
   reg        tx_busy = 0;
   wire [7:0] tx_data;
   wire       tx_start;
@@ -33,6 +35,7 @@ module tb_host_status;
     .combo(combo), .level(level),
     .bomb(bomb), .freeze(freeze), .chaos(chaos), .paused(paused), .over(over), .menu(menu),
     .playing(playing), .chaos_countdown(chaos_countdown), .chaos_remaining(chaos_remaining),
+    .sfx(sfx), .music(music),
     .tx_busy(tx_busy), .tx_data(tx_data), .tx_start(tx_start)
   );
 
@@ -108,6 +111,16 @@ module tb_host_status;
     `CHECK(nbytes == 2, "one status byte per period")
     `CHECK(got[0] == 8'b01_000001, "flags byte 01 + {bomb,chaos,paused,over,menu,playing}")
     `CHECK(got[1] == {3'b110, 5'd17}, "time byte 11 + {freeze, chaos_countdown}")
+    // #113: third byte of the round is the SOUND level, then the round starts again
+    repeat (2*PERIOD) @(negedge clk);
+    `CHECK(nbytes == 4, "still one status byte per period")
+    `CHECK(got[2] == 8'b10_100_011, "sound byte 10 + {music 4, sfx 3}")
+    `CHECK(got[3] == 8'b01_000001, "round restarts with the flags byte")
+    sfx = 3'd0; music = 3'd5;
+    repeat (3*PERIOD) @(negedge clk);
+    last_timer = -1;
+    for (i = 0; i < nbytes; i = i + 1) if (got[i][7:6] == 2'b10) last_timer = i;
+    `CHECK(last_timer >= 4 && got[last_timer] == 8'b10_101_000, "sound byte follows both settings (SFX 0 = mute)")
 
     // freeze bit and chaos_remaining in the time byte while chaos runs
     freeze = 1; chaos = 1; chaos_remaining = 3'd4; chaos_countdown = 5'd29;
@@ -234,8 +247,8 @@ module tb_host_status;
     settle;
     over = 1;
 
-    // ---- game over flag in the status byte ----
-    repeat (2*PERIOD) @(negedge clk);
+    // ---- game over flag in the status byte (a full round of three) ----
+    repeat (3*PERIOD) @(negedge clk);
     n0 = 0;
     for (i = 0; i < nbytes; i = i + 1) if (got[i] == 8'b01_000101) n0 = 1;
     `CHECK(n0 == 1, "game-over flag reported")

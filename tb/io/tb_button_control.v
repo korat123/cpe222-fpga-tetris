@@ -20,7 +20,7 @@ module tb_button_control;
   reg  [4:0]    btn_raw = 0;
   reg           sw_pause = 0;
   reg           sw_demo = 0;
-  reg  [5:0]    host_keys = 0;
+  reg  [6:0]    host_keys = 0;
   reg           link_ok = 0;
   wire          move_left;
   wire          move_right;
@@ -31,6 +31,8 @@ module tb_button_control;
   wire          pause_level;
   wire          select_level;
   wire          demo_level;
+  wire          up_level;
+  wire          confirm;
   integer errors = 0;
 
   button_control #(.REPEAT_DELAY_CLKS(DELAY), .REPEAT_RATE_CLKS(RATE), .DEBOUNCE_CLKS(DEB),
@@ -50,20 +52,25 @@ module tb_button_control;
     .use_freeze(use_freeze),
     .pause_level(pause_level),
     .select_level(select_level),
-    .demo_level(demo_level)
+    .demo_level(demo_level),
+    .up_level(up_level),
+    .confirm(confirm)
   );
 
   always #5 clk = ~clk;  // 100 MHz
 
   // ---------- pulse counters ----------
   integer now = 0;
-  integer n_l = 0, n_r = 0, n_rot = 0, n_bomb = 0, n_frz = 0;
+  integer n_l = 0, n_r = 0, n_rot = 0, n_bomb = 0, n_frz = 0, n_conf = 0;
+  integer t_rot = -1, t_up = -1;   // first rotate pulse / first up_level clock
   integer t_l [0:31];
   always @(posedge clk) begin
     now <= now + 1;
     if (move_left)  begin t_l[n_l] <= now; n_l <= n_l + 1; end
     if (move_right) n_r <= n_r + 1;
-    if (rotate)     n_rot <= n_rot + 1;
+    if (rotate)     begin n_rot <= n_rot + 1; if (t_rot < 0) t_rot <= now; end
+    if (up_level && t_up < 0) t_up <= now;
+    if (confirm)    n_conf <= n_conf + 1;
     if (use_bomb)   n_bomb <= n_bomb + 1;
     if (use_freeze) n_frz <= n_frz + 1;
   end
@@ -72,7 +79,7 @@ module tb_button_control;
   task settle; clocks(DEB + 6); endtask  // sync (2) + debounce + output register
 
   task clear_counts;
-    begin n_l = 0; n_r = 0; n_rot = 0; n_bomb = 0; n_frz = 0; end
+    begin n_l = 0; n_r = 0; n_rot = 0; n_bomb = 0; n_frz = 0; n_conf = 0; t_rot = -1; t_up = -1; end
   endtask
 
   // bouncing press: a few fast toggles, then stable high
@@ -122,11 +129,11 @@ module tb_button_control;
     `CHECK(n_l == 0 && n_r == 0, "L+R together: no move")
     host_keys[`KEY_LEFT] = 0; clocks(5);
     `CHECK(n_r == 1 && n_l == 0, "release L while R held: one right move")
-    host_keys = 6'd0; clocks(5);
+    host_keys = 7'd0; clocks(5);
 
     // 5) host ROTATE held: one pulse only
     clear_counts;
-    host_keys[`KEY_ROTATE] = 1; clocks(DELAY + 4 * RATE); host_keys = 6'd0; clocks(3);
+    host_keys[`KEY_ROTATE] = 1; clocks(DELAY + 4 * RATE); host_keys = 7'd0; clocks(3);
     `CHECK(n_rot == 1, "host ROTATE held: one rotate")
 
     // 6) BTNC without SW1 (board test 2026-12-09: SW1 was awkward in play):
@@ -147,23 +154,46 @@ module tb_button_control;
     btn_raw[`BTN_C] = 1; clocks(HOLD + DEB + 8); btn_raw[`BTN_C] = 0; settle;
     `CHECK(select_level == 1'b1 && n_bomb == 1 && n_frz == 1, "tap then hold: use_freeze once")
 
+    // 6b) #113 menus: a BTNC tap is also `confirm` (menu select); a hold is not.
+    clear_counts;
+    btn_raw[`BTN_C] = 1; clocks(HOLD / 3); btn_raw[`BTN_C] = 0; settle;
+    `CHECK(n_conf == 1, "BTNC tap: one confirm pulse")
+    btn_raw[`BTN_C] = 1; clocks(HOLD + DEB + 8); btn_raw[`BTN_C] = 0; settle;
+    `CHECK(n_conf == 1, "BTNC hold: no confirm")
+    btn_raw[`BTN_C] = 1; clocks(HOLD / 3); btn_raw[`BTN_C] = 0; settle;   // back to the start selection
+
+    // 6c) #113 UP: board BTNU and host UP give up_level. BTNU still rotates, and
+    //     up_level is high before that rotate pulse so menu_control can drop it.
+    clear_counts;
+    `CHECK(!up_level, "up_level 0 at rest")
+    bounce_press(`BTN_U); settle;
+    `CHECK(up_level && n_rot == 1, "BTNU held: up_level and one rotate")
+    `CHECK(t_up >= 0 && t_up < t_rot, "BTNU: up_level rises before the rotate pulse")
+    btn_raw[`BTN_U] = 0; settle;
+    `CHECK(!up_level, "BTNU released: up_level 0")
+    clear_counts;
+    host_keys[`KEY_UP] = 1; clocks(3);
+    `CHECK(up_level && n_rot == 0, "host UP: up_level, no rotate")
+    host_keys = 7'd0; clocks(3);
+    `CHECK(!up_level, "host UP released")
+
     // 7) host BOMB / FREEZE keys, held: one pulse each
     clear_counts;
-    host_keys[`KEY_BOMB] = 1; clocks(DELAY); host_keys = 6'd0; clocks(3);
-    host_keys[`KEY_FREEZE] = 1; clocks(DELAY); host_keys = 6'd0; clocks(3);
+    host_keys[`KEY_BOMB] = 1; clocks(DELAY); host_keys = 7'd0; clocks(3);
+    host_keys[`KEY_FREEZE] = 1; clocks(DELAY); host_keys = 7'd0; clocks(3);
     `CHECK(n_bomb == 1 && n_frz == 1, "host BOMB and FREEZE: one pulse each")
 
     // 8) host keys ignored while link_ok = 0
     clear_counts; link_ok = 0;
-    host_keys = 6'h3F; clocks(DELAY + RATE);
-    `CHECK(n_l + n_r + n_rot + n_bomb + n_frz == 0 && !soft_drop, "link_ok = 0: host keys ignored")
-    host_keys = 6'd0; link_ok = 1; clocks(3);
+    host_keys = 7'h7F; clocks(DELAY + RATE);
+    `CHECK(n_l + n_r + n_rot + n_bomb + n_frz == 0 && !soft_drop && !up_level, "link_ok = 0: host keys ignored")
+    host_keys = 7'd0; link_ok = 1; clocks(3);
 
     // 9) host LEFT held (auto-repeat running), then keys released by host_input timeout: moves stop
     clear_counts;
     host_keys[`KEY_LEFT] = 1; clocks(DELAY + RATE + 4);
     `CHECK(n_l == 3, "host LEFT repeating")
-    host_keys = 6'd0;  // what host_input does after TIMEOUT_CLKS
+    host_keys = 7'd0;  // what host_input does after TIMEOUT_CLKS
     clocks(DELAY + 4 * RATE);
     `CHECK(n_l == 3, "keys released: repeat stops")
 
@@ -173,7 +203,7 @@ module tb_button_control;
     settle; `CHECK(soft_drop, "BTND held -> soft_drop")
     btn_raw[`BTN_D] = 0; settle; `CHECK(!soft_drop, "BTND released")
     host_keys[`KEY_SOFT_DROP] = 1; clocks(2); `CHECK(soft_drop, "host SOFT_DROP -> soft_drop")
-    host_keys = 6'd0; clocks(2); `CHECK(!soft_drop, "host SOFT_DROP released")
+    host_keys = 7'd0; clocks(2); `CHECK(!soft_drop, "host SOFT_DROP released")
 
     // 11) SW15 pause and SW2 demo are synchronized + debounced; a short glitch is ignored
     sw_pause = 1; clocks(1); sw_pause = 0; settle;
@@ -185,7 +215,7 @@ module tb_button_control;
 
     // 12) while paused the input layer still sends actions (game_fsm ignores them)
     clear_counts;
-    host_keys[`KEY_ROTATE] = 1; clocks(3); host_keys = 6'd0; clocks(3);
+    host_keys[`KEY_ROTATE] = 1; clocks(3); host_keys = 7'd0; clocks(3);
     `CHECK(n_rot == 1, "actions are still sent while pause_level = 1")
     sw_pause = 0; sw_demo = 0; settle;
     `CHECK(!pause_level && !demo_level, "switches OFF")
