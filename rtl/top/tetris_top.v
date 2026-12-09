@@ -6,7 +6,8 @@ module tetris_top #(
   // Optional P5 features (AGENTS.md §1): 0 = off, the game behaves as without them.
   parameter GHOST_EN        = 1,          // ghost piece (#58)
   parameter CLEAR_ANIM_EN   = 1,          // line clear animation (#60)
-  parameter CLEAR_STEP_CLKS = 3_750_000   // clear animation: 8 steps = 0.3 s
+  parameter CLEAR_STEP_CLKS = 3_750_000,  // clear animation: 8 steps = 0.3 s
+  parameter NO_CHARGE_CLKS  = 100_000_000 // NO CHARGE message time, 1 s (#110)
 ) (
   input  wire        CLK100MHZ,
   input  wire        CPU_RESETN,
@@ -177,6 +178,19 @@ module tetris_top #(
   wire [2:0] freeze_remaining;
   wire no_charge;
   reg lock_pending_q;
+
+  // NO CHARGE (#110): powerup_controller's 1-clock pulse is held so the
+  // renderer can show the message for NO_CHARGE_CLKS; a new pulse restarts it.
+  reg [26:0] no_charge_q;
+  always @(posedge CLK100MHZ) begin
+    if (rst)
+      no_charge_q <= 27'd0;
+    else if (no_charge)
+      no_charge_q <= NO_CHARGE_CLKS[26:0];
+    else if (no_charge_q != 27'd0)
+      no_charge_q <= no_charge_q - 27'd1;
+  end
+  wire no_charge_show = (no_charge_q != 27'd0);
 
   // The row scanner finishes after the FSM's lock pulse. Present both events
   // together to score_combo, while keeping post-bomb scans out of the combo.
@@ -454,6 +468,8 @@ module tetris_top #(
     .ghost_valid     (ghost_valid),
     .anim_rows       (anim_rows),
     .anim_step       (anim_step),
+    .no_charge_show  (no_charge_show),
+    .quit            (quit),
 
     .vga_r           (vga_r_c),
     .vga_g           (vga_g_c),
@@ -477,10 +493,11 @@ module tetris_top #(
       vga_vs_q <= vsync_c;
     end
   end
-  // QUIT: screen, LEDs and 7-seg off until any key is pressed.
-  assign VGA_R  = quit ? 4'h0 : vga_r_c;
-  assign VGA_G  = quit ? 4'h0 : vga_g_c;
-  assign VGA_B  = quit ? 4'h0 : vga_b_c;
+  // QUIT: LEDs and 7-seg off until any key is pressed; the renderer draws the
+  // QUIT screen (black, dim title, PRESS ANY KEY, #110).
+  assign VGA_R  = vga_r_c;
+  assign VGA_G  = vga_g_c;
+  assign VGA_B  = vga_b_c;
   assign VGA_HS = vga_hs_q;
   assign VGA_VS = vga_vs_q;
 

@@ -241,7 +241,7 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | [3:0] | `level` |  |
 | input | [7:0] | `lines` | total cleared lines from score_combo (shown as 3 digits, #90) |
 | input | [3:0] | `combo` | from score_combo |
-| input | [2:0] | `game_state` | S_* from tetris_defs.vh: `S_START_MENU` = full-screen main menu (title, START GAME / QUIT, no board); `S_GAME_OVER` = GAME OVER box (x 200..439, y 112..367) with SCORE / HIGH / NEW RECORD, a gap, RESTART / MAIN MENU |
+| input | [2:0] | `game_state` | S_* from tetris_defs.vh: `S_START_MENU` = full-screen main menu (title, HIGH, START GAME / QUIT, hints, no board); `S_GAME_OVER` = GAME OVER box the width of the board frame (x 218..421, y 110..335) with `SCORE 012350`, `HIGH 031200` (or NEW RECORD), a gap, RESTART / MAIN MENU. Centred text has its ink centred on x 320 (#110) |
 | input | [3:0] | `charges` | power-up charges |
 | input | 1 | `select_level` | BTNC selection: 0 = bomb, 1 = freeze |
 | input | 1 | `freeze_active` | FREEZE theme: ice-blue empty cells, white-blue frames, frost on the board edge, falling snow on empty cells |
@@ -254,12 +254,14 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | 1 | `bomb_active` | draw a rainbow bomb at (`piece_x`, `piece_y`) instead of the piece |
 | input | 1 | `bomb_blast` | 1-cycle pulse (game_fsm `bomb_done`): flash the 3×3 around (`piece_x`, `piece_y`) white for `FLASH_CLKS` |
 | input | 1 | `menu_sel` | from menu_control: arrow on the upper (0) or lower (1) option of the menu / game over screen |
-| input | [23:0] | `high_bcd` | from menu_control: HIGH line on the game over screen |
-| input | 1 | `new_record` | from menu_control: HIGH in yellow and the NEW RECORD line |
+| input | [23:0] | `high_bcd` | from menu_control: HIGH line on the main menu and the game over screen |
+| input | 1 | `new_record` | from menu_control: the game over HIGH line becomes NEW RECORD in yellow |
 | input | [4:0] | `ghost_y` | from ghost_piece: box top where the piece lands; drawn as a 2 px outline in the piece colour on empty cells (bomb: red outline on the 3×3 it would clear, over locked cells too), only in `S_FALL` |
 | input | 1 | `ghost_valid` | from ghost_piece: 1 = draw the ghost (0 when `GHOST_EN` = 0) |
 | input | [19:0] | `anim_rows` | from clear_anim: bit y = row y is vanishing (0 when `CLEAR_ANIM_EN` = 0) |
 | input | [2:0] | `anim_step` | from clear_anim: at step k the cells with ring < k are drawn empty (ring 0 = columns 4,5 … ring 4 = columns 0,9) |
+| input | 1 | `no_charge_show` | from tetris_top (#110): 1 = red NO CHARGE box over BOMB/FREEZE (x 22..195, y 116..153) while playing |
+| input | 1 | `quit` | from menu_control (#110): QUIT screen = black with a dim CHAOTETRIS title and PRESS ANY KEY |
 | output | [3:0] | `vga_r` | registered; colour of `pixel_x`/`pixel_y` appears 4 clocks later (one pixel after HS/VS) |
 | output | [3:0] | `vga_g` |  |
 | output | [3:0] | `vga_b` |  |
@@ -357,7 +359,7 @@ Controller ordering (no port changes):
 | output | 1 | `bomb_req` | level: held until bomb_done |
 | output | 1 | `freeze_active` | level: FREEZE_LEN_S seconds |
 | output | [2:0] | `freeze_remaining` | seconds left (UI) |
-| output | 1 | `no_charge` | 1-cycle pulse: request with 0 charges (UI flash) |
+| output | 1 | `no_charge` | 1-cycle pulse: request with 0 charges; tetris_top holds it as the NO CHARGE message |
 
 ## `game_fsm` — `rtl/game/game_fsm.v` — owner: Teerawit
 
@@ -469,7 +471,7 @@ as soon as the FSM is back in the menu.
 | output | 1 | `game_rst` | reset for the game modules: 1 clock for RESTART / MAIN MENU, level while SW0 is on |
 | output | 1 | `fsm_rotate` | rotate for game_fsm: `select` while playing; one start pulse in the menu |
 | output | 1 | `menu_sel` | 0 = START GAME / RESTART, 1 = QUIT / MAIN MENU |
-| output | 1 | `quit` | 1 after QUIT: tetris_top blanks VGA, LEDs and 7-seg |
+| output | 1 | `quit` | 1 after QUIT: the renderer shows the QUIT screen; tetris_top turns LEDs and 7-seg off |
 | output | [23:0] | `high_bcd` | best score since CPU_RESET (BCD) |
 | output | 1 | `new_record` | 1 on the game over screen when this game beat the old high score |
 | output | 1 | `menu_move` | 1-clock pulse: arrow moved (host_status UI sound) |
@@ -525,6 +527,7 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | `GHOST_EN` | 1 | optional P5: ghost piece (0 = not built, `ghost_valid` = 0) |
 | `CLEAR_ANIM_EN` | 1 | optional P5: line clear animation (0 = not built, `start_clear` goes straight to line_clear) |
 | `CLEAR_STEP_CLKS` | 3_750_000 | clear_anim `STEP_CLKS` |
+| `NO_CHARGE_CLKS` | 100_000_000 | NO CHARGE message time after a use with 0 charges (1 s, #110) |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
