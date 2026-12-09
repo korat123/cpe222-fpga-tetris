@@ -6,7 +6,8 @@ module tetris_top #(
   // Optional P5 features (AGENTS.md §1): 0 = off, the game behaves as without them.
   parameter GHOST_EN        = 1,          // ghost piece (#58)
   parameter CLEAR_ANIM_EN   = 1,          // line clear animation (#60)
-  parameter CLEAR_STEP_CLKS = 3_750_000,  // clear animation: 8 steps = 0.3 s
+  parameter CLEAR_BURST     = 1,          // #60 round 2: 1 = burst over the game (no wait), 0 = hold 0.3 s
+  parameter CLEAR_STEP_CLKS = 1_875_000,  // clear effect: 8 steps = 0.15 s (play test 2026-12-09)
   parameter NO_CHARGE_CLKS  = 100_000_000, // NO CHARGE message time, 1 s (#110)
   parameter BAG_EN          = 1,          // 7-bag randomizer, chosen in SETTINGS (#111); 0 = LFSR only
   parameter JUICE_EN        = 1,          // line-clear banner and warnings (#112)
@@ -367,7 +368,7 @@ module tetris_top #(
   wire [2:0]  anim_step;
   generate
     if (CLEAR_ANIM_EN != 0) begin : g_clear_anim
-      clear_anim #(.STEP_CLKS(CLEAR_STEP_CLKS)) u_clear_anim (
+      clear_anim #(.STEP_CLKS(CLEAR_STEP_CLKS), .HOLD_EN(CLEAR_BURST == 0)) u_clear_anim (
         .clk      (CLK100MHZ),
         .rst      (rst),
         .start_in (start_clear),
@@ -504,7 +505,7 @@ module tetris_top #(
   // ------------------------------------------------------------
   // VGA renderer
   // ------------------------------------------------------------
-  vga_renderer #(.WARN_EN(JUICE_EN), .MENU_BG_EN(MENU_BG_EN)) u_vga_renderer (
+  vga_renderer #(.WARN_EN(JUICE_EN), .MENU_BG_EN(MENU_BG_EN), .CLEAR_BURST(CLEAR_BURST)) u_vga_renderer (
     .clk             (CLK100MHZ),
     .rst             (rst),
     .pixel_x         (pixel_x),

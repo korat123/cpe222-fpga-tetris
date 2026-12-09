@@ -13,13 +13,18 @@
 //   output [19:0]   anim_rows    bit y = row y is animating (0 = no animation)
 //   output [2:0]    anim_step    0-7, valid while anim_rows != 0
 //
-// No full row: start_out the clock after start_in (no delay for a plain lock
-// or a bomb). Full rows: 8 steps of STEP_CLKS each (default 0.3 s), then start_out.
+// HOLD_EN = 1 (old): no full row -> start_out the clock after start_in (no delay
+// for a plain lock or a bomb); full rows -> 8 steps of STEP_CLKS each, then start_out.
+// HOLD_EN = 0 (burst, #60 round 2, play test 2026-12-09): start_out is always the
+// clock after start_in, so the rows clear and the next piece comes at once; the
+// full rows are remembered and the 8 steps play on as an effect over the board
+// (anim_rows = screen rows of the effect). A new clear restarts the effect.
 `default_nettype none
 `include "tetris_defs.vh"
 
 module clear_anim #(
-  parameter STEP_CLKS = 3_750_000          // 8 steps = 0.3 s at 100 MHz
+  parameter STEP_CLKS = 3_750_000,         // 8 steps = 0.3 s at 100 MHz
+  parameter HOLD_EN   = 1                  // 1 = hold the clear, 0 = burst effect
 ) (
   input  wire          clk,
   input  wire          rst,
@@ -57,6 +62,22 @@ module clear_anim #(
       step_q    <= 3'd0;
       cnt_q     <= 24'd0;
       start_out <= 1'b0;
+    end else if (HOLD_EN == 0) begin
+      start_out <= start_in;
+      if (start_in && full_rows != {`BOARD_H{1'b0}}) begin
+        rows_q <= full_rows;
+        step_q <= 3'd0;
+        cnt_q  <= STEP_CLKS - 1;
+      end else if (rows_q != {`BOARD_H{1'b0}} && !paused) begin
+        if (cnt_q != 24'd0) begin
+          cnt_q <= cnt_q - 24'd1;
+        end else if (step_q == 3'd7) begin
+          rows_q <= {`BOARD_H{1'b0}};
+        end else begin
+          step_q <= step_q + 3'd1;
+          cnt_q  <= STEP_CLKS - 1;
+        end
+      end
     end else begin
       start_out <= 1'b0;
       if (rows_q == {`BOARD_H{1'b0}}) begin

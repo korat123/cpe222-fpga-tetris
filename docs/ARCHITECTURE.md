@@ -60,7 +60,7 @@ timers ─ tick_pixel → vga_sync → vga_renderer → VGA
 game_fsm ⇄ tetromino + collision (test position)        lfsr → game_fsm (new piece), chaos_controller (rand_bits)
 game_fsm → board_memory (board_we / board_shift_en)     line_clear ⇄ game_fsm (start_clear / shift_req / done)
 optional P5 (rtl/features/, off by tetris_top parameters): game_fsm.start_clear → clear_anim → line_clear.start
-                (full rows vanish for 0.3 s first) · ghost_piece (piece + board → ghost_y) → vga_renderer
+                (burst effect over the running game, 0.15 s) · ghost_piece (piece + board → ghost_y) → vga_renderer
 line_clear.done → score_combo → seven_segment, vga_renderer, timers (level)
                 → powerup_controller (charges)
 chaos_controller → game_fsm (chaos_reverse), timers (chaos_fast), vga_renderer

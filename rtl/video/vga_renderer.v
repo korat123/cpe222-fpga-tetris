@@ -8,8 +8,9 @@
 // colour in four registered stages at 100 MHz and drives RGB from a flip-flop:
 //   S1 geometry (cell row/col, tile, box flags) -> S2 board row, piece hits,
 //   characters -> S3 board column, glyph bits -> S4 colour = rgb_q -> pins.
-// pixel_x/pixel_y hold for 4 clocks (tick_pixel), so the 4-clock latency shows
-// each pixel for a full, glitch-free pixel time, one pixel after HS/VS.
+// S0 registers pixel_x (minus the screen-shake offset), pixel_y and video_on.
+// pixel_x/pixel_y hold for 4 clocks (tick_pixel), so the 5-clock latency still shows
+// each pixel for a full, glitch-free pixel time, 1.25 pixels after HS/VS.
 // Text: 16 px tiles (5x7 glyph at 2x), tile = pixel_x[9:4], pixel_y[8:4];
 // box titles: 32 px tiles (glyph at 4x).
 // P5 #110 centring: a glyph is drawn at the left of its tile, so text centred
@@ -22,7 +23,9 @@
 module vga_renderer #(
   parameter FLASH_CLKS = 25_000_000,  // white 3x3 flash after a bomb, 0.25 s
   parameter WARN_EN    = 1,           // #112: CHAOS 3-2-1, FREEZE ending blink, DANGER
-  parameter MENU_BG_EN = 1            // #112: dim pieces falling behind the main menu
+  parameter MENU_BG_EN = 1,           // #112: dim pieces falling behind the main menu
+  parameter CLEAR_BURST = 0           // #60 round 2: 1 = line clear burst (flash, sparkles,
+                                      // frame glow, screen shake); 0 = old middle-out wipe
 ) (
   input  wire          clk,
   input  wire          rst,
@@ -283,7 +286,7 @@ module vga_renderer #(
   endfunction
 
   // CHAOS fire theme (mockup round3 5-A): dark red at the top to orange at
-  // the bottom, by 64 px band (pixel_y[8:6]); no flashing.
+  // the bottom, by 64 px band (py[8:6]); no flashing.
   function [11:0] fire_bg;
     input [2:0] b;
     begin
@@ -413,14 +416,42 @@ module vga_renderer #(
   wire nc_on   = no_charge_show && !in_menu && !in_over;
 
   // ==================================================================
-  // S1: geometry from pixel_x / pixel_y.
+  // S0: screen shake (#60 round 2). While a line-clear burst plays, the whole picture moves
+  // left/right by a few pixels: 4 px for a TETRIS, 2 px for 2-3 lines, 1 px for 1 line,
+  // getting smaller each step. Done on a register so S1 timing does not change.
   // ==================================================================
-  wire       in_board_x = (pixel_x >= BOARD_X) && (pixel_x < BOARD_X + 10'd200);
-  wire       in_board_y = (pixel_y >= BOARD_Y) && (pixel_y < BOARD_Y + 10'd400);
-  wire       in_frame   = (pixel_x >= BOARD_X - 10'd2) && (pixel_x < BOARD_X + 10'd202) &&
-                          (pixel_y >= BOARD_Y - 10'd2) && (pixel_y < BOARD_Y + 10'd402);
-  wire [9:0] bx10 = pixel_x - BOARD_X;
-  wire [9:0] by10 = pixel_y - BOARD_Y;
+  reg [2:0] burst_lines_q;                  // number of rows in anim_rows (0-4)
+  integer   bi;
+  reg [2:0] burst_cnt;
+  always @* begin
+    burst_cnt = 3'd0;
+    for (bi = 0; bi < 20; bi = bi + 1)
+      burst_cnt = burst_cnt + {2'b00, anim_rows[bi]};
+  end
+  always @(posedge clk) burst_lines_q <= burst_cnt;
+  wire       burst_on  = (CLEAR_BURST != 0) && (anim_rows != 20'd0);
+  wire [2:0] shake_amp = (burst_lines_q >= 3'd4) ? 3'd4 : (burst_lines_q >= 3'd2) ? 3'd2 : 3'd1;
+  wire [2:0] shake_dec = {1'b0, anim_step[2:1]};
+  wire [2:0] shake_mag = (shake_amp > shake_dec) ? shake_amp - shake_dec : 3'd0;
+  wire [9:0] shake_dx  = (!burst_on || paused) ? 10'd0 :
+                         anim_step[0] ? (10'd0 - {7'd0, shake_mag}) : {7'd0, shake_mag};
+  reg  [9:0] px, py;
+  reg        von;
+  always @(posedge clk) begin
+    px  <= pixel_x - shake_dx;
+    py  <= pixel_y;
+    von <= rst ? 1'b0 : video_on;
+  end
+
+  // ==================================================================
+  // S1: geometry from px / py.
+  // ==================================================================
+  wire       in_board_x = (px >= BOARD_X) && (px < BOARD_X + 10'd200);
+  wire       in_board_y = (py >= BOARD_Y) && (py < BOARD_Y + 10'd400);
+  wire       in_frame   = (px >= BOARD_X - 10'd2) && (px < BOARD_X + 10'd202) &&
+                          (py >= BOARD_Y - 10'd2) && (py < BOARD_Y + 10'd402);
+  wire [9:0] bx10 = px - BOARD_X;
+  wire [9:0] by10 = py - BOARD_Y;
   wire [7:0] bx   = bx10[7:0];               // 0..199 inside the board
   wire [8:0] by   = by10[8:0];               // 0..399 inside the board
   // v / 20 = (v >> 2) / 5 as a table: 1-2 LUT levels instead of a carry chain.
@@ -440,24 +471,24 @@ module vga_renderer #(
   // O is 2x2 in the middle columns (0, +16), I is 4x1 on row 1 (0, +8).
   wire [9:0] next_dx = (next_type == `P_I || next_type == `P_O) ? 10'd0 : 10'd8;
   wire [9:0] next_dy = (next_type == `P_I) ? 10'd8 : 10'd16;
-  wire [9:0] nx10 = pixel_x - NEXT_X - next_dx;
-  wire [9:0] ny10 = pixel_y - NEXT_Y - next_dy;
+  wire [9:0] nx10 = px - NEXT_X - next_dx;
+  wire [9:0] ny10 = py - NEXT_Y - next_dy;
   wire next_ok = (nx10[9:6] == 4'd0) && (ny10[9:6] == 4'd0);
-  wire in_next  = (pixel_x >= NEXT_X) && (pixel_x < NEXT_X + 10'd64) &&
-                  (pixel_y >= NEXT_Y) && (pixel_y < NEXT_Y + 10'd64);
-  wire in_nfrm  = (pixel_x >= NEXT_X - 10'd2) && (pixel_x < NEXT_X + 10'd66) &&
-                  (pixel_y >= NEXT_Y - 10'd2) && (pixel_y < NEXT_Y + 10'd66);
+  wire in_next  = (px >= NEXT_X) && (px < NEXT_X + 10'd64) &&
+                  (py >= NEXT_Y) && (py < NEXT_Y + 10'd64);
+  wire in_nfrm  = (px >= NEXT_X - 10'd2) && (px < NEXT_X + 10'd66) &&
+                  (py >= NEXT_Y - 10'd2) && (py < NEXT_Y + 10'd66);
   wire next_gap = (nx10[3:0] == 4'd0) || (nx10[3:0] == 4'd15) ||
                   (ny10[3:0] == 4'd0) || (ny10[3:0] == 4'd15);
 
-  wire in_box  = (box_mode != M_NONE) && (pixel_x >= box_x0) && (pixel_x < box_x1) &&
-                 (pixel_y >= box_y0) && (pixel_y < box_y1);
-  wire box_edge = (pixel_x < box_x0 + 10'd2) || (pixel_x >= box_x1 - 10'd2) ||
-                  (pixel_y < box_y0 + 10'd2) || (pixel_y >= box_y1 - 10'd2);
-  wire in_nc   = nc_on && (pixel_x >= 10'd22) && (pixel_x < 10'd196) &&
-                 (pixel_y >= 10'd116) && (pixel_y < 10'd154);
-  wire nc_edge = (pixel_x < 10'd24) || (pixel_x >= 10'd194) ||
-                 (pixel_y < 10'd118) || (pixel_y >= 10'd152);
+  wire in_box  = (box_mode != M_NONE) && (px >= box_x0) && (px < box_x1) &&
+                 (py >= box_y0) && (py < box_y1);
+  wire box_edge = (px < box_x0 + 10'd2) || (px >= box_x1 - 10'd2) ||
+                  (py < box_y0 + 10'd2) || (py >= box_y1 - 10'd2);
+  wire in_nc   = nc_on && (px >= 10'd22) && (px < 10'd196) &&
+                 (py >= 10'd116) && (py < 10'd154);
+  wire nc_edge = (px < 10'd24) || (px >= 10'd194) ||
+                 (py < 10'd118) || (py >= 10'd152);
   // GAME OVER text lines (P5 #110), off the 16 px tile rows, in two groups:
   // 1 SCORE 012350 y 208, 2 HIGH  031200 / NEW RECORD 232 (SCORE and HIGH on
   // one 16 px column grid: labels left, digits in the same columns), a gap,
@@ -467,10 +498,10 @@ module vga_renderer #(
   always @* begin
     ov_line = 3'd0;
     ov_dy   = 10'd0;
-    if      (pixel_y >= 10'd208 && pixel_y < 10'd222) begin ov_line = 3'd1; ov_dy = pixel_y - 10'd208; end
-    else if (pixel_y >= 10'd232 && pixel_y < 10'd246) begin ov_line = 3'd2; ov_dy = pixel_y - 10'd232; end
-    else if (pixel_y >= 10'd280 && pixel_y < 10'd294) begin ov_line = 3'd3; ov_dy = pixel_y - 10'd280; end
-    else if (pixel_y >= 10'd304 && pixel_y < 10'd318) begin ov_line = 3'd4; ov_dy = pixel_y - 10'd304; end
+    if      (py >= 10'd208 && py < 10'd222) begin ov_line = 3'd1; ov_dy = py - 10'd208; end
+    else if (py >= 10'd232 && py < 10'd246) begin ov_line = 3'd2; ov_dy = py - 10'd232; end
+    else if (py >= 10'd280 && py < 10'd294) begin ov_line = 3'd3; ov_dy = py - 10'd280; end
+    else if (py >= 10'd304 && py < 10'd318) begin ov_line = 3'd4; ov_dy = py - 10'd304; end
   end
   wire unused_ov = &{1'b0, ov_dy[9:4], ov_dy[0]};
 
@@ -478,7 +509,7 @@ module vga_renderer #(
   // tile column c starts at pixel x = 16c - txt_off.
   localparam [9:0] OFF_EVEN = 10'h3fd;   // -3: even number of characters
   localparam [9:0] OFF_ODD  = 10'd5;     // +5: odd number of characters
-  wire [4:0] prow = pixel_y[8:4];
+  wire [4:0] prow = py[8:4];
   // SETTINGS (#111): help lines 0 1 5 7 have an odd number of characters.
   wire help_odd = (set_row == 4'd0) || (set_row == 4'd1) || (set_row == 4'd8);
   reg  [9:0] txt_off;
@@ -494,33 +525,33 @@ module vga_renderer #(
       txt_off = (box_mode == M_OVER && (ov_line == 3'd1 || ov_line == 3'd2)) ? OFF_EVEN : OFF_ODD;
     else if (prow == 5'd1)                          // SCORE 123456 (12)
       txt_off = OFF_EVEN;
-    else if (nc_on && prow == 5'd8 && pixel_x < 10'd216)
+    else if (nc_on && prow == 5'd8 && px < 10'd216)
       txt_off = 10'd8;                              // NO CHARGE centred on x 109
-    else if (ban_show && pixel_x < 10'd216)         // banner: +950 / COMBO X3 even; +1250, X12, LEVEL UP odd
+    else if (ban_show && px < 10'd216)         // banner: +950 / COMBO X3 even; +1250, X12, LEVEL UP odd
       txt_off = (prow == ban_r_pts)   ? (banner_pts[15:12] != 4'd0 ? OFF_ODD : OFF_EVEN) :
                 (prow == ban_r_combo) ? (banner_combo >= 4'd10 ? OFF_ODD : OFF_EVEN) : OFF_ODD;
   end
-  wire [9:0] txt_x = pixel_x + txt_off;
+  wire [9:0] txt_x = px + txt_off;
   // Bar behind the selected SETTINGS row (text row 6 + 2 * set_row): x 120..519,
   // 6 px above to 12 px below the 14 px glyphs.
   wire [9:0] bar_y0 = 10'd90 + {1'b0, set_row, 5'd0};
-  wire bar_on = in_menu && settings && (pixel_x >= 10'd120) && (pixel_x < 10'd520) &&
-                (pixel_y >= bar_y0) && (pixel_y < bar_y0 + 10'd26);
+  wire bar_on = in_menu && settings && (px >= 10'd120) && (px < 10'd520) &&
+                (py >= bar_y0) && (py < bar_y0 + 10'd26);
   // Big text tiles: titles centred on 320 (-6); banner word on big row 9 left
   // of x 320 from x 22 (-22); countdown digit on big row 8 right of x 320 at x 432 (-16).
-  wire [9:0] big_x = pixel_x - ((pixel_y[8:5] == 4'd9 && pixel_x < 10'd320) ? 10'd22 :
-                                (pixel_y[8:5] == 4'd8 && pixel_x >= 10'd320) ? 10'd16 : 10'd6);
-  wire unused_tx = &{1'b0, txt_x[0], big_x[1:0], pixel_x[1:0]};
+  wire [9:0] big_x = px - ((py[8:5] == 4'd9 && px < 10'd320) ? 10'd22 :
+                                (py[8:5] == 4'd8 && px >= 10'd320) ? 10'd16 : 10'd6);
+  wire unused_tx = &{1'b0, txt_x[0], big_x[1:0], px[1:0]};
 
   // ---- FREEZE effect geometry (mockup freeze-C) ----
-  // Frame counter: +1 each time pixel_y returns to 0 (one step per frame).
+  // Frame counter: +1 each time py returns to 0 (one step per frame).
   reg [9:0] frame_q;
   // ---- Menu background (#112 B5): dim pieces falling slowly behind the menu ----
   // 10 lanes of 64 px (4 cells of 16 px, 1 px gap); each lane moves down 1 px
   // every 2 frames from its own phase (lane x 40). Each 64 px block of a lane
   // holds a piece about 1 time in 5; a hash of (lane, block) picks type and rotation.
-  wire [3:0]  mb_lane = pixel_x[9:6];
-  wire [8:0]  mb_y    = pixel_y[8:0] - frame_q[9:1] + {mb_lane, 5'd0} + {2'b00, mb_lane, 3'd0};
+  wire [3:0]  mb_lane = px[9:6];
+  wire [8:0]  mb_y    = py[8:0] - frame_q[9:1] + {mb_lane, 5'd0} + {2'b00, mb_lane, 3'd0};
   wire [6:0]  mb_key  = {mb_lane, mb_y[8:6]};
   wire [6:0]  mb_m    = mb_key * 7'd37 + 7'd11;
   wire [6:0]  mb_h    = mb_m ^ {3'b000, mb_m[6:3]};
@@ -529,9 +560,9 @@ module vga_renderer #(
   reg  [2:0]  mb1_type;
   reg  [1:0]  mb1_rot, mb1_cx, mb1_cy;
   always @(posedge clk) begin
-    mb1_type <= ((MENU_BG_EN != 0) && (pixel_x[3:0] != 4'd15) && (mb_y[3:0] != 4'd15)) ? mb_type : 3'd0;
+    mb1_type <= ((MENU_BG_EN != 0) && (px[3:0] != 4'd15) && (mb_y[3:0] != 4'd15)) ? mb_type : 3'd0;
     mb1_rot  <= mb_h[3:2];
-    mb1_cx   <= pixel_x[5:4];
+    mb1_cx   <= px[5:4];
     mb1_cy   <= mb_y[5:4];
   end
   wire [15:0] mb_cells;
@@ -555,14 +586,14 @@ module vga_renderer #(
       frame_q <= 10'd0;
       top_d   <= 1'b0;
     end else begin
-      top_d <= (pixel_y == 10'd0);
-      if (pixel_y == 10'd0 && !top_d) frame_q <= frame_q + 10'd1;
+      top_d <= (py == 10'd0);
+      if (py == 10'd0 && !top_d) frame_q <= frame_q + 10'd1;
     end
   end
   // Snow: the screen is cut into 8x8 tiles that move down 1 px per frame;
   // a hash of the tile picks whether it holds a 2x2 flake and where.
-  wire [9:0] snow_y = pixel_y - frame_q;
-  wire [9:0] snow_x = pixel_x + {9'd0, snow_y[4]};       // slight zig-zag
+  wire [9:0] snow_y = py - frame_q;
+  wire [9:0] snow_x = px + {9'd0, snow_y[4]};       // slight zig-zag
   // Frost: icicles hang from the top edge in 4 px groups (lengths 2..9 px),
   // short spikes on the side edges, and a triangle in each corner.
   wire [5:0] ic_g   = bx[7:2];
@@ -607,14 +638,14 @@ module vga_renderer #(
   reg [2:0]  s1_bgx, s1_bgy;
   always @(posedge clk) begin
     if (rst) s1_on <= 1'b0;
-    else     s1_on <= video_on;
+    else     s1_on <= von;
     s1_inb    <= in_board_x && in_board_y;
     s1_frame  <= in_frame;
     s1_innext <= in_next;
     s1_nfrm   <= in_nfrm;
     s1_gap    <= cell_gap;
     s1_ox     <= {cxr, 2'b00} + {3'b000, bx[1:0]};
-    s1_band   <= pixel_y[8:6];
+    s1_band   <= py[8:6];
     s1_scx    <= snow_x[9:3];
     s1_scy    <= snow_y[9:3];
     s1_slx    <= snow_x[2:0];
@@ -631,17 +662,17 @@ module vga_renderer #(
     s1_ncx    <= nx10[5:4];
     s1_ncy    <= ny10[5:4];
     s1_tcol   <= txt_x[9:4];
-    s1_trow   <= pixel_y[8:4];
+    s1_trow   <= py[8:4];
     s1_gx     <= txt_x[3:1];
-    s1_gy     <= pixel_y[3:1];
+    s1_gy     <= py[3:1];
     s1_ovl    <= ov_line;
     s1_ovgy   <= ov_dy[3:1];
-    s1_bw     <= (pixel_y[8:5] == 4'd8);
+    s1_bw     <= (py[8:5] == 4'd8);
     s1_bar    <= bar_on;
     s1_bcol   <= big_x[9:5];
-    s1_brow   <= pixel_y[8:5];
+    s1_brow   <= py[8:5];
     s1_bgx    <= big_x[4:2];
-    s1_bgy    <= pixel_y[4:2];
+    s1_bgy    <= py[4:2];
     s1_box    <= in_box;
     s1_edge   <= box_edge;
   end
@@ -694,7 +725,29 @@ module vga_renderer #(
   // Line clear animation (P5 #60, mockup p5-B): ring 0 = columns 4,5 ...
   // ring 4 = columns 0,9; at step k the rings below k are already gone.
   wire [3:0] wipe_ring = (s1_col <= 4'd4) ? 4'd4 - s1_col : s1_col - 4'd5;
-  wire       wipe_hit  = (s1_row < 5'd20) && anim_rows[s1_row] && (wipe_ring < {1'b0, anim_step});
+  wire       wipe_row  = (s1_row < 5'd20) && anim_rows[s1_row];
+  // Burst (CLEAR_BURST): steps 0-1 the rows are white; then 4x4 px sparkles (white, some
+  // gold) that thin out each step. Hash of the 4x4 block in the board and the step.
+  wire [12:0] sp0 = {s1_row[2:0], s1_col, s1_ox[4:2], s1_oy[4:2]} ^ {anim_step, 10'h2b5};
+  wire [12:0] sp1 = sp0 ^ {sp0[7:0], 5'd0};
+  wire [12:0] sp2 = sp1 ^ {6'd0, sp1[12:6]};
+  wire [12:0] sp  = sp2 ^ {sp2[9:0], 3'd0};
+  reg  [3:0]  sp_keep;
+  always @* begin
+    case (anim_step)
+      3'd2: sp_keep = 4'd13;
+      3'd3: sp_keep = 4'd10;
+      3'd4: sp_keep = 4'd7;
+      3'd5: sp_keep = 4'd5;
+      3'd6: sp_keep = 4'd3;
+      default: sp_keep = 4'd1;
+    endcase
+  end
+  wire unused_sp = &{1'b0, sp[12:6]};
+  wire burst_px   = (anim_step < 3'd2) || (sp[3:0] < sp_keep);
+  wire burst_gold = (anim_step >= 3'd2) && (sp[5:4] == 2'd0);
+  wire wipe_hit   = wipe_row && ((CLEAR_BURST != 0) ? burst_px
+                                                    : (wipe_ring < {1'b0, anim_step}));
 
   // Snow flake: xor-shift hash of the tile; 1 tile in 8 holds a flake.
   wire [13:0] sh0 = {s1_scy, s1_scx} ^ 14'h2a5b;
@@ -1083,7 +1136,7 @@ module vga_renderer #(
   reg [29:0] s2_rowc;
   reg [3:0]  s2_col;
   reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash, s2_bw, s2_bar, s2_top4;
-  reg        s2_ghost, s2_gbomb, s2_wipe;
+  reg        s2_ghost, s2_gbomb, s2_wipe, s2_wgold;
   reg [11:0] s2_bcol;
   reg [2:0]  s2_band;
   reg        s2_snow, s2_snow_w;
@@ -1117,6 +1170,7 @@ module vga_renderer #(
     s2_ghost  <= ghost_hit && ghost_edge;
     s2_gbomb  <= ghost_bomb && ghost_edge;
     s2_wipe   <= wipe_hit;
+    s2_wgold  <= burst_gold;
     s2_nhit   <= next_hit;
     s2_ch     <= ch;
     s2_csel   <= csel;
@@ -1152,7 +1206,7 @@ module vga_renderer #(
   reg [2:0]  s3_cell;
   reg [3:0]  s3_csel;
   reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash, s3_bw, s3_bar, s3_top4;
-  reg        s3_ghost, s3_gbomb, s3_wipe;
+  reg        s3_ghost, s3_gbomb, s3_wipe, s3_wgold;
   reg [11:0] s3_bcol;
   reg [2:0]  s3_band;
   reg        s3_snow, s3_snow_w;
@@ -1183,6 +1237,7 @@ module vga_renderer #(
     s3_ghost  <= s2_ghost;
     s3_gbomb  <= s2_gbomb;
     s3_wipe   <= s2_wipe;
+    s3_wgold  <= s2_wgold;
     s3_nhit   <= s2_nhit;
     s3_otext  <= s2_otext;
     s3_text   <= text_on;
@@ -1201,7 +1256,10 @@ module vga_renderer #(
   wire [11:0] empty_c  = fz_vis ? (chaos_on ? ice_fire_empty(s3_band) : 12'h135) :
                          (danger_q && s3_top4) ? 12'h302 :          // DANGER tint, rows 0-3
                          chaos_on ? fire_empty(s3_band) : COLOR_EMPTY;
-  wire [11:0] border_c = fz_vis ? 12'hbef : danger_q ? 12'hf22 :
+  // Burst frame glow: gold for a TETRIS, cyan for 2-3 lines, steps 0-5.
+  wire        glow_on  = burst_on && (anim_step < 3'd6) && (burst_lines_q >= 3'd2);
+  wire [11:0] border_c = glow_on ? ((burst_lines_q >= 3'd4) ? 12'hfc1 : 12'h2de) :
+                         fz_vis ? 12'hbef : danger_q ? 12'hf22 :
                          cd_show ? 12'hf3c : chaos_on ? 12'hf60 : COLOR_BORDER;
   wire [11:0] line_c   = chaos_on ? fire_line(s3_band) : COLOR_BG;   // board grid
   wire [11:0] snow_c   = s3_snow_w ? 12'hfff : 12'hcef;
@@ -1211,6 +1269,8 @@ module vga_renderer #(
   always @* begin
     if (s3_inb && s3_flash)
       base_color = 12'hfff;
+    else if (s3_inb && s3_wipe && (CLEAR_BURST != 0))
+      base_color = s3_wgold ? 12'hfc1 : 12'hfff;
     else if (s3_inb && fz_vis && s3_frost != 2'd0)
       base_color = (s3_frost == 2'd2) ? 12'hfff : 12'hcef;
     else if (s3_inb)

@@ -237,6 +237,7 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | `FLASH_CLKS` | 25_000_000 | clocks of white flash after a bomb blast (0.25 s) |
 | `WARN_EN` | 1 | #112: CHAOS 3-2-1, FREEZE ending blink and DANGER (0 = none of them) |
 | `MENU_BG_EN` | 1 | #112: dim pieces (25 %, 16 px cells) falling 1 px every 2 frames behind the main menu (not SETTINGS / QUIT) |
+| `CLEAR_BURST` | 0 | #60 round 2: 1 = line-clear burst on the `anim_rows` screen rows (white at steps 0-1, then 4×4 px white/gold sparkles that thin out), frame glow at steps 0-5 (gold for 4 lines, cyan for 2-3) and screen shake (whole picture ±4 / ±2 / ±1 px for 4 / 2-3 / 1 lines, smaller each step, none while paused); 0 = middle-out wipe |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
@@ -287,11 +288,11 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | 1 | `new_record` | from menu_control: the game over HIGH line becomes NEW RECORD in yellow |
 | input | [4:0] | `ghost_y` | from ghost_piece: box top where the piece lands; drawn as a 2 px outline in the piece colour on empty cells (bomb: red outline on the 3×3 it would clear, over locked cells too), only in `S_FALL` |
 | input | 1 | `ghost_valid` | from ghost_piece: 1 = draw the ghost (0 when `GHOST_EN` = 0) |
-| input | [19:0] | `anim_rows` | from clear_anim: bit y = row y is vanishing (0 when `CLEAR_ANIM_EN` = 0) |
-| input | [2:0] | `anim_step` | from clear_anim: at step k the cells with ring < k are drawn empty (ring 0 = columns 4,5 … ring 4 = columns 0,9) |
+| input | [19:0] | `anim_rows` | from clear_anim: bit y = row y is vanishing (wipe) or plays the burst (`CLEAR_BURST`); 0 when `CLEAR_ANIM_EN` = 0 |
+| input | [2:0] | `anim_step` | from clear_anim: wipe: at step k the cells with ring < k are drawn empty (ring 0 = columns 4,5 … ring 4 = columns 0,9); burst: see `CLEAR_BURST` |
 | input | 1 | `no_charge_show` | from tetris_top (#110): 1 = red NO CHARGE box over BOMB/FREEZE (x 22..195, y 116..153) while playing |
 | input | 1 | `quit` | from menu_control (#110): QUIT screen = black with a dim CHAOTETRIS title and PRESS ANY KEY |
-| output | [3:0] | `vga_r` | registered; colour of `pixel_x`/`pixel_y` appears 4 clocks later (one pixel after HS/VS) |
+| output | [3:0] | `vga_r` | registered; colour of `pixel_x`/`pixel_y` appears 5 clocks later (S0 shake register + 4 stages; 1.25 pixels after HS/VS) |
 | output | [3:0] | `vga_g` |  |
 | output | [3:0] | `vga_b` |  |
 
@@ -583,14 +584,18 @@ for a piece clear). A new clear replaces the banner and restarts its time.
 
 ## `clear_anim` — `rtl/features/clear_anim.v` — owner: Korat (optional P5, #60)
 
-Holds the line clear while the full rows vanish from the middle out. Sits between
-`game_fsm.start_clear` and `line_clear.start`; game_fsm already waits in `S_CLEAR` for `clear_done`.
-No full row → `start_out` the next clock (plain lock and bomb are not delayed). The clear sound still
-plays at `clear_done`, when the rows really go.
+Sits between `game_fsm.start_clear` and `line_clear.start`; game_fsm already waits in `S_CLEAR` for
+`clear_done`. No full row → `start_out` the next clock (plain lock and bomb are not delayed).
+- `HOLD_EN` = 1: holds the line clear while the full rows vanish from the middle out (8 steps).
+- `HOLD_EN` = 0 (burst, play test 2026-12-09): `start_out` is always the next clock, so the rows go
+  and the next piece comes at once; the full rows are remembered in `anim_rows` and the 8 steps
+  play on as an effect while the game continues. A new clear restarts it with its own rows.
+The clear sound plays at `clear_done`, when the rows really go.
 
 | Parameter | Default | Meaning |
 |---|---|---|
 | `STEP_CLKS` | 3_750_000 | clocks per step; 8 steps = 0.3 s |
+| `HOLD_EN` | 1 | 1 = hold the clear for the animation, 0 = burst effect over the running game |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
@@ -611,7 +616,8 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 |---|---|---|
 | `GHOST_EN` | 1 | optional P5: ghost piece (0 = not built, `ghost_valid` = 0) |
 | `CLEAR_ANIM_EN` | 1 | optional P5: line clear animation (0 = not built, `start_clear` goes straight to line_clear) |
-| `CLEAR_STEP_CLKS` | 3_750_000 | clear_anim `STEP_CLKS` |
+| `CLEAR_BURST` | 1 | #60 round 2: clear_anim `HOLD_EN` = 0 and vga_renderer `CLEAR_BURST` = 1 (0 = the old 0.3 s hold and wipe) |
+| `CLEAR_STEP_CLKS` | 1_875_000 | clear_anim `STEP_CLKS` (8 steps = 0.15 s) |
 | `NO_CHARGE_CLKS` | 100_000_000 | NO CHARGE message time after a use with 0 charges (1 s, #110) |
 | `BAG_EN` | 1 | 7-bag randomizer (#111): 1 = piece_bag built, SETTINGS RANDOM picks it or the LFSR; 0 = LFSR only |
 | `JUICE_EN` | 1 | #112: line-clear banner (juice_events) and the renderer warnings (`WARN_EN`); 0 = neither |
