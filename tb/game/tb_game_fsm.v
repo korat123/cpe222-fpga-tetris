@@ -95,6 +95,22 @@ module tb_game_fsm;
 
   always #5 clk = ~clk;
 
+  // 7-bag (#111): piece_bag deals one piece per lfsr_step, so outside the menu
+  // step must pulse exactly once per piece taken from new_type: once per spawn
+  // that leaves S_SPAWN, but not for the bomb respawn (same piece again).
+  integer n_step = 0, n_take = 0;
+  reg     bombed = 1'b0;
+  reg [2:0] prev_state = `S_RESET;
+  always @(negedge clk) begin                   // sample between edges (no race with the DUT)
+    prev_state <= game_state;
+    if (lfsr_step && game_state != `S_START_MENU) n_step = n_step + 1;
+    if (game_state == `S_BOMB) bombed <= 1'b1;
+    if (prev_state == `S_SPAWN && game_state != `S_SPAWN) begin
+      if (!bombed) n_take = n_take + 1;
+      bombed <= 1'b0;
+    end
+  end
+
   assign collide = collide_force ||
                    (kick_mock && !(test_x == free_x && test_y == free_y && test_rot == free_rot));
 
@@ -418,6 +434,8 @@ module tb_game_fsm;
       `CHECK(bomb_active && piece_x == 5'd5 && piece_y == 5'd1, "upright I drops its bomb from cell (2,1)")
     end
 
+    `CHECK(n_take >= 3 && n_step == n_take, "lfsr_step pulses once per piece taken (none for a bomb respawn)")
+    $display("tb_game_fsm: %0d pieces taken, %0d steps", n_take, n_step);
     `TB_FINISH("tb_game_fsm")
   end
 endmodule

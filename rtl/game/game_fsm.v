@@ -281,6 +281,9 @@ module game_fsm (
           // depends on when start is pressed, not the reset value (#25).
           lfsr_step_q <= 1'b1;
           if (rotate) begin
+            // The step seen on this edge deals the piece taken here; no
+            // second step until the next piece is taken (piece_bag, #111).
+            lfsr_step_q <= 1'b0;
             piece_type_q <= legal_piece_type(new_type);
             piece_rot_q <= 2'd0;
             piece_x_q <= 5'd3;
@@ -303,12 +306,11 @@ module game_fsm (
               piece_rot_q <= 2'd0;
               piece_x_q <= 5'd3;
               piece_y_q <= 5'd0;
+              lfsr_step_q <= 1'b1;            // one step per piece taken (#111)
             end
-            lfsr_step_q <= 1'b1;
             spawn_stage_q <= 2'd1;
           end else if (spawn_stage_q == 2'd1) begin
             // test_* now holds the new piece position.
-            lfsr_step_q <= 1'b0;
             spawn_stage_q <= 2'd2;
           end else if (spawn_stage_q == 2'd2) begin
             // collision settles; collide_q is valid next cycle.

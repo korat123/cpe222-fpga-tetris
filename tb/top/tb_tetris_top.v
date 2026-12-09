@@ -29,6 +29,8 @@ module tb_tetris_top;
   reg [1:0] saved_rot;
   reg [2:0] saved_seconds;
   reg [2:0] expected_next_type;
+  reg [7:0] bag_seen;
+  integer   bag_taken, bag_in_spawn;
   reg [599:0] fixture, expected;
   reg [7:0] first_types_seen;
   integer trial;
@@ -199,7 +201,7 @@ module tb_tetris_top;
     input [23:0] expected_score;
     integer x, y;
     begin
-      force dut.lfsr_piece_type=`P_I;
+      force dut.new_piece_type=`P_I;
       reset_game; board_key(2); // vertical I occupies column 5
       fixture=0; expected=0;
       for (y=20-row_count; y<20; y=y+1)
@@ -223,7 +225,7 @@ module tb_tetris_top;
       repeat (50) @(posedge clk); #1;   // score_bcd converts in ~21 clocks
       `CHECK(dut.total_lines == row_count[7:0] && dut.combo == 1 &&
              dut.score_bcd == expected_score, "one-to-four clear score and line count")
-      force dut.lfsr_piece_type=`P_O;
+      force dut.new_piece_type=`P_O;
     end
   endtask
   task move_to;
@@ -336,7 +338,7 @@ module tb_tetris_top;
     if ($test$plusargs("dump")) begin
       $dumpfile("build/sim/tb_tetris_top.vcd"); $dumpvars(0,tb_tetris_top);
     end
-    force dut.lfsr_piece_type=`P_O;
+    force dut.new_piece_type=`P_O;
     reset_game;
     saved_x=dut.piece_x;
     host_key(6'b000010);
@@ -386,12 +388,12 @@ module tb_tetris_top;
     // Wall-rotation regression using actual conditioned button pins. Before
     // P5 this rotation was rejected; with SRS kicks (2026-12-09) the upright
     // I at x 7 (column 9) turning flat takes kick 1 (-1,0) to x 6.
-    force dut.lfsr_piece_type=`P_I;
+    force dut.new_piece_type=`P_I;
     reset_game; board_key(2); move_to(7,0);
     board_key(2);
     `CHECK(dut.piece_rot == 2 && dut.piece_x == 6,
            "horizontal I beyond the right wall is kicked back inside (SRS)")
-    force dut.lfsr_piece_type=`P_O;
+    force dut.new_piece_type=`P_O;
     reset_game; earn_charge;
     host_key(6'b100000);
     `CHECK(dut.freeze_active && dut.charges == 0, "UART FREEZE consumes charge")
@@ -474,21 +476,21 @@ module tb_tetris_top;
            "lower score: no NEW RECORD, high score unchanged")
     before_bs = mv_events;
     board_key(3);                                        // down -> MAIN MENU
-    `CHECK(dut.menu_sel == 1'b1, "down moves to MAIN MENU")
+    `CHECK(dut.menu_sel == 2'd1, "down moves to MAIN MENU")
     board_key(2);
     cycles(50);
     `CHECK(dut.game_state == `S_START_MENU && dut.board === 600'd0, "MAIN MENU returns to an empty menu")
     cycles(400);
     `CHECK(mv_events == before_bs + 1, "moving the arrow sends one move sound")
-    // QUIT: blank everything, any key wakes up without starting
-    board_key(3); board_key(2);
+    // QUIT (third option since SETTINGS, #111): blank everything, any key wakes up without starting
+    board_key(3); board_key(3); board_key(2);
     cycles(20);
     `CHECK(dut.quit && dut.u_vga_renderer.quit && led == 16'h0000 && an == 8'hFF,
            "QUIT shows the QUIT screen; LEDs and 7-seg off")
     `CHECK({red,green,blue} == 12'h000 || {red,green,blue} == 12'h531 || {red,green,blue} == 12'h345,
            "QUIT screen uses only black and the dim title/hint colours")
     board_key(0);
-    `CHECK(!dut.quit && dut.game_state == `S_START_MENU && dut.menu_sel == 1'b0,
+    `CHECK(!dut.quit && dut.game_state == `S_START_MENU && dut.menu_sel == 2'd0,
            "any key wakes up to the menu without starting a game")
     // SW0: back to the menu, high score kept; CPU_RESET clears it
     board_key(2);
@@ -498,7 +500,7 @@ module tb_tetris_top;
     `CHECK(dut.game_state == `S_START_MENU && dut.high_bcd == 24'h001234, "SW0 returns to the menu and keeps the high score")
     @(negedge clk); reset_n=0; cycles(4); @(negedge clk); reset_n=1; cycles(12);
     `CHECK(dut.high_bcd == 24'h000000, "CPU_RESET clears the high score")
-    release dut.lfsr_piece_type;
+    release dut.new_piece_type;
     reset_game;
     // Exercise the real LFSR queue, with no piece-source fixture.
     @(negedge clk); btn_d=1;
@@ -507,7 +509,7 @@ module tb_tetris_top;
 
     // Board test 2026-12-08 (#101): O has empty box column 0, so touching the
     // left wall needs box x = -1. It must lock in columns 0-1, not vanish.
-    force dut.lfsr_piece_type=`P_O;
+    force dut.new_piece_type=`P_O;
     reset_game;
     for (j=0; j<6; j=j+1) board_key(0);
     `CHECK(dut.piece_x == 5'h1f, "O reaches the left wall at box x=-1")
@@ -519,7 +521,7 @@ module tb_tetris_top;
     expected[(18*10+0)*3 +: 3]=`P_O; expected[(18*10+1)*3 +: 3]=`P_O;
     expected[(19*10+0)*3 +: 3]=`P_O; expected[(19*10+1)*3 +: 3]=`P_O;
     `CHECK(dut.board === expected, "O at the left wall locks in columns 0-1")
-    release dut.lfsr_piece_type;
+    release dut.new_piece_type;
 
     // Board test 2026-12-08 (#101): seven_segment.seg is {g..a}; CA = a.
     `CHECK(ca == dut.seg_pattern[0] && cb == dut.seg_pattern[1] &&
@@ -579,6 +581,63 @@ module tb_tetris_top;
     `CHECK(first_types_seen[0] == 1'b0, "first piece is always a legal tetromino")
     `CHECK(first_types_seen != 8'b0000_0010,
            "first piece is not always I: it depends on when start is pressed")
+
+    // ---- SETTINGS (#111) ----
+    // RANDOM 7-BAG (default): every 7 pieces taken in a game hold all 7 types.
+    // The board is emptied after each spawn so the stack never tops out.
+    reset_game;
+    `CHECK(dut.set_bag, "RANDOM defaults to 7-BAG")
+    bag_seen = 8'd0; bag_taken = 1; bag_in_spawn = 0;
+    bag_seen[dut.piece_type] = 1'b1;
+    @(negedge clk); btn_d = 1;
+    n = 0;
+    while (bag_taken < 21 && n < 600000) begin
+      @(negedge clk); n = n + 1;
+      if (dut.game_state == `S_SPAWN) bag_in_spawn = 1;
+      else if (bag_in_spawn && dut.game_state == `S_FALL) begin
+        bag_in_spawn = 0;
+        bag_seen[dut.piece_type] = 1'b1;
+        bag_taken = bag_taken + 1;
+        dut.u_board_memory.board_q = 600'd0;
+        if (bag_taken % 7 == 0) begin
+          `CHECK(bag_seen == 8'b1111_1110, "7-BAG: each group of 7 pieces holds all 7 types")
+          bag_seen = 8'd0;
+        end
+      end
+    end
+    @(negedge clk); btn_d = 0;
+    `CHECK(bag_taken == 21, "7-BAG: 21 pieces dealt")
+    // RANDOM LFSR: the game takes its pieces from the LFSR again.
+    force dut.set_bag = 1'b0;
+    cycles(2);
+    `CHECK(dut.new_piece_type == dut.lfsr_piece_type, "RANDOM LFSR feeds the LFSR piece to game_fsm")
+    release dut.set_bag;
+    // START LEVEL, CHAOS, GHOST and DEMO TIMER reach their modules.
+    force dut.set_level = 4'd7;
+    cycles(2);
+    `CHECK(dut.level == 4'd7, "START LEVEL 7: the game starts at level 7")
+    release dut.set_level;
+    force dut.set_ghost = 1'b0;
+    cycles(2);
+    `CHECK(!dut.u_vga_renderer.ghost_valid, "GHOST OFF hides the ghost")
+    release dut.set_ghost;
+    force dut.set_demo = 1'b1;
+    cycles(2);
+    `CHECK(dut.u_timers.demo_mode, "DEMO TIMER ON reaches timers like SW2")
+    release dut.set_demo;
+    force dut.set_chaos = 2'd0;
+    reset_game;
+    force dut.tick_second = 1'b1;
+    repeat (70) cycle;
+    `CHECK(!dut.chaos_reverse && !dut.chaos_fast, "CHAOS OFF: no chaos event")
+    release dut.tick_second;
+    force dut.set_chaos = 2'd2;
+    reset_game;
+    force dut.tick_second = 1'b1;
+    repeat (15) cycle;
+    release dut.tick_second;
+    `CHECK(dut.chaos_reverse || dut.chaos_fast, "CHAOS HARD: event after 15 game seconds")
+    release dut.set_chaos;
     `TB_FINISH("tb_tetris_top")
   end
 endmodule

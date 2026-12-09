@@ -49,7 +49,17 @@ module vga_renderer #(
   input  wire          paused,
   input  wire          bomb_active,   // the active piece is a 1-cell bomb at piece_x/y
   input  wire          bomb_blast,    // pulse: blast centred on piece_x/y just finished
-  input  wire          menu_sel,      // menu_control: 0 = upper option, 1 = lower option
+  input  wire [1:0]    menu_sel,      // menu_control: menu 0 START GAME / 1 SETTINGS / 2 QUIT;
+                                      // game over 0 RESTART / 1 MAIN MENU
+  input  wire          settings,      // menu_control: SETTINGS screen open (#111)
+  input  wire [2:0]    set_row,       // menu_control: selected SETTINGS row 0-7
+  input  wire [3:0]    set_level,     // SETTINGS values, shown on the SETTINGS screen
+  input  wire          set_bag,
+  input  wire [1:0]    set_chaos,
+  input  wire          set_ghost,
+  input  wire          set_demo,
+  input  wire [2:0]    set_sound,
+  input  wire          set_cb,        // COLOURS CB: Okabe-Ito piece palette
   input  wire [23:0]   high_bcd,      // menu_control: best score (BCD)
   input  wire          new_record,    // menu_control: this game beat the high score
   input  wire [4:0]    ghost_y,       // ghost_piece: landing box top (P5 #58)
@@ -87,17 +97,27 @@ module vga_renderer #(
                    C_RED = 4'd7, C_ORANGE = 4'd8, C_YELLOW = 4'd9, C_GREEN = 4'd10,
                    C_QUIT = 4'd11;   // PRESS ANY KEY on the QUIT screen
 
+  // COLOURS CB (#111): Okabe-Ito colours, told apart with red-green colour
+  // blindness (mockup cb-palettes, option A).
+  localparam [11:0] CB_I = 12'h5be;   // sky blue
+  localparam [11:0] CB_O = 12'hfe4;   // yellow
+  localparam [11:0] CB_T = 12'hc7a;   // reddish purple
+  localparam [11:0] CB_S = 12'h0a7;   // bluish green
+  localparam [11:0] CB_Z = 12'hd50;   // vermillion
+  localparam [11:0] CB_J = 12'h07b;   // blue
+  localparam [11:0] CB_L = 12'he90;   // orange
   function [11:0] piece_color;
     input [2:0] t;
+    input       cb;
     begin
       case (t)
-        `P_I: piece_color = COLOR_I;
-        `P_O: piece_color = COLOR_O;
-        `P_T: piece_color = COLOR_T;
-        `P_S: piece_color = COLOR_S;
-        `P_Z: piece_color = COLOR_Z;
-        `P_J: piece_color = COLOR_J;
-        `P_L: piece_color = COLOR_L;
+        `P_I: piece_color = cb ? CB_I : COLOR_I;
+        `P_O: piece_color = cb ? CB_O : COLOR_O;
+        `P_T: piece_color = cb ? CB_T : COLOR_T;
+        `P_S: piece_color = cb ? CB_S : COLOR_S;
+        `P_Z: piece_color = cb ? CB_Z : COLOR_Z;
+        `P_J: piece_color = cb ? CB_J : COLOR_J;
+        `P_L: piece_color = cb ? CB_L : COLOR_L;
         default: piece_color = COLOR_EMPTY;
       endcase
     end
@@ -188,6 +208,36 @@ module vga_renderer #(
     input [5:0] i;
     begin
       str_ch = s[8*({2'b00, n} - 6'd1 - i) +: 8];
+    end
+  endfunction
+
+  // Like str_ch for up to 32 characters (SETTINGS help line).
+  function [7:0] lstr_ch;
+    input [8*32-1:0] s;
+    input [5:0] n;
+    input [5:0] i;
+    begin
+      lstr_ch = s[8*({2'b00, n} - 8'd1 - {2'b00, i}) +: 8];
+    end
+  endfunction
+
+  // SETTINGS help line (row 27) for the selected row, centred like the menu
+  // lines: odd length starts at column (41 - n) / 2, even at 20 - n / 2.
+  function [7:0] help_ch;
+    input [2:0] r;
+    input [5:0] c;
+    begin
+      help_ch = " ";
+      case (r)
+        3'd0: if (c >= 6'd8  && c < 6'd33) help_ch = lstr_ch("FIRST LEVEL OF EVERY GAME", 6'd25, c - 6'd8);
+        3'd1: if (c >= 6'd6  && c < 6'd35) help_ch = lstr_ch("7-BAG: FAIR   LFSR: PURE LUCK", 6'd29, c - 6'd6);
+        3'd2: if (c >= 6'd6  && c < 6'd34) help_ch = lstr_ch("EVENT EVERY 30 S  HARD: 15 S", 6'd28, c - 6'd6);
+        3'd3: if (c >= 6'd7  && c < 6'd33) help_ch = lstr_ch("SHOW WHERE THE PIECE LANDS", 6'd26, c - 6'd7);
+        3'd4: if (c >= 6'd7  && c < 6'd33) help_ch = lstr_ch("GAME SECONDS RUN 4X FASTER", 6'd26, c - 6'd7);
+        3'd5: if (c >= 6'd11 && c < 6'd30) help_ch = lstr_ch("LAPTOP SOUND VOLUME", 6'd19, c - 6'd11);
+        3'd6: if (c >= 6'd8  && c < 6'd32) help_ch = lstr_ch("COLOUR BLIND SAFE PIECES", 6'd24, c - 6'd8);
+        default: if (c >= 6'd10 && c < 6'd31) help_ch = lstr_ch("BACK TO THE MAIN MENU", 6'd21, c - 6'd10);
+      endcase
     end
   endfunction
 
@@ -401,11 +451,15 @@ module vga_renderer #(
   localparam [9:0] OFF_EVEN = 10'h3fd;   // -3: even number of characters
   localparam [9:0] OFF_ODD  = 10'd5;     // +5: odd number of characters
   wire [4:0] prow = pixel_y[8:4];
+  // SETTINGS (#111): help lines 0 1 5 7 have an odd number of characters.
+  wire help_odd = (set_row == 3'd0) || (set_row == 3'd1) || (set_row == 3'd5) || (set_row == 3'd7);
   reg  [9:0] txt_off;
   always @* begin
     txt_off = 10'd0;
     if (quit)                                       // PRESS ANY KEY (13)
       txt_off = OFF_ODD;
+    else if (in_menu && settings)                   // SETTINGS: hints odd, help line by length
+      txt_off = (prow == 5'd25 || (prow == 5'd27 && help_odd)) ? OFF_ODD : OFF_EVEN;
     else if (in_menu)                               // HIGH, hints odd; options, footer even
       txt_off = (prow == 5'd11 || prow == 5'd25) ? OFF_ODD : OFF_EVEN;
     else if (in_box)                                // box lines: SCORE/HIGH share one 12-char grid
@@ -416,6 +470,11 @@ module vga_renderer #(
       txt_off = 10'd8;                              // NO CHARGE centred on x 109
   end
   wire [9:0] txt_x = pixel_x + txt_off;
+  // Bar behind the selected SETTINGS row (text row 6 + 2 * set_row): x 120..519,
+  // 6 px above to 12 px below the 14 px glyphs.
+  wire [9:0] bar_y0 = 10'd90 + {2'b00, set_row, 5'd0};
+  wire bar_on = in_menu && settings && (pixel_x >= 10'd120) && (pixel_x < 10'd520) &&
+                (pixel_y >= bar_y0) && (pixel_y < bar_y0 + 10'd26);
   wire [9:0] big_x = pixel_x - 10'd6;              // big titles: ink centred on 320
   wire unused_tx = &{1'b0, txt_x[0], big_x[1:0], pixel_x[1:0]};
   // Menu T icon (mockup m2): four 18 px squares above the title.
@@ -479,7 +538,7 @@ module vga_renderer #(
   reg [4:0]  s1_trow;
   reg [2:0]  s1_gx, s1_gy;
   reg [2:0]  s1_ovl, s1_ovgy;
-  reg        s1_icon;
+  reg        s1_icon, s1_bar;
   reg [4:0]  s1_bcol;
   reg [3:0]  s1_brow;
   reg [2:0]  s1_bgx, s1_bgy;
@@ -514,6 +573,7 @@ module vga_renderer #(
     s1_ovl    <= ov_line;
     s1_ovgy   <= ov_dy[3:1];
     s1_icon   <= icon_on;
+    s1_bar    <= bar_on;
     s1_bcol   <= big_x[9:5];
     s1_brow   <= pixel_y[8:5];
     s1_bgx    <= big_x[4:2];
@@ -638,6 +698,11 @@ module vga_renderer #(
   // Small text tile map. otext = the character belongs to the status box.
   wire [5:0] tcol = s1_tcol;
   wire [4:0] trow = s1_trow;
+  wire [3:0] srow4    = trow[4:1] - 4'd3;          // SETTINGS row: text rows 6, 8 .. 20 -> 0..7
+  wire [2:0] srow     = srow4[2:0];
+  wire       srow_sel = (srow == set_row);
+  wire       lvl_ten  = (set_level >= 4'd10);
+  wire unused_srow = &{1'b0, srow4[3]};
   reg [7:0] ch;
   reg [3:0] csel;
   reg       otext;
@@ -653,6 +718,70 @@ module vga_renderer #(
         if (tcol >= 6'd14 && tcol < 6'd23) ch = str_ch("PRESS ANY", 4'd9, tcol - 6'd14);
         if (tcol >= 6'd24 && tcol < 6'd27) ch = str_ch("KEY", 4'd3, tcol - 6'd24);
       end
+    end else if (in_menu && settings) begin         // SETTINGS screen (#111, mockup c1)
+      if (trow >= 5'd6 && trow <= 5'd20 && !trow[0]) begin
+        if (tcol == 6'd6 && srow_sel) begin ch = ">"; csel = C_WHITE; end
+        if (tcol >= 6'd8 && tcol < 6'd20) begin       // label, left
+          csel = srow_sel ? C_WHITE : C_DIM;
+          case (srow)
+            3'd0: if (tcol < 6'd19) ch = str_ch("START LEVEL", 4'd11, tcol - 6'd8);
+            3'd1: if (tcol < 6'd14) ch = str_ch("RANDOM", 4'd6, tcol - 6'd8);
+            3'd2: if (tcol < 6'd13) ch = str_ch("CHAOS", 4'd5, tcol - 6'd8);
+            3'd3: if (tcol < 6'd13) ch = str_ch("GHOST", 4'd5, tcol - 6'd8);
+            3'd4: if (tcol < 6'd18) ch = str_ch("DEMO TIMER", 4'd10, tcol - 6'd8);
+            3'd5: if (tcol < 6'd13) ch = str_ch("SOUND", 4'd5, tcol - 6'd8);
+            3'd6: if (tcol < 6'd15) ch = str_ch("COLOURS", 4'd7, tcol - 6'd8);
+            default: if (tcol < 6'd12) ch = str_ch("BACK", 4'd4, tcol - 6'd8);
+          endcase
+        end
+        if (tcol >= 6'd26 && tcol < 6'd32) begin      // value, right-aligned to column 31
+          csel = srow_sel ? C_STATUS : C_DIM;
+          case (srow)
+            3'd0: begin
+              if (tcol == 6'd30) ch = digit_ch(lvl_ten ? 4'd1 : 4'd0);
+              if (tcol == 6'd31) ch = digit_ch(lvl_ten ? set_level - 4'd10 : set_level);
+            end
+            3'd1: if (set_bag) begin
+                    if (tcol >= 6'd27) ch = str_ch("7-BAG", 4'd5, tcol - 6'd27);
+                  end else begin
+                    if (tcol >= 6'd28) ch = str_ch("LFSR", 4'd4, tcol - 6'd28);
+                  end
+            3'd2: case (set_chaos)
+                    2'd0:    if (tcol >= 6'd29) ch = str_ch("OFF", 4'd3, tcol - 6'd29);
+                    2'd2:    if (tcol >= 6'd28) ch = str_ch("HARD", 4'd4, tcol - 6'd28);
+                    default: ch = str_ch("NORMAL", 4'd6, tcol - 6'd26);
+                  endcase
+            3'd3: if (set_ghost) begin
+                    if (tcol >= 6'd30) ch = str_ch("ON", 4'd2, tcol - 6'd30);
+                  end else begin
+                    if (tcol >= 6'd29) ch = str_ch("OFF", 4'd3, tcol - 6'd29);
+                  end
+            3'd4: if (set_demo) begin
+                    if (tcol >= 6'd30) ch = str_ch("ON", 4'd2, tcol - 6'd30);
+                  end else begin
+                    if (tcol >= 6'd29) ch = str_ch("OFF", 4'd3, tcol - 6'd29);
+                  end
+            3'd5: if (tcol >= 6'd27) begin               // 5 squares, set_sound filled
+                    if (tcol - 6'd27 < {3'd0, set_sound}) ch = 8'h01;
+                    else begin ch = 8'h02; csel = C_SLOT; end
+                  end
+            3'd6: if (set_cb) begin
+                    if (tcol >= 6'd30) ch = str_ch("CB", 4'd2, tcol - 6'd30);
+                  end else begin
+                    ch = str_ch("NORMAL", 4'd6, tcol - 6'd26);
+                  end
+            default: ;
+          endcase
+        end
+      end
+      if (trow == 5'd25) begin                      // DOWN NEXT   UP/A CHANGE
+        if (tcol >= 6'd9 && tcol < 6'd18)  ch = str_ch("DOWN NEXT", 4'd9, tcol - 6'd9);
+        if (tcol >= 6'd21 && tcol < 6'd32) ch = str_ch("UP/A CHANGE", 4'd11, tcol - 6'd21);
+      end
+      if (trow == 5'd27) begin                      // help for the selected row
+        csel = C_SLOT;
+        ch = help_ch(set_row, tcol);
+      end
     end else if (in_menu) begin                     // full-screen main menu (mockup a1)
       case (trow)
         5'd11: begin                                // HIGH 031200
@@ -660,15 +789,21 @@ module vga_renderer #(
           if (tcol >= 6'd20 && tcol < 6'd26) ch = digit_ch(high_bcd[4*(6'd25 - tcol) +: 4]);
         end
         5'd15: begin                                // >START GAME
-          if (tcol == 6'd14 && !menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol == 6'd14 && menu_sel == 2'd0) begin ch = ">"; csel = C_WHITE; end
           if (tcol >= 6'd15 && tcol < 6'd25) begin
-            ch = str_ch("START GAME", 4'd10, tcol - 6'd15); csel = menu_sel ? C_DIM : C_WHITE;
+            ch = str_ch("START GAME", 4'd10, tcol - 6'd15); csel = (menu_sel == 2'd0) ? C_WHITE : C_DIM;
           end
         end
-        5'd17: begin                                // >QUIT
-          if (tcol == 6'd17 && menu_sel) begin ch = ">"; csel = C_WHITE; end
+        5'd17: begin                                // >SETTINGS (#111)
+          if (tcol == 6'd15 && menu_sel == 2'd1) begin ch = ">"; csel = C_WHITE; end
+          if (tcol >= 6'd16 && tcol < 6'd24) begin
+            ch = str_ch("SETTINGS", 4'd8, tcol - 6'd16); csel = (menu_sel == 2'd1) ? C_WHITE : C_DIM;
+          end
+        end
+        5'd19: begin                                // >QUIT
+          if (tcol == 6'd17 && menu_sel == 2'd2) begin ch = ">"; csel = C_WHITE; end
           if (tcol >= 6'd18 && tcol < 6'd22) begin
-            ch = str_ch("QUIT", 4'd4, tcol - 6'd18); csel = menu_sel ? C_WHITE : C_DIM;
+            ch = str_ch("QUIT", 4'd4, tcol - 6'd18); csel = (menu_sel == 2'd2) ? C_WHITE : C_DIM;
           end
         end
         5'd25: begin                                // DOWN MOVE   UP/A SELECT
@@ -701,15 +836,15 @@ module vga_renderer #(
           end
         end
         3'd3: begin
-          if (tcol == 6'd16 && !menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol == 6'd16 && menu_sel == 2'd0) begin ch = ">"; csel = C_WHITE; end
           if (tcol >= 6'd17 && tcol < 6'd24) begin
-            ch = str_ch("RESTART", 4'd7, tcol - 6'd17); csel = menu_sel ? C_DIM : C_WHITE;
+            ch = str_ch("RESTART", 4'd7, tcol - 6'd17); csel = (menu_sel == 2'd0) ? C_WHITE : C_DIM;
           end
         end
         3'd4: begin
-          if (tcol == 6'd15 && menu_sel) begin ch = ">"; csel = C_WHITE; end
+          if (tcol == 6'd15 && menu_sel == 2'd1) begin ch = ">"; csel = C_WHITE; end
           if (tcol >= 6'd16 && tcol < 6'd25) begin
-            ch = str_ch("MAIN MENU", 4'd9, tcol - 6'd16); csel = menu_sel ? C_WHITE : C_DIM;
+            ch = str_ch("MAIN MENU", 4'd9, tcol - 6'd16); csel = (menu_sel == 2'd1) ? C_WHITE : C_DIM;
           end
         end
         default: ;
@@ -826,6 +961,9 @@ module vga_renderer #(
     if (quit) begin                                 // QUIT screen title, row 7 (y 224)
       if (s1_brow == 4'd7 && s1_bcol >= 5'd5 && s1_bcol < 5'd15)
         bch = str_ch("CHAOTETRIS", 4'd10, {1'b0, s1_bcol - 5'd5});
+    end else if (in_menu && settings) begin         // SETTINGS title, row 1 (y 32)
+      if (s1_brow == 4'd1 && s1_bcol >= 5'd6 && s1_bcol < 5'd14)
+        bch = str_ch("SETTINGS", 4'd8, {1'b0, s1_bcol - 5'd6});
     end else if (in_menu) begin
       if (s1_brow == 4'd4 && s1_bcol >= 5'd5 && s1_bcol < 5'd15)
         bch = str_ch("CHAOTETRIS", 4'd10, {1'b0, s1_bcol - 5'd5});
@@ -847,7 +985,7 @@ module vga_renderer #(
   reg        s2_nc, s2_ncedge;
   reg [29:0] s2_rowc;
   reg [3:0]  s2_col;
-  reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash, s2_icon;
+  reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash, s2_icon, s2_bar;
   reg        s2_ghost, s2_gbomb, s2_wipe;
   reg [11:0] s2_bcol;
   reg [2:0]  s2_band;
@@ -890,6 +1028,7 @@ module vga_renderer #(
     s2_gx     <= s1_gx;
     s2_gy     <= ov_text ? s1_ovgy : s1_gy;
     s2_icon   <= s1_icon;
+    s2_bar    <= s1_bar;
     s2_bgx    <= s1_bgx;
     s2_bgy    <= s1_bgy;
   end
@@ -913,7 +1052,7 @@ module vga_renderer #(
   reg        s3_nc, s3_ncedge;
   reg [2:0]  s3_cell;
   reg [3:0]  s3_csel;
-  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash, s3_icon;
+  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash, s3_icon, s3_bar;
   reg        s3_ghost, s3_gbomb, s3_wipe;
   reg [11:0] s3_bcol;
   reg [2:0]  s3_band;
@@ -950,6 +1089,7 @@ module vga_renderer #(
     s3_text   <= text_on;
     s3_big    <= big_on;
     s3_icon   <= s2_icon;
+    s3_bar    <= s2_bar;
   end
 
   // ==================================================================
@@ -973,16 +1113,16 @@ module vga_renderer #(
     else if (s3_inb)
       base_color = s3_gap ? line_c :
                    s3_bomb ? s3_bcol :
-                   s3_active ? piece_color(piece_type) :
+                   s3_active ? piece_color(piece_type, set_cb) :
                    s3_wipe ? empty_c :
                    s3_gbomb ? 12'hf22 :
-                   (s3_cell != 3'd0) ? piece_color(s3_cell) :
-                   s3_ghost ? piece_color(piece_type) :
+                   (s3_cell != 3'd0) ? piece_color(s3_cell, set_cb) :
+                   s3_ghost ? piece_color(piece_type, set_cb) :
                    (freeze_active && s3_snow) ? snow_c : empty_c;
     else if (s3_frame)
       base_color = border_c;
     else if (s3_innext)
-      base_color = (s3_nhit && !s3_ngap) ? piece_color(next_type) : empty_c;
+      base_color = (s3_nhit && !s3_ngap) ? piece_color(next_type, set_cb) : empty_c;
     else if (s3_nfrm)
       base_color = border_c;
     else if (s3_nc)                                 // NO CHARGE: white text, red box
@@ -1006,8 +1146,9 @@ module vga_renderer #(
                     s3_text ? text_color(s3_csel) : 12'h000;
     else if (in_menu)                               // full-screen main menu
       pixel_color = s3_big  ? text_color(C_STATUS) :
-                    s3_icon ? COLOR_T :
-                    s3_text ? text_color(s3_csel) : COLOR_BG;
+                    (s3_icon && !settings) ? COLOR_T :
+                    s3_text ? text_color(s3_csel) :
+                    s3_bar  ? 12'h124 : COLOR_BG;     // SETTINGS selected-row bar
     else if (s3_box)
       pixel_color = (s3_edge || s3_big) ? text_color(C_STATUS) :
                     (s3_text && s3_otext) ? text_color(s3_csel) : dimmed;

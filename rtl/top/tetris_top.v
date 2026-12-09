@@ -7,7 +7,8 @@ module tetris_top #(
   parameter GHOST_EN        = 1,          // ghost piece (#58)
   parameter CLEAR_ANIM_EN   = 1,          // line clear animation (#60)
   parameter CLEAR_STEP_CLKS = 3_750_000,  // clear animation: 8 steps = 0.3 s
-  parameter NO_CHARGE_CLKS  = 100_000_000 // NO CHARGE message time, 1 s (#110)
+  parameter NO_CHARGE_CLKS  = 100_000_000, // NO CHARGE message time, 1 s (#110)
+  parameter BAG_EN          = 1           // 7-bag randomizer, chosen in SETTINGS (#111); 0 = LFSR only
 ) (
   input  wire        CLK100MHZ,
   input  wire        CPU_RESETN,
@@ -67,7 +68,17 @@ module tetris_top #(
   end
   wire        menu_game_rst;
   wire        fsm_rotate;
-  wire        menu_sel;
+  wire [1:0]  menu_sel;
+  // SETTINGS (#111): kept through game resets, defaults after CPU_RESET.
+  wire        settings;
+  wire [2:0]  set_row;
+  wire [3:0]  set_level;
+  wire        set_bag;
+  wire [1:0]  set_chaos;
+  wire        set_ghost;
+  wire        set_demo;
+  wire [2:0]  set_sound;
+  wire        set_cb;
   wire        quit;
   wire [23:0] high_bcd;
   wire        new_record;
@@ -232,7 +243,7 @@ module tetris_top #(
     .freeze_active (freeze_active && !soft_drop),
     .chaos_fast    (chaos_fast),
     .pause         (pause || !playing),
-    .demo_mode     (demo_mode),
+    .demo_mode     (demo_mode | set_demo),   // SW2 or SETTINGS DEMO TIMER
     .tick_pixel    (tick_pixel),
     .tick_fall     (tick_fall),
     .tick_second   (tick_second)
@@ -263,6 +274,25 @@ module tetris_top #(
     .rand_bits (rand_bits)
   );
 
+  // RANDOM setting (#111): 7-bag or the plain LFSR. The bag restarts with each
+  // game; reroll keeps its first piece changing until START is pressed.
+  wire [2:0] new_piece_type;
+  generate
+    if (BAG_EN != 0) begin : g_bag
+      wire [2:0] bag_piece_type;
+      piece_bag u_piece_bag (
+        .clk       (CLK100MHZ),
+        .rst       (rst),
+        .reroll    (game_state == `S_START_MENU && !fsm_rotate),
+        .step      (lfsr_step),
+        .piece_type(bag_piece_type)
+      );
+      assign new_piece_type = set_bag ? bag_piece_type : lfsr_piece_type;
+    end else begin : g_no_bag
+      assign new_piece_type = lfsr_piece_type;
+    end
+  endgenerate
+
   tetromino u_test_tetromino (
     .piece_type (piece_type),
     .piece_rot  (test_rot),
@@ -290,7 +320,7 @@ module tetris_top #(
     // Discard an already registered tick when pause/FREEZE takes effect.
     .tick_fall        (tick_fall && !pause && (!freeze_active || soft_drop)),
     .collide          (collide),
-    .new_type         (lfsr_piece_type),
+    .new_type         (new_piece_type),
     .bomb_req         (bomb_req),
     .clear_shift_req  (clear_shift_req),
     .clear_shift_row  (clear_shift_row),
@@ -387,6 +417,7 @@ module tetris_top #(
     .lines_cleared    (lines_cleared),
     .piece_locked     (clear_done && (lock_pending_q || piece_locked)),
     .bomb_cell_removed(bomb_cell_removed),
+    .start_level      (set_level),
     .score_bcd        (score_bcd),
     .lines            (total_lines),
     .level            (level),
@@ -399,6 +430,8 @@ module tetris_top #(
     .tick_second     (tick_second),
     .playing         (playing),
     .rand_bits       (rand_bits),
+    .chaos_en        (set_chaos != 2'd0),
+    .chaos_hard      (set_chaos == 2'd2),
     .chaos_reverse   (chaos_reverse),
     .chaos_fast      (chaos_fast),
     .chaos_countdown (chaos_countdown),
@@ -462,10 +495,19 @@ module tetris_top #(
     .bomb_active     (bomb_active),
     .bomb_blast      (bomb_done),
     .menu_sel        (menu_sel),
+    .settings        (settings),
+    .set_row         (set_row),
+    .set_level       (set_level),
+    .set_bag         (set_bag),
+    .set_chaos       (set_chaos),
+    .set_ghost       (set_ghost),
+    .set_demo        (set_demo),
+    .set_sound       (set_sound),
+    .set_cb          (set_cb),
     .high_bcd        (high_bcd),
     .new_record      (new_record),
     .ghost_y         (ghost_y),
-    .ghost_valid     (ghost_valid),
+    .ghost_valid     (ghost_valid && set_ghost),   // SETTINGS GHOST
     .anim_rows       (anim_rows),
     .anim_step       (anim_step),
     .no_charge_show  (no_charge_show),
@@ -536,7 +578,16 @@ module tetris_top #(
     .high_bcd    (high_bcd),
     .new_record  (new_record),
     .menu_move   (menu_move),
-    .menu_select (menu_select)
+    .menu_select (menu_select),
+    .settings    (settings),
+    .set_row     (set_row),
+    .set_level   (set_level),
+    .set_bag     (set_bag),
+    .set_chaos   (set_chaos),
+    .set_ghost   (set_ghost),
+    .set_demo    (set_demo),
+    .set_sound   (set_sound),
+    .set_cb      (set_cb)
   );
 
   // Game status to the laptop (sound effects and music in bridge.py).

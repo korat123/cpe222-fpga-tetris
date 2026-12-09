@@ -25,10 +25,13 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
   appears only after that press; the menu shows an empty board (no active or next piece). The existing `rotate` input is interpreted as start while in the menu.
 - A clearing piece advances the combo and adds `50 × combo` points to its normal line-clear score.
   A locked piece that clears no line resets combo to zero.
-- Level is `1 + floor(total_lines / 10)`, capped at 15. Fall speed follows the guideline curve
+- Level is `START LEVEL + floor(total_lines / 10)`, capped at 15 (START LEVEL 1-10 in SETTINGS, default 1). Fall speed follows the guideline curve
   `(0.8 − (L−1)·0.007)^(L−1)` s per row: 1000, 793, 618, 473, 355, 262, 190, 135, 94, 64, 43, 28,
   18, 11, 7 ms for levels 1–15. Soft drop falls every 50 ms (or the level period if faster).
-- SW2 demo mode makes `tick_second` run four times faster (one tick per 25,000,000 clocks).
+- SW2 demo mode (or SETTINGS DEMO TIMER) makes `tick_second` run four times faster (one tick per 25,000,000 clocks).
+- SETTINGS (#111, from the main menu): START LEVEL 01-10, RANDOM 7-BAG (default) / LFSR, CHAOS OFF /
+  NORMAL (every 30 s) / HARD (every 15 s), GHOST ON/OFF, DEMO TIMER OFF/ON, SOUND 0-5 (default 3),
+  COLOURS NORMAL / CB. Kept through RESTART, MAIN MENU and SW0; CPU_RESET restores the defaults.
 - LED15 reports host link. LED[3:0] show charge count, LED4 freeze active, LED5 chaos active;
   LED[14:6] are reserved low.
 - BOMB (board test 2026-12-09): the falling piece turns into a 1-cell bomb at its centre cell
@@ -253,7 +256,16 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | 1 | `paused` | show the PAUSED box (SW15 RESUME) |
 | input | 1 | `bomb_active` | draw a rainbow bomb at (`piece_x`, `piece_y`) instead of the piece |
 | input | 1 | `bomb_blast` | 1-cycle pulse (game_fsm `bomb_done`): flash the 3×3 around (`piece_x`, `piece_y`) white for `FLASH_CLKS` |
-| input | 1 | `menu_sel` | from menu_control: arrow on the upper (0) or lower (1) option of the menu / game over screen |
+| input | [1:0] | `menu_sel` | from menu_control: menu arrow on START GAME (0, text row 15) / SETTINGS (1, row 17) / QUIT (2, row 19); game over RESTART (0) / MAIN MENU (1) |
+| input | 1 | `settings` | from menu_control (#111): SETTINGS screen instead of the menu: SETTINGS title (4×, y 32), rows 0-7 on text rows 6, 8 … 20 (label from x 131, value right-aligned to x 512, selected row white/gold with `>` and a 12'h124 bar x 120..519), hints on row 25, help line for the selected row on row 27 |
+| input | [2:0] | `set_row` | from menu_control: selected SETTINGS row |
+| input | [3:0] | `set_level` | from menu_control: START LEVEL value shown (01-10) |
+| input | 1 | `set_bag` | from menu_control: RANDOM value shown (7-BAG / LFSR) |
+| input | [1:0] | `set_chaos` | from menu_control: CHAOS value shown (OFF / NORMAL / HARD) |
+| input | 1 | `set_ghost` | from menu_control: GHOST value shown (the ghost itself is gated in tetris_top) |
+| input | 1 | `set_demo` | from menu_control: DEMO TIMER value shown |
+| input | [2:0] | `set_sound` | from menu_control: SOUND value shown as 5 squares |
+| input | 1 | `set_cb` | from menu_control: COLOURS CB = Okabe-Ito piece colours (I 5be, O fe4, T c7a, S 0a7, Z d50, J 07b, L e90) for the board, ghost and NEXT |
 | input | [23:0] | `high_bcd` | from menu_control: HIGH line on the main menu and the game over screen |
 | input | 1 | `new_record` | from menu_control: the game over HIGH line becomes NEW RECORD in yellow |
 | input | [4:0] | `ghost_y` | from ghost_piece: box top where the piece lands; drawn as a 2 px outline in the piece colour on empty cells (bomb: red outline on the 3×3 it would clear, over locked cells too), only in `S_FALL` |
@@ -306,9 +318,23 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | 1 | `rst` | sync, active-high |
 | input | 1 | `seed_load` | 1-cycle pulse |
 | input | [15:0] | `seed` | from free-running counter at start |
-| input | 1 | `step` | 1 = advance `piece_type`: 1-cycle pulse per spawn, held high in the start menu |
+| input | 1 | `step` | 1 = advance `piece_type`: 1-cycle pulse per piece game_fsm takes, held high in the start menu |
 | output | [2:0] | `piece_type` | always 1-7 |
 | output | [1:0] | `rand_bits` | free-running random bits for chaos_controller |
+
+## `piece_bag` — `rtl/game/piece_bag.v` — owner: Korat (#111)
+
+7-bag randomizer: deals the 7 pieces of a bag in a random order, then opens a new bag, so every group of
+7 pieces from the start of a game holds all 7 types. The order comes from a counter that runs every clock,
+read at each deal. Same contract as lfsr: `piece_type` is the next piece, `step` deals it.
+
+| Dir | Width | Port | Meaning |
+|---|---|---|---|
+| input | 1 | `clk` | 100 MHz system clock |
+| input | 1 | `rst` | sync, active-high (game reset: each game starts a fresh bag) |
+| input | 1 | `reroll` | 1 while the start menu waits (tetris_top: `S_START_MENU` and no start pulse): the first piece keeps changing, the bag is refilled, `step` is ignored |
+| input | 1 | `step` | game_fsm `lfsr_step`: deal `piece_type` and choose the next one |
+| output | [2:0] | `piece_type` | always 1-7 |
 
 ## `chaos_controller` — `rtl/game/chaos_controller.v` — owner: Teerawit
 
@@ -319,6 +345,8 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | 1 | `tick_second` | from timers (already off while paused) |
 | input | 1 | `playing` | level from game_fsm: count only while a game runs |
 | input | [1:0] | `rand_bits` | from lfsr; picks the event |
+| input | 1 | `chaos_en` | SETTINGS CHAOS (#111): 0 = OFF, no events (timers hold) |
+| input | 1 | `chaos_hard` | SETTINGS CHAOS HARD: an event every 15 game seconds instead of `CHAOS_PERIOD_S` (30); read at reset and at each reload |
 | output | 1 | `chaos_reverse` | level: left/right swapped (used by game_fsm) |
 | output | 1 | `chaos_fast` | level: double fall speed (used by timers) |
 | output | [4:0] | `chaos_countdown` | seconds until the next event (UI) |
@@ -374,7 +402,7 @@ Controller ordering (no port changes):
 | input | 1 | `chaos_reverse` | level: swap move_left/move_right |
 | input | 1 | `tick_fall` | 1-cycle pulse from timers |
 | input | 1 | `collide` | from collision for test_x/test_y/test_rot; registered inside game_fsm and used one clock later (a move/rotate/fall is decided 2 clocks after its pulse, #34) |
-| input | [2:0] | `new_type` | from lfsr |
+| input | [2:0] | `new_type` | next piece from lfsr or piece_bag (SETTINGS RANDOM, chosen in tetris_top) |
 | input | 1 | `bomb_req` | level from powerup_controller; served at a safe point in FALL |
 | input | 1 | `clear_shift_req` | 1-cycle pulse from line_clear |
 | input | [4:0] | `clear_shift_row` | row to remove, valid with clear_shift_req |
@@ -400,7 +428,7 @@ Controller ordering (no port changes):
 | output | 1 | `piece_locked` | 1-cycle pulse per locked piece (score_combo) |
 | output | 1 | `bomb_done` | 1-cycle pulse to powerup_controller |
 | output | 1 | `bomb_cell_removed` | 1-cycle pulse for each occupied in-board cell cleared by the bomb; connect to score_combo |
-| output | 1 | `lfsr_step` | 1-cycle pulse per spawn; held high in `S_START_MENU` so the first piece depends on when start is pressed (#25) |
+| output | 1 | `lfsr_step` | 1-cycle pulse right after each piece is taken from `new_type` (none for a bomb respawn, #111), so piece_bag deals one piece per pulse; held high in `S_START_MENU` so the first piece depends on when start is pressed (#25) |
 | output | 1 | `bomb_active` | level: the active piece is a 1-cell bomb at (`piece_x`, `piece_y`); `tetris_top` gives `collision` a single cell meanwhile; `piece_type` keeps the piece that respawns |
 
 ## `line_clear` — `rtl/game/line_clear.v` — owner: Korat
@@ -441,18 +469,21 @@ normal clearing scan increments it. This adapter changes no module ports.
 | input | [2:0] | `lines_cleared` | 0-4, valid with clear_done |
 | input | 1 | `piece_locked` | FSM lock indication aligned with `clear_done` by tetris_top; a lock with no clear resets combo |
 | input | 1 | `bomb_cell_removed` | 1-cycle pulse from game_fsm for each occupied cell erased by a bomb; adds 1 point, without changing lines or combo |
+| input | [3:0] | `start_level` | SETTINGS START LEVEL 1-10 (#111) |
 | output | [23:0] | `score_bcd` | 6 BCD digits, updated ~21 clocks after the score changes (serial conversion): +100/300/500/800 per lines cleared + 50×updated combo per clearing piece + 1 per occupied cell erased by a bomb |
 | output | [7:0] | `lines` | total cleared lines |
-| output | [3:0] | `level` | 1 + total_lines/LINES_PER_LEVEL (10), max 15 |
+| output | [3:0] | `level` | `start_level` + total_lines/LINES_PER_LEVEL (10), max 15 |
 | output | [3:0] | `combo` | consecutive clearing pieces |
 
 ## `menu_control` — `rtl/game/menu_control.v` — owner: Korat
 
-Main menu (START GAME / QUIT), game over choices (RESTART / MAIN MENU), QUIT screen-off and the high
-score. game_fsm is unchanged: it starts on a rotate pulse in `S_START_MENU`; this module decides when
+Main menu (START GAME / SETTINGS / QUIT), the SETTINGS screen (#111), game over choices (RESTART /
+MAIN MENU), QUIT screen-off and the high score. game_fsm is unchanged: it starts on a rotate pulse in `S_START_MENU`; this module decides when
 that pulse reaches it, and resets the game modules for RESTART / MAIN MENU / SW0. Each screen opens on
 its upper option; down moves the arrow (wraps), rotate picks. RESTART = game reset, then a start pulse
-as soon as the FSM is back in the menu.
+as soon as the FSM is back in the menu. SETTINGS: down = next row (wraps after BACK), rotate = next
+value of the row (wraps); BACK returns to the menu with the arrow on SETTINGS. The settings live in this
+module (reset by CPU_RESET only), so RESTART, MAIN MENU and SW0 keep them.
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -470,12 +501,21 @@ as soon as the FSM is back in the menu.
 | input | 1 | `any_key` | pulse: any key pressed (wakes the screen after QUIT; does not start a game) |
 | output | 1 | `game_rst` | reset for the game modules: 1 clock for RESTART / MAIN MENU, level while SW0 is on |
 | output | 1 | `fsm_rotate` | rotate for game_fsm: `select` while playing; one start pulse in the menu |
-| output | 1 | `menu_sel` | 0 = START GAME / RESTART, 1 = QUIT / MAIN MENU |
+| output | [1:0] | `menu_sel` | menu: 0 START GAME, 1 SETTINGS, 2 QUIT; game over: 0 RESTART, 1 MAIN MENU |
 | output | 1 | `quit` | 1 after QUIT: the renderer shows the QUIT screen; tetris_top turns LEDs and 7-seg off |
 | output | [23:0] | `high_bcd` | best score since CPU_RESET (BCD) |
 | output | 1 | `new_record` | 1 on the game over screen when this game beat the old high score |
 | output | 1 | `menu_move` | 1-clock pulse: arrow moved (host_status UI sound) |
 | output | 1 | `menu_select` | 1-clock pulse: option picked (host_status UI sound) |
+| output | 1 | `settings` | 1 = SETTINGS screen open (only in the menu) |
+| output | [2:0] | `set_row` | SETTINGS row: 0 START LEVEL, 1 RANDOM, 2 CHAOS, 3 GHOST, 4 DEMO TIMER, 5 SOUND, 6 COLOURS, 7 BACK |
+| output | [3:0] | `set_level` | START LEVEL 1-10 (default 1) → score_combo `start_level` |
+| output | 1 | `set_bag` | RANDOM: 1 = 7-BAG (default), 0 = LFSR → tetris_top `new_type` mux |
+| output | [1:0] | `set_chaos` | CHAOS: 0 OFF, 1 NORMAL (default), 2 HARD → chaos_controller |
+| output | 1 | `set_ghost` | GHOST: 1 = on (default) → gates `ghost_valid` in tetris_top |
+| output | 1 | `set_demo` | DEMO TIMER: 1 = on (default 0) → OR-ed with SW2 into timers `demo_mode` |
+| output | [2:0] | `set_sound` | SOUND 0-5 (default 3): shown only; sent to the laptop in #113 |
+| output | 1 | `set_cb` | COLOURS: 1 = CB palette (default 0) → vga_renderer |
 
 ## `ghost_piece` — `rtl/features/ghost_piece.v` — owner: Korat (optional P5, #58)
 
@@ -528,6 +568,7 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | `CLEAR_ANIM_EN` | 1 | optional P5: line clear animation (0 = not built, `start_clear` goes straight to line_clear) |
 | `CLEAR_STEP_CLKS` | 3_750_000 | clear_anim `STEP_CLKS` |
 | `NO_CHARGE_CLKS` | 100_000_000 | NO CHARGE message time after a use with 0 charges (1 s, #110) |
+| `BAG_EN` | 1 | 7-bag randomizer (#111): 1 = piece_bag built, SETTINGS RANDOM picks it or the LFSR; 0 = LFSR only |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
