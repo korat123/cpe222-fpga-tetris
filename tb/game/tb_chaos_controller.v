@@ -124,6 +124,32 @@ module tb_chaos_controller;
       `CHECK(!chaos_reverse && !chaos_fast && chaos_remaining == 0, "OFF: no chaos event")
     end
 
+    // Power-up without reset (board bug 2026-12-09): the countdown flip-flops come up at 0
+    // after programming, because their reset value depends on chaos_hard. The first game must
+    // still wait the full period instead of starting chaos in its first second.
+    chaos_en = 1; chaos_hard = 0; playing = 1;
+    @(negedge clk) rst = 1; @(negedge clk) rst = 0;
+    @(negedge clk) dut.chaos_countdown = 5'd0;
+    second_tick;
+    `CHECK(!chaos_reverse && !chaos_fast && chaos_remaining == 0,
+           "power-up: a zero countdown does not start chaos")
+    `CHECK(chaos_countdown == `CHAOS_PERIOD_S - 1, "power-up: zero countdown reloads the period")
+    for (i = 2; i < `CHAOS_PERIOD_S; i = i + 1) second_tick;
+    `CHECK(!chaos_reverse && !chaos_fast && chaos_countdown == 5'd1,
+           "power-up: no event before 30 seconds")
+    second_tick;
+    `CHECK((chaos_reverse || chaos_fast) && chaos_remaining == `CHAOS_LEN_S,
+           "power-up: first event at 30 seconds, as after a reset")
+    chaos_hard = 1;
+    @(negedge clk) rst = 1; @(negedge clk) rst = 0;
+    @(negedge clk) dut.chaos_countdown = 5'd0;
+    for (i = 1; i < 15; i = i + 1) second_tick;
+    `CHECK(!chaos_reverse && !chaos_fast && chaos_countdown == 5'd1,
+           "power-up HARD: no event before 15 seconds")
+    second_tick;
+    `CHECK((chaos_reverse || chaos_fast) && chaos_remaining == `CHAOS_LEN_S,
+           "power-up HARD: first event at 15 seconds")
+
     `TB_FINISH("tb_chaos_controller")
   end
 endmodule

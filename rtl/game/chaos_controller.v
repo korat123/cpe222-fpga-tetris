@@ -27,7 +27,11 @@ module chaos_controller (
       chaos_countdown <= period;
       chaos_remaining <= 3'd0;
     end else if (tick_second && playing && chaos_en) begin
-      if (chaos_countdown <= 5'd1) begin
+      if (chaos_countdown == 5'd0) begin
+        // Only after programming without a reset: the reset value depends on chaos_hard, so
+        // these flip-flops power up at 0. Act as if the reset happened one second ago.
+        chaos_countdown <= period - 5'd1;
+      end else if (chaos_countdown <= 5'd1) begin
         chaos_countdown <= period;
         chaos_remaining <= `CHAOS_LEN_S;
         if ((rand_bits[0] ^ rand_bits[1]) == `CHAOS_REVERSE) begin
