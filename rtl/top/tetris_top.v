@@ -8,7 +8,10 @@ module tetris_top #(
   parameter CLEAR_ANIM_EN   = 1,          // line clear animation (#60)
   parameter CLEAR_STEP_CLKS = 3_750_000,  // clear animation: 8 steps = 0.3 s
   parameter NO_CHARGE_CLKS  = 100_000_000, // NO CHARGE message time, 1 s (#110)
-  parameter BAG_EN          = 1           // 7-bag randomizer, chosen in SETTINGS (#111); 0 = LFSR only
+  parameter BAG_EN          = 1,          // 7-bag randomizer, chosen in SETTINGS (#111); 0 = LFSR only
+  parameter JUICE_EN        = 1,          // line-clear banner and warnings (#112)
+  parameter MENU_BG_EN      = 1,          // dim pieces falling behind the main menu (#112)
+  parameter BANNER_CLKS     = 150_000_000 // banner time, 1.5 s
 ) (
   input  wire        CLK100MHZ,
   input  wire        CPU_RESETN,
@@ -398,6 +401,37 @@ module tetris_top #(
     end
   endgenerate
 
+  // Line-clear banner (#112): DOUBLE/TRIPLE/TETRIS, points, COMBO, LEVEL UP.
+  wire        banner_on;
+  wire [1:0]  banner_big;
+  wire [15:0] banner_pts;
+  wire [3:0]  banner_combo;
+  wire [3:0]  banner_level;
+  generate
+    if (JUICE_EN != 0) begin : g_juice
+      juice_events #(.BANNER_CLKS(BANNER_CLKS)) u_juice_events (
+        .clk          (CLK100MHZ),
+        .rst          (rst),
+        .clear_done   (clear_done),
+        .lines_cleared(lines_cleared),
+        .piece_clear  (lock_pending_q),
+        .combo        (combo),
+        .level        (level),
+        .banner_on    (banner_on),
+        .banner_big   (banner_big),
+        .banner_pts   (banner_pts),
+        .banner_combo (banner_combo),
+        .banner_level (banner_level)
+      );
+    end else begin : g_no_juice
+      assign banner_on    = 1'b0;
+      assign banner_big   = 2'd0;
+      assign banner_pts   = 16'h0000;
+      assign banner_combo = 4'd0;
+      assign banner_level = 4'd0;
+    end
+  endgenerate
+
   line_clear u_line_clear (
     .clk          (CLK100MHZ),
     .rst          (rst),
@@ -465,7 +499,7 @@ module tetris_top #(
   // ------------------------------------------------------------
   // VGA renderer
   // ------------------------------------------------------------
-  vga_renderer u_vga_renderer (
+  vga_renderer #(.WARN_EN(JUICE_EN), .MENU_BG_EN(MENU_BG_EN)) u_vga_renderer (
     .clk             (CLK100MHZ),
     .rst             (rst),
     .pixel_x         (pixel_x),
@@ -495,6 +529,11 @@ module tetris_top #(
     .bomb_active     (bomb_active),
     .bomb_blast      (bomb_done),
     .menu_sel        (menu_sel),
+    .banner_on       (banner_on),
+    .banner_big      (banner_big),
+    .banner_pts      (banner_pts),
+    .banner_combo    (banner_combo),
+    .banner_level    (banner_level),
     .settings        (settings),
     .set_row         (set_row),
     .set_level       (set_level),

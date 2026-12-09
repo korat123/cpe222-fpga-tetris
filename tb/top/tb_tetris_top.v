@@ -36,7 +36,7 @@ module tb_tetris_top;
   integer trial;
   integer before_lc, before_ex, before_lk, before_bs;
 
-  tetris_top #(.GHOST_EN(FEAT), .CLEAR_ANIM_EN(FEAT), .CLEAR_STEP_CLKS(STEP),
+  tetris_top #(.GHOST_EN(FEAT), .CLEAR_ANIM_EN(FEAT), .JUICE_EN(FEAT), .MENU_BG_EN(FEAT), .CLEAR_STEP_CLKS(STEP),
                .NO_CHARGE_CLKS(500)) dut (
     .CLK100MHZ(clk), .CPU_RESETN(reset_n), .BTNC(btn_c), .BTNU(btn_u),
     .BTNL(btn_l), .BTNR(btn_r), .BTND(btn_d), .SW(sw), .UART_TXD_IN(uart),
@@ -219,6 +219,12 @@ module tb_tetris_top;
       `CHECK(dut.board === expected, "one-to-four clears compact exact expected cells")
       cycles(400);
       `CHECK(lc_events == before_lc + 1, "line clear sends one sound event to the laptop")
+      // #112: a 2-4 line clear shows the banner with its points (first clear: combo 1).
+      `CHECK(dut.banner_on == (FEAT != 0 && row_count >= 2),
+             "2-4 line clears show the banner, only when JUICE_EN")
+      if (FEAT != 0 && row_count >= 2)
+        `CHECK(dut.banner_big == row_count - 1 && dut.banner_pts == expected_score[15:0],
+               "banner names the clear (DOUBLE/TRIPLE/TETRIS) and its points")
       `CHECK(last_clear_arg == 3'd1, "clear event carries the on-screen combo (1)")
       cycles(4000);
       `CHECK(last_flags == 8'b01_000001, "status byte reports playing")
