@@ -37,12 +37,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Verilator
         run: sudo apt-get update && sudo apt-get install -y verilator
-      - name: Verilator lint (synthesizable RTL, optional features excluded)
+      - name: Verilator lint (synthesizable RTL, P5 features included)
         run: |
           FLAGS="--lint-only -Wall -Wno-DECLFILENAME -Irtl/include"
           if [ "$LINT_STRICT" != "true" ]; then FLAGS="$FLAGS -Wno-fatal"; fi
           verilator $FLAGS \
-            $(find rtl -name '*.v' ! -path 'rtl/features/*') --top-module tetris_top
+            $(find rtl -name '*.v') --top-module tetris_top
 
   sim:
     runs-on: ubuntu-latest
@@ -75,7 +75,7 @@ jobs:
       - name: Generic synthesis of tetris_top
         run: |
           mkdir -p build/synth
-          FILES=$(find rtl -name '*.v' ! -path 'rtl/features/*' | tr '\n' ' ')
+          FILES=$(find rtl -name '*.v' | tr '\n' ' ')
           yosys -q -l build/synth/yosys.log \
             -p "read_verilog -Irtl/include $FILES; synth -top tetris_top; check -assert; stat"
       - name: Upload synthesis log

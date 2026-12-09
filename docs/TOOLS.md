@@ -46,7 +46,7 @@ Run these in **Git Bash** from the repo folder.
 so call the binary directly and tell it where its files are:
 ```
 VERILATOR_ROOT="C:/msys64/ucrt64/share/verilator" verilator_bin --lint-only -Wall -Wno-fatal -Wno-DECLFILENAME \
-  -Irtl/include $(find rtl -name '*.v' ! -path 'rtl/features/*') --top-module tetris_top
+  -Irtl/include $(find rtl -name '*.v') --top-module tetris_top
 ```
 For one module only: `... -Irtl/include rtl/game/board_memory.v --top-module board_memory`. Aim for zero warnings in your own module.
 
