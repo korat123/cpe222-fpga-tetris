@@ -10,6 +10,9 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 - **pulse** = high for exactly 1 `clk` cycle · **level** = holds its value until it changes.
 - Board: x 0–9 (left→right), y 0–19 (top→bottom); `board` bus index = (y*10 + x)*3, 3 bits per cell.
 - Piece type 0 = empty, 1–7 = I O T S Z J L. Rotation 0–3 clockwise. Score is BCD (6 digits).
+- Rotation uses SRS wall kicks (P5, 2026-12-09): game_fsm tries the 5 clockwise kick offsets of the
+  tetris.wiki Guideline tables (I has its own table) and takes the first that does not collide;
+  if all 5 collide the rotation is cancelled. Each try takes 2 clocks (at most 10).
 - Board button bit order {C, D, U, R, L} = [4:0]. Host key bit order {FREEZE, BOMB, SOFT_DROP, ROTATE, RIGHT, LEFT} = [5:0].
 - Constants live in `rtl/include/tetris_defs.vh`.
 - **Only `game_fsm` changes the board** (`board_we`, `board_shift_en`). `line_clear`, `powerup_controller`

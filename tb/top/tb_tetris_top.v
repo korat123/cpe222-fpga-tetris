@@ -243,6 +243,29 @@ module tb_tetris_top;
       `CHECK(dut.piece_x == target_x[3:0] && dut.piece_y == target_y[4:0], "script reaches bomb position")
     end
   endtask
+  // SRS wall kick end to end (P5, real collision on an empty board): put
+  // the piece against a wall, press BTNU, expect the kicked x and new rot.
+  task kick_case;
+    input [2:0]  ptype;
+    input [1:0]  from_rot;
+    input [4:0]  from_x;
+    input [4:0]  want_x;
+    input [1:0]  want_rot;
+    begin
+      @(negedge clk);
+      dut.u_game_fsm.piece_type_q = ptype;
+      dut.u_game_fsm.piece_rot_q  = from_rot;
+      dut.u_game_fsm.piece_x_q    = from_x;
+      dut.u_game_fsm.piece_y_q    = 5'd5;
+      board_key(2);
+      `CHECK(dut.piece_rot == want_rot && dut.piece_x == want_x,
+             "rotation against a wall is kicked to the SRS position")
+      if (!(dut.piece_rot == want_rot && dut.piece_x == want_x))
+        $display("  kick type %0d rot %0d x %0d: got rot %0d x %0d", ptype, from_rot, from_x,
+                 dut.piece_rot, dut.piece_x);
+    end
+  endtask
+
   // BOMB end to end (rules of 2026-12-09): the O piece at box (bx,by) turns
   // into a 1-cell bomb at its centre cell (bx+1, by+1), the bomb falls on a
   // block at (cx,18), clears the 3x3 around it (rows 17-19) and the O comes
@@ -328,6 +351,15 @@ module tb_tetris_top;
     cycles(100);
     `CHECK(dut.ghost_valid == (FEAT != 0), "ghost shown only when GHOST_EN")
     if (FEAT != 0) `CHECK(dut.ghost_y == 5'd18, "ghost of the O on an empty floor at 18")
+
+    // Wall kicks: upright I on the left wall (box x -2) turning flat needs
+    // kick 2 (+2,0); upright I on the right wall (x 8) needs kick 2 (-2,0);
+    // T (rot 1) on the left wall (box x -1) needs kick 1 (+1,0).
+    kick_case(`P_I, 2'd1, 5'h1e, 5'd0, 2'd2);
+    kick_case(`P_I, 2'd3, 5'd8,  5'd6, 2'd0);
+    kick_case(`P_T, 2'd1, 5'h1f, 5'd0, 2'd2);
+    kick_case(`P_O, 2'd0, 5'd3,  5'd3, 2'd1);   // O never needs a kick
+    reset_game;
     // Check the four real lock writes before the row scanner runs.
     @(negedge clk); btn_d=1;
     n=0;
@@ -346,12 +378,14 @@ module tb_tetris_top;
 
     clear_case(1,24'h000150); clear_case(2,24'h000350);
     clear_case(3,24'h000550); clear_case(4,24'h000850);
-    // Preserve the wall-rotation regression using actual conditioned button pins.
+    // Wall-rotation regression using actual conditioned button pins. Before
+    // P5 this rotation was rejected; with SRS kicks (2026-12-09) the upright
+    // I at x 7 (column 9) turning flat takes kick 1 (-1,0) to x 6.
     force dut.lfsr_piece_type=`P_I;
     reset_game; board_key(2); move_to(7,0);
     board_key(2);
-    `CHECK(dut.piece_rot == 1 && dut.piece_x == 7,
-           "candidate horizontal I beyond the right wall is rejected")
+    `CHECK(dut.piece_rot == 2 && dut.piece_x == 6,
+           "horizontal I beyond the right wall is kicked back inside (SRS)")
     force dut.lfsr_piece_type=`P_O;
     reset_game; earn_charge;
     host_key(6'b100000);

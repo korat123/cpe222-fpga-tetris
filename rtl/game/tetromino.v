@@ -7,7 +7,7 @@
 //
 // (dx, dy) are offsets from the top-left of the piece's 4x4 box = (piece_x, piece_y);
 // dx grows to the right, dy grows down. Cell order has no meaning.
-// Rotation follows SRS (no wall kicks — game_fsm cancels a rotation that collides):
+// Rotation follows SRS; game_fsm applies the SRS wall kicks (kick_off) on a collision:
 //   I turns inside a 4x4 box, O never moves, T S Z J L turn inside the top-left 3x3 box.
 // Each line below: 16'b cell3_cell2_cell1_cell0, then the shape drawn row by row (top / ... / bottom).
 `default_nettype none

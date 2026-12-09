@@ -19,7 +19,7 @@
 ## CHAOTETRIS now (checked against RTL)
 | Topic | CHAOTETRIS | Source in repo |
 |---|---|---|
-| Rotation | SRS shapes, clockwise only, **no wall kicks** (blocked rotation is cancelled) | `rtl/game/tetromino.v` |
+| Rotation | SRS shapes, clockwise only, **SRS wall kicks** (5 tests, I has its own table; cancelled only if all 5 collide; added 2026-12-09 after board feedback) | `rtl/game/tetromino.v`, `rtl/game/game_fsm.v` (`kick_off`) |
 | Score | 100/300/500/800 **not × level**; +50 × combo per clearing piece; +1 per cell erased by BOMB | `rtl/game/score_combo.v`, `tetris_defs.vh` |
 | Level | 1 + ⌊lines / 10⌋, max 15 | `LINES_PER_LEVEL` |
 | Fall speed | guideline curve: 1000, 793, 618, 473 … 7 ms (levels 1–15); soft drop 50 ms; CHAOS fast ×2; FREEZE stops | `rtl/common/timers.v` |
