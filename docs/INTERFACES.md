@@ -226,6 +226,8 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | Parameter | Default | Meaning |
 |---|---|---|
 | `FLASH_CLKS` | 25_000_000 | clocks of white flash after a bomb blast (0.25 s) |
+| `WARN_EN` | 1 | #112: CHAOS 3-2-1, FREEZE ending blink and DANGER (0 = none of them) |
+| `MENU_BG_EN` | 1 | #112: dim pieces (25 %, 16 px cells) falling 1 px every 2 frames behind the main menu (not SETTINGS / QUIT) |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
@@ -251,12 +253,17 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | [2:0] | `freeze_remaining` | seconds |
 | input | 1 | `chaos_reverse` | active chaos effect; with `chaos_fast` turns on the fire theme (red → orange bands, orange frames) |
 | input | 1 | `chaos_fast` | active chaos effect |
-| input | [4:0] | `chaos_countdown` | seconds until next chaos event |
+| input | [4:0] | `chaos_countdown` | seconds until next chaos event; 3-2-1 (`WARN_EN`): pink board/NEXT frame and a big white digit (4×, x 432, y 256) instead of the small count under CHAOS IN |
 | input | [2:0] | `chaos_remaining` | seconds left in active chaos event |
 | input | 1 | `paused` | show the PAUSED box (SW15 RESUME) |
 | input | 1 | `bomb_active` | draw a rainbow bomb at (`piece_x`, `piece_y`) instead of the piece |
 | input | 1 | `bomb_blast` | 1-cycle pulse (game_fsm `bomb_done`): flash the 3×3 around (`piece_x`, `piece_y`) white for `FLASH_CLKS` |
 | input | [1:0] | `menu_sel` | from menu_control: menu arrow on START GAME (0, text row 15) / SETTINGS (1, row 17) / QUIT (2, row 19); game over RESTART (0) / MAIN MENU (1) |
+| input | 1 | `banner_on` | from juice_events (#112): line-clear banner left of the board, never over it (play only): big DOUBLE/TRIPLE/TETRIS (4×, y 288, x 22..213, gold), then lines centred on x 112 with no gaps — `+points` (white), `COMBO Xn` (pink), `LEVEL UP nn` (gold), only those present — from text row 21 under a big word, else row 18 |
+| input | [1:0] | `banner_big` | 0 no big word, 1 DOUBLE, 2 TRIPLE, 3 TETRIS |
+| input | [15:0] | `banner_pts` | points of the clear, 4 BCD digits (leading zero not drawn) |
+| input | [3:0] | `banner_combo` | combo to show, 0 = no COMBO line |
+| input | [3:0] | `banner_level` | new level to show, 0 = no LEVEL UP line |
 | input | 1 | `settings` | from menu_control (#111): SETTINGS screen instead of the menu: SETTINGS title (4×, y 32), rows 0-7 on text rows 6, 8 … 20 (label from x 131, value right-aligned to x 512, selected row white/gold with `>` and a 12'h124 bar x 120..519), hints on row 25, help line for the selected row on row 27 |
 | input | [2:0] | `set_row` | from menu_control: selected SETTINGS row |
 | input | [3:0] | `set_level` | from menu_control: START LEVEL value shown (01-10) |
@@ -536,6 +543,31 @@ piece restarts the scan and clears `ghost_valid` until it ends. A bomb is tested
 | output | [4:0] | `ghost_y` | landing box top, valid with `ghost_valid` |
 | output | 1 | `ghost_valid` | 1 = `ghost_y` belongs to the current piece |
 
+## `juice_events` — `rtl/features/juice_events.v` — owner: Korat (optional P5, #112)
+
+Line-clear banner data. A clear shows the banner when it has something to tell: 2-4 lines, a combo of
+2 or more (piece clears only), or a level up. Points follow score_combo (100/300/500/800 + 50 × combo
+for a piece clear). A new clear replaces the banner and restarts its time.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `BANNER_CLKS` | 150_000_000 | banner time (1.5 s) |
+
+| Dir | Width | Port | Meaning |
+|---|---|---|---|
+| input | 1 | `clk` | 100 MHz system clock |
+| input | 1 | `rst` | sync, active-high (game reset: banner off) |
+| input | 1 | `clear_done` | 1-cycle pulse from line_clear |
+| input | [2:0] | `lines_cleared` | 0-4, valid with `clear_done` |
+| input | 1 | `piece_clear` | tetris_top `lock_pending_q`: 1 = the scan follows a piece lock (has a combo), 0 = post-bomb scan |
+| input | [3:0] | `combo` | from score_combo (new value the clock after `clear_done`) |
+| input | [3:0] | `level` | from score_combo (new value the clock after `clear_done`) |
+| output | 1 | `banner_on` | 1 for `BANNER_CLKS` after a clear worth showing |
+| output | [1:0] | `banner_big` | 0 none, 1 DOUBLE, 2 TRIPLE, 3 TETRIS |
+| output | [15:0] | `banner_pts` | points of the clear, BCD |
+| output | [3:0] | `banner_combo` | combo, 0 = not shown |
+| output | [3:0] | `banner_level` | new level, 0 = no level up |
+
 ## `clear_anim` — `rtl/features/clear_anim.v` — owner: Korat (optional P5, #60)
 
 Holds the line clear while the full rows vanish from the middle out. Sits between
@@ -569,6 +601,9 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | `CLEAR_STEP_CLKS` | 3_750_000 | clear_anim `STEP_CLKS` |
 | `NO_CHARGE_CLKS` | 100_000_000 | NO CHARGE message time after a use with 0 charges (1 s, #110) |
 | `BAG_EN` | 1 | 7-bag randomizer (#111): 1 = piece_bag built, SETTINGS RANDOM picks it or the LFSR; 0 = LFSR only |
+| `JUICE_EN` | 1 | #112: line-clear banner (juice_events) and the renderer warnings (`WARN_EN`); 0 = neither |
+| `BANNER_CLKS` | 150_000_000 | juice_events `BANNER_CLKS` |
+| `MENU_BG_EN` | 1 | vga_renderer `MENU_BG_EN` (#112) |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|

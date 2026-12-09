@@ -20,7 +20,9 @@
 `include "tetris_defs.vh"
 
 module vga_renderer #(
-  parameter FLASH_CLKS = 25_000_000   // white 3x3 flash after a bomb, 0.25 s
+  parameter FLASH_CLKS = 25_000_000,  // white 3x3 flash after a bomb, 0.25 s
+  parameter WARN_EN    = 1,           // #112: CHAOS 3-2-1, FREEZE ending blink, DANGER
+  parameter MENU_BG_EN = 1            // #112: dim pieces falling behind the main menu
 ) (
   input  wire          clk,
   input  wire          rst,
@@ -51,6 +53,11 @@ module vga_renderer #(
   input  wire          bomb_blast,    // pulse: blast centred on piece_x/y just finished
   input  wire [1:0]    menu_sel,      // menu_control: menu 0 START GAME / 1 SETTINGS / 2 QUIT;
                                       // game over 0 RESTART / 1 MAIN MENU
+  input  wire          banner_on,     // juice_events: line-clear banner (#112)
+  input  wire [1:0]    banner_big,    // 0 none, 1 DOUBLE, 2 TRIPLE, 3 TETRIS
+  input  wire [15:0]   banner_pts,    // points, 4 BCD digits
+  input  wire [3:0]    banner_combo,  // 0 = no COMBO line
+  input  wire [3:0]    banner_level,  // 0 = no LEVEL UP line
   input  wire          settings,      // menu_control: SETTINGS screen open (#111)
   input  wire [2:0]    set_row,       // menu_control: selected SETTINGS row 0-7
   input  wire [3:0]    set_level,     // SETTINGS values, shown on the SETTINGS screen
@@ -369,10 +376,29 @@ module vga_renderer #(
   wire       ready       = (charges != 4'd0);   // a power-up can be used now
   wire       in_menu     = (game_state == `S_START_MENU);
   wire       in_over     = (game_state == `S_GAME_OVER);
+  wire       in_play     = !in_menu && !in_over && (game_state != `S_RESET);
 
   // Status box mode: game over > paused. The main menu is a full screen
   // (menu plan 2026-12-09, mockup m2), not a box.
   localparam [1:0] M_NONE = 2'd0, M_PAUSE = 2'd2, M_OVER = 2'd3;
+  // CHAOS 3-2-1 (#112, mockup side.html): the last 3 s before an event a big
+  // digit replaces "03 S" under CHAOS IN and the board frame turns pink.
+  wire cd_show  = (WARN_EN != 0) && in_play && !chaos_on &&
+                  (chaos_countdown != 5'd0) && (chaos_countdown <= 5'd3);
+  // Line-clear banner (#112, mockup side.html L): left of the board, never over
+  // it. Big word 4x on big row 9 (y 288); small lines centred on x 112, stacked
+  // with no gaps from text row 21 (under a big word) or 18: +points, COMBO, LEVEL UP.
+  wire ban_show = banner_on && in_play;
+  reg [4:0] ban_r_pts, ban_r_combo, ban_r_level;   // text row of each line (31 = none)
+  always @(posedge clk) begin
+    ban_r_pts   <= (banner_big != 2'd0) ? 5'd21 : 5'd18;
+    ban_r_combo <= (banner_combo == 4'd0) ? 5'd31 : (banner_big != 2'd0) ? 5'd23 : 5'd20;
+    ban_r_level <= (banner_level == 4'd0) ? 5'd31 :
+                   ((banner_big != 2'd0) ? 5'd21 : 5'd18) + ((banner_combo != 4'd0) ? 5'd4 : 5'd2);
+  end
+  // DANGER (#112, mockup b8): a locked cell in board rows 0-3 (registered).
+  reg danger_q;
+  always @(posedge clk) danger_q <= (WARN_EN != 0) && in_play && (board[119:0] != 120'd0);
   wire [1:0] box_mode = in_over ? M_OVER : (paused && !in_menu) ? M_PAUSE : M_NONE;
   // PAUSED box: x 216..423 (board 220..419 plus 4 px), y 176..271.
   // GAME OVER box (P5 #110, mockup a4): the board frame width x 218..421, so
@@ -468,6 +494,9 @@ module vga_renderer #(
       txt_off = OFF_EVEN;
     else if (nc_on && prow == 5'd8 && pixel_x < 10'd216)
       txt_off = 10'd8;                              // NO CHARGE centred on x 109
+    else if (ban_show && pixel_x < 10'd216)         // banner: +950 / COMBO X3 even; +1250, X12, LEVEL UP odd
+      txt_off = (prow == ban_r_pts)   ? (banner_pts[15:12] != 4'd0 ? OFF_ODD : OFF_EVEN) :
+                (prow == ban_r_combo) ? (banner_combo >= 4'd10 ? OFF_ODD : OFF_EVEN) : OFF_ODD;
   end
   wire [9:0] txt_x = pixel_x + txt_off;
   // Bar behind the selected SETTINGS row (text row 6 + 2 * set_row): x 120..519,
@@ -475,19 +504,49 @@ module vga_renderer #(
   wire [9:0] bar_y0 = 10'd90 + {2'b00, set_row, 5'd0};
   wire bar_on = in_menu && settings && (pixel_x >= 10'd120) && (pixel_x < 10'd520) &&
                 (pixel_y >= bar_y0) && (pixel_y < bar_y0 + 10'd26);
-  wire [9:0] big_x = pixel_x - 10'd6;              // big titles: ink centred on 320
+  // Big text tiles: titles centred on 320 (-6); banner word on big row 9 left
+  // of x 320 from x 22 (-22); countdown digit on big row 8 right of x 320 at x 432 (-16).
+  wire [9:0] big_x = pixel_x - ((pixel_y[8:5] == 4'd9 && pixel_x < 10'd320) ? 10'd22 :
+                                (pixel_y[8:5] == 4'd8 && pixel_x >= 10'd320) ? 10'd16 : 10'd6);
   wire unused_tx = &{1'b0, txt_x[0], big_x[1:0], pixel_x[1:0]};
-  // Menu T icon (mockup m2): four 18 px squares above the title.
-  wire icon_on = ((pixel_y >= 10'd68) && (pixel_y < 10'd86) &&
-                  (pixel_x >= 10'd310) && (pixel_x < 10'd328)) ||
-                 ((pixel_y >= 10'd88) && (pixel_y < 10'd106) &&
-                  (((pixel_x >= 10'd290) && (pixel_x < 10'd308)) ||
-                   ((pixel_x >= 10'd310) && (pixel_x < 10'd328)) ||
-                   ((pixel_x >= 10'd330) && (pixel_x < 10'd348))));
 
   // ---- FREEZE effect geometry (mockup freeze-C) ----
   // Frame counter: +1 each time pixel_y returns to 0 (one step per frame).
   reg [9:0] frame_q;
+  // ---- Menu background (#112 B5): dim pieces falling slowly behind the menu ----
+  // 10 lanes of 64 px (4 cells of 16 px, 1 px gap); each lane moves down 1 px
+  // every 2 frames from its own phase (lane x 40). Each 64 px block of a lane
+  // holds a piece about 1 time in 5; a hash of (lane, block) picks type and rotation.
+  wire [3:0]  mb_lane = pixel_x[9:6];
+  wire [8:0]  mb_y    = pixel_y[8:0] - frame_q[9:1] + {mb_lane, 5'd0} + {2'b00, mb_lane, 3'd0};
+  wire [6:0]  mb_key  = {mb_lane, mb_y[8:6]};
+  wire [6:0]  mb_m    = mb_key * 7'd37 + 7'd11;
+  wire [6:0]  mb_h    = mb_m ^ {3'b000, mb_m[6:3]};
+  wire [2:0]  mb_type = (mb_h[1:0] == 2'd0) ? mb_h[6:4] : 3'd0;   // 0 = no piece
+  // Stage 1 registers the slot; stage 2 looks up the shape (timing: two clocks).
+  reg  [2:0]  mb1_type;
+  reg  [1:0]  mb1_rot, mb1_cx, mb1_cy;
+  always @(posedge clk) begin
+    mb1_type <= ((MENU_BG_EN != 0) && (pixel_x[3:0] != 4'd15) && (mb_y[3:0] != 4'd15)) ? mb_type : 3'd0;
+    mb1_rot  <= mb_h[3:2];
+    mb1_cx   <= pixel_x[5:4];
+    mb1_cy   <= mb_y[5:4];
+  end
+  wire [15:0] mb_cells;
+  tetromino u_menu_shape (.piece_type(mb1_type), .piece_rot(mb1_rot), .cells(mb_cells));
+  reg mb_hit;
+  integer mi;
+  always @* begin
+    mb_hit = 1'b0;
+    for (mi = 0; mi < 4; mi = mi + 1)
+      if (mb_cells[4*mi+2 +: 2] == mb1_cx && mb_cells[4*mi +: 2] == mb1_cy)
+        mb_hit = 1'b1;
+  end
+  wire [2:0] mbg2 = (mb_hit && mb1_type != 3'd0) ? mb1_type : 3'd0;   // aligned with stage 2
+  // FREEZE ending (#112): in the last 2 s the freeze look and its label blink
+  // (frame_q[3]: 8 frames on, 8 off); fz_vis replaces freeze_active for drawing.
+  wire fz_blink_off = (WARN_EN != 0) && (freeze_remaining <= 3'd2) && frame_q[3];
+  wire fz_vis       = freeze_active && !fz_blink_off;
   reg       top_d;
   always @(posedge clk) begin
     if (rst) begin
@@ -532,13 +591,15 @@ module vga_renderer #(
   reg [2:0]  s1_slx, s1_sly; // pixel inside the snow tile
   reg [1:0]  s1_frost;       // 0 none, 1 frost (light), 2 frost (white)
   reg [4:0]  s1_row;
+  reg        s1_top4;                  // board rows 0-3 (DANGER tint)
   reg [3:0]  s1_col;
   reg [1:0]  s1_ncx, s1_ncy;
   reg [5:0]  s1_tcol;
   reg [4:0]  s1_trow;
   reg [2:0]  s1_gx, s1_gy;
   reg [2:0]  s1_ovl, s1_ovgy;
-  reg        s1_icon, s1_bar;
+  reg        s1_bar, s1_bw;           // s1_bw: big row 8 (countdown digit, white)
+  reg [2:0]  s2_mbg, s3_mbg;           // menu background piece type (0 = none)
   reg [4:0]  s1_bcol;
   reg [3:0]  s1_brow;
   reg [2:0]  s1_bgx, s1_bgy;
@@ -563,6 +624,7 @@ module vga_renderer #(
     s1_nc     <= in_nc;
     s1_ncedge <= nc_edge;
     s1_row    <= row;
+    s1_top4   <= (row < 5'd4);
     s1_col    <= col5[3:0];
     s1_ncx    <= nx10[5:4];
     s1_ncy    <= ny10[5:4];
@@ -572,7 +634,7 @@ module vga_renderer #(
     s1_gy     <= pixel_y[3:1];
     s1_ovl    <= ov_line;
     s1_ovgy   <= ov_dy[3:1];
-    s1_icon   <= icon_on;
+    s1_bw     <= (pixel_y[8:5] == 4'd8);
     s1_bar    <= bar_on;
     s1_bcol   <= big_x[9:5];
     s1_brow   <= pixel_y[8:5];
@@ -849,6 +911,30 @@ module vga_renderer #(
         end
         default: ;
       endcase
+    end else if (ban_show && tcol < 6'd14 && trow >= 5'd18) begin   // banner lines, left of the board
+      if (trow == ban_r_pts) begin                 // +950 / +1250, from column 5
+        csel = C_WHITE;
+        if (tcol == 6'd5) ch = "+";
+        if (banner_pts[15:12] != 4'd0) begin
+          if (tcol >= 6'd6 && tcol < 6'd10) ch = digit_ch(banner_pts[4*(6'd9 - tcol) +: 4]);
+        end else begin
+          if (tcol >= 6'd6 && tcol < 6'd9) ch = digit_ch(banner_pts[4*(6'd8 - tcol) +: 4]);
+        end
+      end
+      if (trow == ban_r_combo) begin               // COMBO X3 / COMBO X12, from column 3
+        csel = C_WARN;
+        if (tcol >= 6'd3 && tcol < 6'd10) ch = str_ch("COMBO X", 4'd7, tcol - 6'd3);
+        if (banner_combo >= 4'd10) begin
+          if (tcol == 6'd10) ch = "1";
+          if (tcol == 6'd11) ch = digit_ch(banner_combo - 4'd10);
+        end else if (tcol == 6'd10) ch = digit_ch(banner_combo);
+      end
+      if (trow == ban_r_level) begin               // LEVEL UP 05, from column 2
+        csel = C_STATUS;
+        if (tcol >= 6'd2 && tcol < 6'd10) ch = str_ch("LEVEL UP", 4'd8, tcol - 6'd2);
+        if (tcol == 6'd11) ch = (banner_level >= 4'd10) ? "1" : "0";
+        if (tcol == 6'd12) ch = digit_ch(banner_level >= 4'd10 ? banner_level - 4'd10 : banner_level);
+      end
     end else
     case (trow)
       5'd1: begin                                   // SCORE 123456, centred
@@ -917,7 +1003,7 @@ module vga_renderer #(
           ch = str_ch("LINES", 4'd5, tcol - 6'd2);
       end
       5'd15: begin
-        if (freeze_active && tcol >= 6'd2 && tcol < 6'd8) begin
+        if (fz_vis && tcol >= 6'd2 && tcol < 6'd8) begin
           ch = str_ch("FREEZE", 4'd6, tcol - 6'd2); csel = C_ICE;
         end
         if (tcol >= 6'd27 && tcol < 6'd35) begin
@@ -931,15 +1017,15 @@ module vga_renderer #(
         end
       end
       5'd16: begin                                  // "4 S", "12 S"
-        if (freeze_active && tcol == 6'd2) begin ch = digit_ch({1'b0, freeze_remaining}); csel = C_ICE; end
-        if (freeze_active && tcol == 6'd4) begin ch = "S"; csel = C_ICE; end
+        if (fz_vis && tcol == 6'd2) begin ch = digit_ch({1'b0, freeze_remaining}); csel = C_ICE; end
+        if (fz_vis && tcol == 6'd4) begin ch = "S"; csel = C_ICE; end
         if (chaos_on) begin
           if (chaos_reverse && tcol >= 6'd27 && tcol < 6'd34) begin
             ch = str_ch("REVERSE", 4'd7, tcol - 6'd27); csel = C_WARN;
           end else if (!chaos_reverse && tcol >= 6'd27 && tcol < 6'd31) begin
             ch = str_ch("FAST", 4'd4, tcol - 6'd27); csel = C_WARN;
           end
-        end else begin
+        end else if (!cd_show) begin              // 3-2-1: big digit instead (big row 8)
           if (tcol == 6'd27) begin ch = digit_ch(chaos_t5[3:0]); csel = C_WHITE; end
           if (tcol == 6'd28) begin ch = digit_ch(chaos_o5[3:0]); csel = C_WHITE; end
           if (tcol == 6'd30) begin ch = "S"; csel = C_WHITE; end
@@ -948,6 +1034,7 @@ module vga_renderer #(
       5'd17: begin                                  // "3 S"
         if (chaos_on && tcol == 6'd27) begin ch = digit_ch({1'b0, chaos_remaining}); csel = C_WARN; end
         if (chaos_on && tcol == 6'd29) begin ch = "S"; csel = C_WARN; end
+        if (cd_show && tcol == 6'd29) begin ch = "S"; csel = C_WHITE; end
       end
       default: ;
     endcase
@@ -979,13 +1066,24 @@ module vga_renderer #(
       end
       default: ;
     endcase
+    // #112 beside the board (play only): banner word left (big row 9, x 22..213),
+    // CHAOS 3-2-1 digit right (big row 8, x 432).
+    if (ban_show && !quit && s1_brow == 4'd9 && s1_bcol < 5'd6)
+      case (banner_big)
+        2'd1:    bch = str_ch("DOUBLE", 4'd6, {1'b0, s1_bcol});
+        2'd2:    bch = str_ch("TRIPLE", 4'd6, {1'b0, s1_bcol});
+        2'd3:    bch = str_ch("TETRIS", 4'd6, {1'b0, s1_bcol});
+        default: ;
+      endcase
+    if (cd_show && !quit && s1_brow == 4'd8 && s1_bcol == 5'd13)
+      bch = digit_ch(chaos_countdown[3:0]);
   end
 
   reg        s2_on, s2_inb, s2_frame, s2_innext, s2_nfrm, s2_gap, s2_ngap, s2_box, s2_edge;
   reg        s2_nc, s2_ncedge;
   reg [29:0] s2_rowc;
   reg [3:0]  s2_col;
-  reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash, s2_icon, s2_bar;
+  reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash, s2_bw, s2_bar, s2_top4;
   reg        s2_ghost, s2_gbomb, s2_wipe;
   reg [11:0] s2_bcol;
   reg [2:0]  s2_band;
@@ -1027,7 +1125,9 @@ module vga_renderer #(
     s2_bch    <= bch;
     s2_gx     <= s1_gx;
     s2_gy     <= ov_text ? s1_ovgy : s1_gy;
-    s2_icon   <= s1_icon;
+    s2_bw     <= s1_bw;
+    s2_top4   <= s1_top4;
+    s2_mbg    <= mbg2;
     s2_bar    <= s1_bar;
     s2_bgx    <= s1_bgx;
     s2_bgy    <= s1_bgy;
@@ -1052,7 +1152,7 @@ module vga_renderer #(
   reg        s3_nc, s3_ncedge;
   reg [2:0]  s3_cell;
   reg [3:0]  s3_csel;
-  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash, s3_icon, s3_bar;
+  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash, s3_bw, s3_bar, s3_top4;
   reg        s3_ghost, s3_gbomb, s3_wipe;
   reg [11:0] s3_bcol;
   reg [2:0]  s3_band;
@@ -1088,7 +1188,9 @@ module vga_renderer #(
     s3_otext  <= s2_otext;
     s3_text   <= text_on;
     s3_big    <= big_on;
-    s3_icon   <= s2_icon;
+    s3_bw     <= s2_bw;
+    s3_top4   <= s2_top4;
+    s3_mbg    <= s2_mbg;
     s3_bar    <= s2_bar;
   end
 
@@ -1097,9 +1199,11 @@ module vga_renderer #(
   // ==================================================================
   // Theme colours: normal blue, or the fire bands while CHAOS is on.
   wire [11:0] bg_c     = chaos_on ? fire_bg(s3_band)    : COLOR_BG;
-  wire [11:0] empty_c  = freeze_active ? (chaos_on ? ice_fire_empty(s3_band) : 12'h135) :
+  wire [11:0] empty_c  = fz_vis ? (chaos_on ? ice_fire_empty(s3_band) : 12'h135) :
+                         (danger_q && s3_top4) ? 12'h302 :          // DANGER tint, rows 0-3
                          chaos_on ? fire_empty(s3_band) : COLOR_EMPTY;
-  wire [11:0] border_c = freeze_active ? 12'hbef : chaos_on ? 12'hf60 : COLOR_BORDER;
+  wire [11:0] border_c = fz_vis ? 12'hbef : danger_q ? 12'hf22 :
+                         cd_show ? 12'hf3c : chaos_on ? 12'hf60 : COLOR_BORDER;
   wire [11:0] line_c   = chaos_on ? fire_line(s3_band) : COLOR_BG;   // board grid
   wire [11:0] snow_c   = s3_snow_w ? 12'hfff : 12'hcef;
 
@@ -1108,7 +1212,7 @@ module vga_renderer #(
   always @* begin
     if (s3_inb && s3_flash)
       base_color = 12'hfff;
-    else if (s3_inb && freeze_active && s3_frost != 2'd0)
+    else if (s3_inb && fz_vis && s3_frost != 2'd0)
       base_color = (s3_frost == 2'd2) ? 12'hfff : 12'hcef;
     else if (s3_inb)
       base_color = s3_gap ? line_c :
@@ -1118,7 +1222,7 @@ module vga_renderer #(
                    s3_gbomb ? 12'hf22 :
                    (s3_cell != 3'd0) ? piece_color(s3_cell, set_cb) :
                    s3_ghost ? piece_color(piece_type, set_cb) :
-                   (freeze_active && s3_snow) ? snow_c : empty_c;
+                   (fz_vis && s3_snow) ? snow_c : empty_c;
     else if (s3_frame)
       base_color = border_c;
     else if (s3_innext)
@@ -1137,6 +1241,11 @@ module vga_renderer #(
   // board behind it at 25 % plus a dark blue tint (12'h012), so the grid shows
   // through but text keeps >= 4.5:1 contrast (mockup 2026-12-09, layout A).
   wire [11:0] dimmed = {2'b00, base_color[11:10], 2'b00, base_color[7:6], 2'b00, base_color[3:2]} + 12'h012;
+  // Menu background piece at 25 % on the menu blue (same mix as the box dimming).
+  wire [11:0] mbg_full = piece_color(s3_mbg, set_cb);
+  wire [11:0] mbg_c    = {2'b00, mbg_full[11:10], 2'b00, mbg_full[7:6], 2'b00, mbg_full[3:2]} + 12'h012;
+  wire        mbg_unused = &{1'b0, mbg_full[9:8], mbg_full[5:4], mbg_full[1:0]};
+
   reg  [11:0] pixel_color;
   always @* begin
     if (!s3_on)
@@ -1146,12 +1255,14 @@ module vga_renderer #(
                     s3_text ? text_color(s3_csel) : 12'h000;
     else if (in_menu)                               // full-screen main menu
       pixel_color = s3_big  ? text_color(C_STATUS) :
-                    (s3_icon && !settings) ? COLOR_T :
                     s3_text ? text_color(s3_csel) :
-                    s3_bar  ? 12'h124 : COLOR_BG;     // SETTINGS selected-row bar
+                    s3_bar  ? 12'h124 :               // SETTINGS selected-row bar
+                    (s3_mbg != 3'd0 && !settings) ? mbg_c : COLOR_BG;
     else if (s3_box)
       pixel_color = (s3_edge || s3_big) ? text_color(C_STATUS) :
                     (s3_text && s3_otext) ? text_color(s3_csel) : dimmed;
+    else if (s3_big)                                // banner word gold, countdown digit white
+      pixel_color = s3_bw ? 12'hfff : text_color(C_STATUS);
     else
       pixel_color = base_color;
   end

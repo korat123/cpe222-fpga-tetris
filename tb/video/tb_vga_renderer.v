@@ -40,6 +40,11 @@ module tb_vga_renderer;
   reg bomb_active = 0;
   reg bomb_blast = 0;
   reg [1:0] menu_sel = 0;
+  // Line-clear banner (#112)
+  reg banner_on = 0;
+  reg [1:0] banner_big = 0;
+  reg [15:0] banner_pts = 0;
+  reg [3:0] banner_combo = 0, banner_level = 0;
   // SETTINGS (#111)
   reg settings = 0;
   reg [2:0] set_row = 0;
@@ -63,7 +68,7 @@ module tb_vga_renderer;
   integer errors = 0;
   integer i;
 
-  vga_renderer #(.FLASH_CLKS(40)) dut (
+  vga_renderer #(.FLASH_CLKS(40), .MENU_BG_EN(0)) dut (
     .clk(clk),
     .rst(rst),
     .pixel_x(pixel_x),
@@ -95,6 +100,11 @@ module tb_vga_renderer;
     .bomb_active(bomb_active),
     .bomb_blast(bomb_blast),
     .menu_sel(menu_sel),
+    .banner_on(banner_on),
+    .banner_big(banner_big),
+    .banner_pts(banner_pts),
+    .banner_combo(banner_combo),
+    .banner_level(banner_level),
     .settings(settings),
     .set_row(set_row),
     .set_level(set_level),
@@ -116,6 +126,68 @@ module tb_vga_renderer;
     .vga_r(vga_r),
     .vga_g(vga_g),
     .vga_b(vga_b)
+  );
+  // Second renderer with the menu background on (#112 B5); the main dut has it
+  // off so the menu checks above see a plain background.
+  wire [3:0] bg_r, bg_g, bg_b;
+  vga_renderer #(.FLASH_CLKS(40)) dut_bg (
+    .clk(clk),
+    .rst(rst),
+    .pixel_x(pixel_x),
+    .pixel_y(pixel_y),
+    .video_on(video_on),
+    .board(board),
+
+    .piece_type(piece_type),
+    .next_type(next_type),
+    .piece_rot(piece_rot),
+    .piece_x(piece_x),
+    .piece_y(piece_y),
+
+    .score_bcd(score_bcd),
+    .level(level),
+    .lines(lines),
+    .combo(combo),
+    .game_state(game_state),
+
+    .charges(charges),
+    .select_level(select_level),
+    .freeze_active(freeze_active),
+    .freeze_remaining(freeze_remaining),
+    .chaos_reverse(chaos_reverse),
+    .chaos_fast(chaos_fast),
+    .chaos_countdown(chaos_countdown),
+    .chaos_remaining(chaos_remaining),
+    .paused(paused),
+    .bomb_active(bomb_active),
+    .bomb_blast(bomb_blast),
+    .menu_sel(menu_sel),
+    .banner_on(banner_on),
+    .banner_big(banner_big),
+    .banner_pts(banner_pts),
+    .banner_combo(banner_combo),
+    .banner_level(banner_level),
+    .settings(settings),
+    .set_row(set_row),
+    .set_level(set_level),
+    .set_bag(set_bag),
+    .set_chaos(set_chaos),
+    .set_ghost(set_ghost),
+    .set_demo(set_demo),
+    .set_sound(set_sound),
+    .set_cb(set_cb),
+    .high_bcd(high_bcd),
+    .new_record(new_record),
+    .ghost_y(ghost_y),
+    .ghost_valid(ghost_valid),
+    .anim_rows(anim_rows),
+    .anim_step(anim_step),
+    .no_charge_show(no_charge_show),
+    .quit(quit),
+
+    .vga_r(bg_r),
+    .vga_g(bg_g),
+    .vga_b(bg_b)
   );
 
   always #5 clk = ~clk;
@@ -450,6 +522,24 @@ module tb_vga_renderer;
       board = 600'd0;
     end
 
+    // FREEZE ending (#112): in the last 2 s the FREEZE label and the whole
+    // freeze look blink (8 frames on, 8 off); before that they stay on.
+    begin : freeze_end
+      integer k;
+      freeze_active = 1'b1;
+      freeze_remaining = 3'd3;
+      for (k = 0; k < 16 && dut.frame_q[3] != 1'b1; k = k + 1) begin read_pixel(5, 0); read_pixel(5, 5); end
+      check_pixel( 2*16,     15*16,      12'h8ef, "3 s left: FREEZE label does not blink");
+      freeze_remaining = 3'd2;
+      check_pixel( 2*16,     15*16,      12'h012, "2 s left, off phase: FREEZE label hidden");
+      check_pixel(218,       100,        12'h79b, "2 s left, off phase: normal frame");
+      for (k = 0; k < 16 && dut.frame_q[3] != 1'b0; k = k + 1) begin read_pixel(5, 0); read_pixel(5, 5); end
+      check_pixel( 2*16,     15*16,      12'h8ef, "2 s left, on phase: FREEZE label shown");
+      check_pixel(218,       100,        12'hbef, "2 s left, on phase: freeze frame");
+      freeze_active = 1'b0;
+      freeze_remaining = 3'd0;
+    end
+
     // CHAOS: countdown, then REVERSE / FAST with seconds left.
     chaos_countdown = 5'd12;
     check_pixel(27*16 + 4, 16*16,      12'hfff, "chaos countdown tens 1");
@@ -538,9 +628,8 @@ module tb_vga_renderer;
     check_pixel(235,       176,        12'h8ab, "HIGH under the title, starts at x 235");
     check_pixel(331,       176,        12'h8ab, "HIGH digit 3 of 031200 at x 331");
     check_pixel(197,       432,        12'h346, "footer CPE222 starts at x 195");
-    check_pixel(315,       70,         12'ha5f, "T icon top cell");
-    check_pixel(295,       90,         12'ha5f, "T icon bottom-left cell");
-    check_pixel(308,       90,         12'h012, "T icon gap between cells");
+    check_pixel(315,       70,         12'h012, "no T icon above the title (#112)");
+    check_pixel(295,       90,         12'h012, "no T icon bottom row");
     check_pixel(229,       240,        12'hfff, "arrow on START GAME (x 227)");
     check_pixel(245,       240,        12'hfff, "START GAME white, starts at x 243");
     check_pixel(291,       272,        12'h8ab, "SETTINGS grey under START GAME, T at x 291");
@@ -561,6 +650,52 @@ module tb_vga_renderer;
     paused = 1'b1;
     check_pixel(293,       304,        12'hfff, "SW15 does not cover the menu");
     paused = 1'b0;
+
+    // Menu background (#112 B5): dim pieces fall slowly behind the menu text.
+    // dut_bg differs from dut only where a piece is, and only on plain background.
+    menu_sel = 2'd0;
+    begin : menu_bg
+      integer x, y, diff, bad, fx, fy, k;
+      reg [11:0] pb;
+      diff = 0; bad = 0; fx = -1; fy = -1;
+      for (y = 2; y < 478; y = y + 3)
+        for (x = 1; x < 640; x = x + 6) begin
+          read_pixel(x, y); pb = {bg_r, bg_g, bg_b};
+          if (pb != pc) begin
+            diff = diff + 1;
+            if (pc != 12'h012 || pb[11:8] > 4'd4 || pb[7:4] > 4'd5 || pb[3:0] > 4'd6) bad = bad + 1;
+          end
+        end
+      `CHECK(diff > 40, "menu background: dim pieces drawn")
+      `CHECK(bad == 0, "menu background: only on plain background, colours at 25 percent")
+      // A top edge of a piece cell: pixel above plain, pixel itself a piece.
+      for (y = 40; y < 400 && fx < 0; y = y + 1)
+        for (x = 1; x < 640 && fx < 0; x = x + 4) begin
+          read_pixel(x, y - 1); pb = {bg_r, bg_g, bg_b};
+          if (pb == 12'h012 && pc == 12'h012) begin
+            read_pixel(x, y); pb = {bg_r, bg_g, bg_b};
+            if (pb != 12'h012 && pc == 12'h012) begin
+              read_pixel(x, y + 1);
+              if ({bg_r, bg_g, bg_b} == pb && pc == 12'h012) begin fx = x; fy = y; end
+            end
+          end
+        end
+      `CHECK(fx >= 0, "menu background: found the top edge of a piece")
+      for (k = 0; k < 2; k = k + 1) begin read_pixel(5, 0); read_pixel(5, 5); end
+      read_pixel(fx, fy);     `CHECK({bg_r, bg_g, bg_b} == 12'h012, "two frames later the edge moved off")
+      read_pixel(fx, fy + 1); `CHECK({bg_r, bg_g, bg_b} == pb, "two frames later the piece is 1 px lower")
+      read_pixel(fx | 15, fy + 1); `CHECK({bg_r, bg_g, bg_b} == 12'h012, "1 px gap on the right of each 16 px cell")
+      // Not in game or on SETTINGS.
+      diff = 0;
+      game_state = `S_FALL;
+      for (y = 2; y < 478; y = y + 7)
+        for (x = 1; x < 640; x = x + 9) begin read_pixel(x, y); if ({bg_r, bg_g, bg_b} != pc) diff = diff + 1; end
+      game_state = `S_START_MENU; settings = 1'b1;
+      for (y = 2; y < 478; y = y + 7)
+        for (x = 1; x < 640; x = x + 9) begin read_pixel(x, y); if ({bg_r, bg_g, bg_b} != pc) diff = diff + 1; end
+      settings = 1'b0;
+      `CHECK(diff == 0, "no menu background in game or on SETTINGS")
+    end
 
     // SETTINGS screen (#111, mockup c1): title, 8 rows (label left, value
     // right), a bar behind the selected row, button hints and a help line.
@@ -653,6 +788,95 @@ module tb_vga_renderer;
     menu_sel = 1'b0;
     new_record = 1'b0;
     paused = 1'b0;
+
+    // Line-clear banner (#112, mockup side.html L): beside the board on the left,
+    // never over it. Big word 4x at y 288 (x 22..213); small lines centred on
+    // x 112, stacked with no gaps: +points, COMBO, LEVEL UP (only those present),
+    // from text row 21 under a big word, else from row 18.
+    board = 600'd0;
+    game_state = `S_FALL;
+    piece_type = 3'd2; piece_rot = 2'd0; piece_x = 5'd4; piece_y = 5'd8;
+    banner_on = 1'b1; banner_big = 2'd3; banner_pts = 16'h0950; banner_combo = 4'd3; banner_level = 4'd5;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(23,        289,        12'hfc1, "banner TETRIS 4x on the left, T starts at x 22");
+    check_pixel(85,        342,        12'hfff, "+950 on row 21: + at x 83");
+    check_pixel(53,        368,        12'hf3c, "COMBO X3 on row 23, C ink at x 53");
+    check_pixel(27,        400,        12'hfc1, "LEVEL UP 05 on row 25, L at x 27");
+    check_pixel(305,       180,        12'h013, "board middle stays clear (empty cell)");
+    check_pixel(305,       240,        12'h013, "board stays clear lower too");
+    check_pixel(325,       225,        12'hfc1, "falling piece drawn normally");
+    banner_combo = 4'd0;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(27,        368,        12'hfc1, "no combo: LEVEL UP moves up to row 23");
+    check_pixel(27,        400,        12'h012, "no combo: row 25 empty");
+    banner_level = 4'd0;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(27,        368,        12'h012, "points only: row 23 empty");
+    banner_big = 2'd0; banner_pts = 16'h0200; banner_combo = 4'd2;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(23,        289,        12'h012, "no big word for a single clear");
+    check_pixel(85,        294,        12'hfff, "no big word: +200 moves up to row 18");
+    check_pixel(53,        320,        12'hf3c, "no big word: COMBO X2 on row 20");
+    check_pixel(53,        368,        12'h012, "no big word: nothing on row 23");
+    banner_combo = 4'd0; banner_pts = 16'h0150; banner_level = 4'd5;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(27,        320,        12'hfc1, "level up only: LEVEL UP on row 20");
+    check_pixel(27,        352,        12'h012, "level up only: nothing on row 22");
+    banner_big = 2'd2; banner_pts = 16'h1250; banner_combo = 4'd12; banner_level = 4'd0;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(77,        342,        12'hfff, "+1250 (5 chars): + at x 75");
+    check_pixel(45,        368,        12'hf3c, "COMBO X12 (9 chars): C ink at x 45");
+    banner_big = 2'd1;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(23,        289,        12'hfc1, "DOUBLE: D starts at x 22");
+    banner_on = 1'b0;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(23,        289,        12'h012, "banner off: left side empty");
+    check_pixel(45,        368,        12'h012, "banner off: no COMBO line");
+    board = 600'd0;
+
+    // CHAOS 3-2-1 (#112, mockup side.html): the last 3 s before an event the board
+    // frame turns pink and a big white digit (4x, x 432, y 256) replaces "03 S"
+    // under CHAOS IN, with S on row 17. The board stays clear.
+    chaos_reverse = 1'b0; chaos_fast = 1'b0;
+    chaos_countdown = 5'd3;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(218,       100,        12'hf3c, "countdown: pink board frame");
+    check_pixel(305,       180,        12'h013, "countdown: board middle stays clear");
+    check_pixel(433,       257,        12'hfff, "big digit 3 under CHAOS IN, starts at x 432");
+    check_pixel(467,       272,        12'hfff, "S after the big digit on row 17");
+    check_pixel(483,       256,        12'h012, "small 03 S hidden during the countdown");
+    chaos_countdown = 5'd1;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(441,       257,        12'hfff, "big digit 1 (stem at x 440)");
+    banner_on = 1'b1; banner_big = 2'd3; banner_pts = 16'h0800; banner_combo = 4'd0; banner_level = 4'd0;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(23,        289,        12'hfc1, "banner and countdown show together");
+    check_pixel(441,       257,        12'hfff, "countdown digit still shown with a banner");
+    banner_on = 1'b0;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    chaos_countdown = 5'd4;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(218,       100,        12'h79b, "4 s before: no countdown yet");
+    check_pixel(433,       257,        12'h012, "4 s before: small 04 S, no big digit");
+    chaos_countdown = 5'd3; chaos_reverse = 1'b1;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+    check_pixel(433,       257,        12'hf3c, "chaos running: REVERSE label, not the big digit");
+    chaos_reverse = 1'b0; chaos_countdown = 5'd12;
+    read_pixel(5, 5);   // banner line rows are registered: let them settle
+
+    // DANGER (#112, mockup b8): a locked cell in rows 0-3 turns the board frame
+    // red and tints the empty cells of rows 0-3.
+    board[(3*10 + 7)*3 +: 3] = 3'd4;
+    check_pixel(218,       300,        12'hf22, "danger: red board frame");
+    check_pixel(305,       61,         12'h302, "danger: empty cell in row 0 tinted red");
+    check_pixel(305,       121,        12'h302, "danger: empty cell in row 3 tinted red");
+    check_pixel(305,       141,        12'h013, "danger: row 4 not tinted");
+    check_pixel(361,       121,        12'h2c5, "danger: the locked cell keeps its colour");
+    board[(3*10 + 7)*3 +: 3] = 3'd0;
+    board[(4*10 + 7)*3 +: 3] = 3'd4;
+    check_pixel(218,       300,        12'h79b, "a cell in row 4 is not danger");
+    board = 600'd0;
 
     // Bomb (mockup 3b-B): rainbow disc, white rim, spark, inside cell (4,6)
     // whose top-left pixel is (300,170). The held T is not drawn meanwhile.
