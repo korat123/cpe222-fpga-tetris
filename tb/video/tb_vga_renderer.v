@@ -46,6 +46,8 @@ module tb_vga_renderer;
   reg ghost_valid = 0;
   reg [19:0] anim_rows = 0;
   reg [2:0] anim_step = 0;
+  reg no_charge_show = 0;
+  reg quit = 0;
 
   wire [3:0] vga_r;
   wire [3:0] vga_g;
@@ -92,6 +94,8 @@ module tb_vga_renderer;
     .ghost_valid(ghost_valid),
     .anim_rows(anim_rows),
     .anim_step(anim_step),
+    .no_charge_show(no_charge_show),
+    .quit(quit),
 
     .vga_r(vga_r),
     .vga_g(vga_g),
@@ -298,9 +302,11 @@ module tb_vga_renderer;
     game_state = `S_FALL;
     paused = 1'b0;
 
-    check_pixel(15*16 + 4, 1*16, 12'hfff, "score digit 1 (tile 1,15)");
-    check_pixel(16*16 + 2, 1*16, 12'hfff, "score digit 2 (tile 1,16)");
-    check_pixel( 8*16 + 2, 1*16, 12'h8ab, "SCORE label is dim");
+    // A5: "SCORE 123456" is centred on x 320: ink x 227..412.
+    check_pixel(327,       1*16, 12'hfff, "score digit 1 at x 323");
+    check_pixel(341,       1*16, 12'hfff, "score digit 2 at x 339");
+    check_pixel(229,       1*16, 12'h8ab, "SCORE label is dim, starts at x 227");
+    check_pixel(8*16 + 2,  1*16, 12'h012, "no SCORE label at the old left position");
     check_pixel(27*16 + 2, 6*16, 12'hfff, "level tens 0");
     check_pixel(28*16 + 2, 6*16, 12'hfff, "level ones 9");
     check_pixel(27*16 + 4, 9*16, 12'hfff, "lines hundreds 1");
@@ -339,6 +345,15 @@ module tb_vga_renderer;
     check_pixel( 9*16,      8*16,      12'h8ab, "X dim without a charge");
     check_pixel( 9*16,      9*16,      12'h8ab, "Y dim without a charge");
     check_pixel( 1*16 + 2,  9*16,      12'hfff, "arrow still white without a charge");
+    // A6: NO CHARGE box over BOMB/FREEZE (x 22..195, y 116..153).
+    no_charge_show = 1'b1;
+    check_pixel(22,        130,        12'hf22, "NO CHARGE box red border");
+    check_pixel(30,        150,        12'h400, "NO CHARGE box dark red fill");
+    check_pixel(40,        128,        12'hfff, "NO CHARGE text starts at x 40");
+    check_pixel(32,        128,        12'h400, "BOMB hidden under the NO CHARGE box");
+    check_pixel( 2*16 + 2, 12*16,      12'h8ab, "earn hint still shown under the box");
+    no_charge_show = 1'b0;
+    check_pixel(32,        128,        12'h8ab, "BOMB back after NO CHARGE");
 
     // FREEZE active with 4 s left.
     freeze_active = 1'b1;
@@ -447,11 +462,21 @@ module tb_vga_renderer;
     check_pixel(218,       100,        12'h79b, "normal frame again after chaos");
 
     // Next piece box: T at rotation 0 -> cell (1,0) filled, (0,0) empty.
+    // A4: the next piece is centred in the 64 px box: T/S/Z/J/L move (+8, +16),
+    // O (0, +16), I (0, +8).
     next_type = 3'd3;
-    check_pixel(552 + 16 + 8, 104 + 8, 12'ha5f, "next T top cell");
-    check_pixel(552 + 8,      104 + 8, 12'h013, "next T empty corner");
-    check_pixel(552 + 16,     104 + 8, 12'h013, "next cell gap");
+    check_pixel(584,          128,     12'ha5f, "next T top cell, centred");
+    check_pixel(568,          112,     12'h013, "next T: old top-cell spot is empty");
+    check_pixel(576,          128,     12'h013, "next cell gap moves with the piece");
+    check_pixel(564,          144,     12'ha5f, "next T bottom-left cell");
+    check_pixel(555,          144,     12'h013, "next T: left of the shifted piece is empty");
     check_pixel(551,          120,     12'h79b, "next box frame");
+    next_type = 3'd1;
+    check_pixel(560,          136,     12'h2de, "next I centred on row y 128..143");
+    check_pixel(560,          122,     12'h013, "next I: old row is empty");
+    next_type = 3'd2;
+    check_pixel(588,          140,     12'hfc1, "next O centred");
+    check_pixel(584,          112,     12'h013, "next O: old top row is empty");
     next_type = 3'd0;
     check_pixel(552 + 16 + 8, 104 + 8, 12'h013, "next box empty with no next piece");
 
@@ -466,8 +491,10 @@ module tb_vga_renderer;
     paused = 1'b1;
     check_pixel(216,       200,        12'hfc1, "PAUSED box left border");
     check_pixel(310,       185,        12'h045, "board under the box is dimmed (2de -> 045)");
-    check_pixel(224,       192,        12'hfc1, "PAUSED title P at 4x");
-    check_pixel(14*16 + 2, 15*16,      12'hfff, "SW15 RESUME hint");
+    // A2: PAUSED ink x 230..409, SW15 RESUME ink x 235..404 (centre 320).
+    check_pixel(230,       192,        12'hfc1, "PAUSED title P starts at x 230");
+    check_pixel(226,       192,        12'h012, "nothing left of PAUSED");
+    check_pixel(237,       240,        12'hfff, "SW15 RESUME hint starts at x 235");
     check_pixel(218,       280,        12'h79b, "PAUSED box ends at y 271 (board frame below)");
 
     // Main menu, full screen (menu plan 2026-12-09, mockup m2): no board.
@@ -478,24 +505,39 @@ module tb_vga_renderer;
     check_pixel(218,       280,        12'h012, "menu hides the board frame");
     check_pixel(551,       120,        12'h012, "menu hides the next box");
     check_pixel(8*16 + 2,  1*16,       12'h012, "menu hides the SCORE line");
-    check_pixel(165,       129,        12'hfc1, "CHAOTETRIS title C at 4x");
-    check_pixel(161,       129,        12'h012, "title C left column is blank");
+    // A1: every line centred on x 320 by its ink.
+    high_bcd = 24'h031200;
+    check_pixel(170,       129,        12'hfc1, "CHAOTETRIS title C at 4x, starts at x 166");
+    check_pixel(166,       129,        12'h012, "title C left column is blank");
+    check_pixel(235,       176,        12'h8ab, "HIGH under the title, starts at x 235");
+    check_pixel(331,       176,        12'h8ab, "HIGH digit 3 of 031200 at x 331");
+    check_pixel(197,       432,        12'h346, "footer CPE222 starts at x 195");
     check_pixel(315,       70,         12'ha5f, "T icon top cell");
     check_pixel(295,       90,         12'ha5f, "T icon bottom-left cell");
     check_pixel(308,       90,         12'h012, "T icon gap between cells");
-    check_pixel(234,       240,        12'hfff, "arrow on START GAME");
-    check_pixel(250,       240,        12'hfff, "START GAME white when selected");
-    check_pixel(250,       272,        12'h8ab, "QUIT grey when not selected");
-    check_pixel(234,       272,        12'h012, "no arrow on QUIT");
-    check_pixel(136,       416,        12'h8ab, "hint DOWN MOVE");
-    check_pixel(368,       416,        12'h8ab, "hint slash in UP/A");
+    check_pixel(229,       240,        12'hfff, "arrow on START GAME (x 227)");
+    check_pixel(245,       240,        12'hfff, "START GAME white, starts at x 243");
+    check_pixel(293,       272,        12'h8ab, "QUIT grey, starts at x 291");
+    check_pixel(277,       272,        12'h012, "no arrow on QUIT");
+    check_pixel(139,       400,        12'h8ab, "hint DOWN MOVE starts at x 139");
+    check_pixel(371,       400,        12'h8ab, "hint slash in UP/A");
     menu_sel = 1'b1;
-    check_pixel(234,       240,        12'h012, "arrow moves off START GAME");
-    check_pixel(250,       240,        12'h8ab, "START GAME grey when not selected");
-    check_pixel(234,       272,        12'hfff, "arrow on QUIT");
-    check_pixel(250,       272,        12'hfff, "QUIT white when selected");
+    check_pixel(229,       240,        12'h012, "arrow moves off START GAME");
+    check_pixel(245,       240,        12'h8ab, "START GAME grey when not selected");
+    check_pixel(277,       272,        12'hfff, "arrow on QUIT (x 275)");
+    check_pixel(293,       272,        12'hfff, "QUIT white when selected");
     paused = 1'b1;
-    check_pixel(250,       272,        12'hfff, "SW15 does not cover the menu");
+    check_pixel(293,       272,        12'hfff, "SW15 does not cover the menu");
+    // A7: QUIT screen: black, dim title, PRESS ANY KEY.
+    quit = 1'b1;
+    paused = 1'b0;
+    check_pixel(5,         5,          12'h000, "quit: black background");
+    check_pixel(170,       225,        12'h531, "quit: dim CHAOTETRIS title");
+    check_pixel(219,       272,        12'h345, "quit: PRESS ANY KEY starts at x 219");
+    check_pixel(315,       70,         12'h000, "quit: no T icon");
+    check_pixel(293,       272,        12'h000, "quit: no menu options");
+    quit = 1'b0;
+    paused = 1'b1;
 
     // Game over box (mockup 4.1): SCORE/HIGH, NEW RECORD, a gap, RESTART/MAIN MENU.
     game_state = `S_GAME_OVER;                     // game over wins over pause
@@ -503,33 +545,38 @@ module tb_vga_renderer;
     score_bcd = 24'h002400;
     high_bcd = 24'h003100;
     new_record = 1'b0;
-    check_pixel(200,       200,        12'hfc1, "GAME OVER box left border at x 200");
-    check_pixel(300,       112,        12'hfc1, "GAME OVER box top border at y 112");
-    check_pixel(300,       366,        12'hfc1, "GAME OVER box bottom border at y 366");
-    check_pixel(305,       375,        12'h013, "below the box the board shows normally");
+    // A3: box = board frame width (218..421), y 110..335: SCORE and HIGH on one
+    // line each with their numbers (no LINES), then RESTART / MAIN MENU; centred on 320.
+    lines = 8'd27;
+    check_pixel(218,       200,        12'hfc1, "GAME OVER box left border at x 218");
+    check_pixel(421,       200,        12'hfc1, "GAME OVER box right border at x 421");
+    check_pixel(300,       110,        12'hfc1, "GAME OVER box top border at y 110");
+    check_pixel(300,       335,        12'hfc1, "GAME OVER box bottom border at y 335");
+    check_pixel(305,       352,        12'h013, "below the box the board shows normally");
+    check_pixel(432,       128,        12'h8ab, "right HUD LINES not covered by the box");
     check_pixel(310,       185,        12'h045, "board under the box is dimmed");
-    check_pixel(260,       128,        12'hfc1, "GAME title");
-    check_pixel(260,       160,        12'hfc1, "OVER title on the second line");
-    check_pixel(226,       208,        12'hfff, "SCORE label white");
-    check_pixel(354,       208,        12'hfff, "SCORE digit 2 of 002400");
-    check_pixel(224,       232,        12'h8ab, "HIGH grey without a record");
-    check_pixel(352,       232,        12'h8ab, "HIGH digit 3 of 003100");
-    check_pixel(240,       256,        12'h012, "no NEW RECORD text without a record");
-    check_pixel(240,       290,        12'h012, "empty gap row before the options");
-    check_pixel(226,       304,        12'hfff, "arrow on RESTART");
-    check_pixel(240,       304,        12'hfff, "RESTART white when selected");
-    check_pixel(240,       328,        12'h8ab, "MAIN MENU grey when not selected");
-    check_pixel(226,       328,        12'h012, "no arrow on MAIN MENU");
+    check_pixel(266,       128,        12'hfc1, "GAME title starts at x 262");
+    check_pixel(266,       160,        12'hfc1, "OVER title on the second line");
+    check_pixel(229,       208,        12'h8ab, "SCORE label dim, starts at x 227");
+    check_pixel(357,       208,        12'hfff, "score 002400 digit 2 at x 355, same line");
+    // SCORE and HIGH share one 16 px column grid: labels at x 227, digits at x 323..
+    check_pixel(227,       232,        12'h8ab, "HIGH grey, label aligned with SCORE at x 227");
+    check_pixel(355,       232,        12'h8ab, "HIGH digit 3 of 003100 at x 355, under the score digit");
+    check_pixel(357,       208,        12'hfff, "score digit in the same column as the HIGH digit");
+    check_pixel(253,       272,        12'h012, "no LINES line in the box");
+    check_pixel(253,       280,        12'hfff, "arrow on RESTART (x 251)");
+    check_pixel(269,       280,        12'hfff, "RESTART white, starts at x 267");
+    check_pixel(251,       304,        12'h8ab, "MAIN MENU grey, starts at x 251");
+    check_pixel(237,       304,        12'h012, "no arrow on MAIN MENU");
     new_record = 1'b1;
     high_bcd = 24'h002400;
-    check_pixel(224,       232,        12'hfc1, "HIGH yellow on a new record");
-    check_pixel(354,       232,        12'hfc1, "HIGH digit 2 of 002400");
-    check_pixel(240,       256,        12'hfc1, "NEW RECORD in yellow");
+    check_pixel(243,       232,        12'hfc1, "NEW RECORD replaces HIGH, starts at x 243");
+    check_pixel(227,       232,        12'h012, "no HIGH text on a new record");
     menu_sel = 1'b1;
-    check_pixel(226,       304,        12'h012, "arrow moves off RESTART");
-    check_pixel(240,       304,        12'h8ab, "RESTART grey when not selected");
-    check_pixel(226,       328,        12'hfff, "arrow on MAIN MENU");
-    check_pixel(240,       328,        12'hfff, "MAIN MENU white when selected");
+    check_pixel(253,       280,        12'h012, "arrow moves off RESTART");
+    check_pixel(269,       280,        12'h8ab, "RESTART grey when not selected");
+    check_pixel(237,       304,        12'hfff, "arrow on MAIN MENU (x 235)");
+    check_pixel(251,       304,        12'hfff, "MAIN MENU white when selected");
     menu_sel = 1'b0;
     new_record = 1'b0;
     paused = 1'b0;

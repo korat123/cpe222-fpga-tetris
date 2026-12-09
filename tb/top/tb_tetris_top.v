@@ -34,7 +34,8 @@ module tb_tetris_top;
   integer trial;
   integer before_lc, before_ex, before_lk, before_bs;
 
-  tetris_top #(.GHOST_EN(FEAT), .CLEAR_ANIM_EN(FEAT), .CLEAR_STEP_CLKS(STEP)) dut (
+  tetris_top #(.GHOST_EN(FEAT), .CLEAR_ANIM_EN(FEAT), .CLEAR_STEP_CLKS(STEP),
+               .NO_CHARGE_CLKS(500)) dut (
     .CLK100MHZ(clk), .CPU_RESETN(reset_n), .BTNC(btn_c), .BTNU(btn_u),
     .BTNL(btn_l), .BTNR(btn_r), .BTND(btn_d), .SW(sw), .UART_TXD_IN(uart),
     .LED(led), .CA(ca), .CB(cb), .CC(cc), .CD(cd), .CE(ce), .CF(cf),
@@ -346,6 +347,10 @@ module tb_tetris_top;
     board_key(4);
     `CHECK(no_charge_count == before_count+1 && !dut.bomb_req, "zero-charge bomb reports one pulse")
     `CHECK(dut.board === 600'd0, "zero-charge bomb changes no cells")
+    // P5 #110: the pulse is held as a NO CHARGE message for NO_CHARGE_CLKS.
+    `CHECK(dut.u_vga_renderer.no_charge_show, "zero-charge use shows NO CHARGE")
+    cycles(520);
+    `CHECK(!dut.u_vga_renderer.no_charge_show, "NO CHARGE message ends after its time")
 
     // P5 ghost: the O (cells dy 0..1) on an empty board lands with its box top at 18.
     cycles(100);
@@ -478,8 +483,10 @@ module tb_tetris_top;
     // QUIT: blank everything, any key wakes up without starting
     board_key(3); board_key(2);
     cycles(20);
-    `CHECK(dut.quit && {red,green,blue} == 12'h000 && led == 16'h0000 && an == 8'hFF,
-           "QUIT blanks the screen, LEDs and 7-seg")
+    `CHECK(dut.quit && dut.u_vga_renderer.quit && led == 16'h0000 && an == 8'hFF,
+           "QUIT shows the QUIT screen; LEDs and 7-seg off")
+    `CHECK({red,green,blue} == 12'h000 || {red,green,blue} == 12'h531 || {red,green,blue} == 12'h345,
+           "QUIT screen uses only black and the dim title/hint colours")
     board_key(0);
     `CHECK(!dut.quit && dut.game_state == `S_START_MENU && dut.menu_sel == 1'b0,
            "any key wakes up to the menu without starting a game")
