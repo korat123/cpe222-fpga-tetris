@@ -2,7 +2,12 @@
 `default_nettype none
 `include "tetris_defs.vh"
 
-module tetris_top (
+module tetris_top #(
+  // Optional P5 features (AGENTS.md §1): 0 = off, the game behaves as without them.
+  parameter GHOST_EN        = 1,          // ghost piece (#58)
+  parameter CLEAR_ANIM_EN   = 1,          // line clear animation (#60)
+  parameter CLEAR_STEP_CLKS = 3_750_000   // clear animation: 8 steps = 0.3 s
+) (
   input  wire        CLK100MHZ,
   input  wire        CPU_RESETN,
   input  wire        BTNC,
@@ -301,10 +306,58 @@ module tetris_top (
     .bomb_active      (bomb_active)
   );
 
+  // ------------------------------------------------------------
+  // Optional P5 features (rtl/features/)
+  // ------------------------------------------------------------
+  // clear_anim holds start_clear while full rows play their animation.
+  wire        line_clear_start;
+  wire [19:0] anim_rows;
+  wire [2:0]  anim_step;
+  generate
+    if (CLEAR_ANIM_EN != 0) begin : g_clear_anim
+      clear_anim #(.STEP_CLKS(CLEAR_STEP_CLKS)) u_clear_anim (
+        .clk      (CLK100MHZ),
+        .rst      (rst),
+        .start_in (start_clear),
+        .board    (board),
+        .paused   (pause),
+        .start_out(line_clear_start),
+        .anim_rows(anim_rows),
+        .anim_step(anim_step)
+      );
+    end else begin : g_no_clear_anim
+      assign line_clear_start = start_clear;
+      assign anim_rows        = 20'd0;
+      assign anim_step        = 3'd0;
+    end
+  endgenerate
+
+  wire [4:0] ghost_y;
+  wire       ghost_valid;
+  generate
+    if (GHOST_EN != 0) begin : g_ghost
+      ghost_piece u_ghost_piece (
+        .clk        (CLK100MHZ),
+        .rst        (rst),
+        .piece_type (piece_type),
+        .piece_rot  (piece_rot),
+        .piece_x    (piece_x),
+        .piece_y    (piece_y),
+        .bomb_active(bomb_active),
+        .board      (board),
+        .ghost_y    (ghost_y),
+        .ghost_valid(ghost_valid)
+      );
+    end else begin : g_no_ghost
+      assign ghost_y     = 5'd0;
+      assign ghost_valid = 1'b0;
+    end
+  endgenerate
+
   line_clear u_line_clear (
     .clk          (CLK100MHZ),
     .rst          (rst),
-    .start        (start_clear),
+    .start        (line_clear_start),
     .board        (board),
     .busy         (),
     .done         (clear_done),
@@ -397,6 +450,10 @@ module tetris_top (
     .menu_sel        (menu_sel),
     .high_bcd        (high_bcd),
     .new_record      (new_record),
+    .ghost_y         (ghost_y),
+    .ghost_valid     (ghost_valid),
+    .anim_rows       (anim_rows),
+    .anim_step       (anim_step),
 
     .vga_r           (vga_r_c),
     .vga_g           (vga_g_c),

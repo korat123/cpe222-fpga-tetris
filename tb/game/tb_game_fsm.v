@@ -13,7 +13,15 @@ module tb_game_fsm;
   reg           pause = 0;
   reg           chaos_reverse = 0;
   reg           tick_fall = 0;
-  reg           collide = 0;
+  // collide mock: forced on, or (kick tests) on everywhere except one free
+  // position/rotation, so each SRS kick can be made the first that fits.
+  reg           collide_force = 0;
+  reg           kick_mock = 0;
+  reg  [4:0]    free_x = 0;
+  reg  [4:0]    free_y = 0;
+  reg  [1:0]    free_rot = 0;
+  wire          collide;
+  integer       kt, kr, kk, kdx, kdy;
   reg  [2:0]    new_type = `P_T;
   reg           bomb_req = 0;
   reg           clear_shift_req = 0;
@@ -87,6 +95,43 @@ module tb_game_fsm;
 
   always #5 clk = ~clk;
 
+  assign collide = collide_force ||
+                   (kick_mock && !(test_x == free_x && test_y == free_y && test_rot == free_rot));
+
+  // SRS clockwise kicks as printed on tetris.wiki (+y UP); kick k of the
+  // rotation from rot r. The tb negates y itself (our y grows down).
+  task wiki_kick;
+    input        is_i;
+    input [1:0]  r;
+    input integer k;
+    output integer dx;
+    output integer dy_up;
+    integer t;
+    begin
+      t = is_i*100 + r*10 + k;
+      dx = 0; dy_up = 0;
+      case (t)
+        1:   begin dx=-1; dy_up= 0; end   2:   begin dx=-1; dy_up= 1; end
+        3:   begin dx= 0; dy_up=-2; end   4:   begin dx=-1; dy_up=-2; end
+        11:  begin dx= 1; dy_up= 0; end   12:  begin dx= 1; dy_up=-1; end
+        13:  begin dx= 0; dy_up= 2; end   14:  begin dx= 1; dy_up= 2; end
+        21:  begin dx= 1; dy_up= 0; end   22:  begin dx= 1; dy_up= 1; end
+        23:  begin dx= 0; dy_up=-2; end   24:  begin dx= 1; dy_up=-2; end
+        31:  begin dx=-1; dy_up= 0; end   32:  begin dx=-1; dy_up=-1; end
+        33:  begin dx= 0; dy_up= 2; end   34:  begin dx=-1; dy_up= 2; end
+        101: begin dx=-2; dy_up= 0; end   102: begin dx= 1; dy_up= 0; end
+        103: begin dx=-2; dy_up=-1; end   104: begin dx= 1; dy_up= 2; end
+        111: begin dx=-1; dy_up= 0; end   112: begin dx= 2; dy_up= 0; end
+        113: begin dx=-1; dy_up= 2; end   114: begin dx= 2; dy_up=-1; end
+        121: begin dx= 2; dy_up= 0; end   122: begin dx=-1; dy_up= 0; end
+        123: begin dx= 2; dy_up= 1; end   124: begin dx=-1; dy_up=-2; end
+        131: begin dx= 1; dy_up= 0; end   132: begin dx=-2; dy_up= 0; end
+        133: begin dx= 1; dy_up=-2; end   134: begin dx=-2; dy_up= 1; end
+        default: begin dx=0; dy_up=0; end
+      endcase
+    end
+  endtask
+
   task cycle;
     begin
       @(posedge clk);
@@ -149,26 +194,67 @@ module tb_game_fsm;
     finish_check;
     chaos_reverse = 0;
     `CHECK(piece_x == 4'd3, "chaos reverses horizontal controls")
-    collide = 1;
+    collide_force = 1;
     @(negedge clk); move_right = 1;
     cycle;
     move_right = 0;
     finish_check;
     `CHECK(piece_x == 4'd3, "colliding move is cancelled")
-    collide = 0;
+    collide_force = 0;
 
     @(negedge clk); rotate = 1;
     cycle;
     rotate = 0;
     finish_check;
     `CHECK(piece_rot == 2'd1, "valid rotation advances orientation")
-    collide = 1;
+    collide_force = 1;
     @(negedge clk); rotate = 1;
     cycle;
     rotate = 0;
     finish_check;
-    `CHECK(piece_rot == 2'd1, "colliding rotation is cancelled")
-    collide = 0;
+    repeat (4) finish_check;           // kicks 1-4 are tried, 2 clocks each
+    `CHECK(piece_rot == 2'd1 && piece_x == 5'd3 && piece_y == 5'd0 && dut.kick_q == 3'd4,
+           "rotation colliding at all 5 SRS kicks is cancelled")
+    collide_force = 0;
+
+    // SRS wall kicks (P5): for every piece class, start rotation and kick,
+    // only the kicked position is free; the rotation must land exactly there.
+    kick_mock = 1;
+    for (kt = 0; kt < 2; kt = kt + 1)
+      for (kr = 0; kr < 4; kr = kr + 1)
+        for (kk = 0; kk < 5; kk = kk + 1) begin
+          wiki_kick(kt[0], kr[1:0], kk, kdx, kdy);
+          dut.piece_type_q = kt ? `P_I : ((kr[0]) ? `P_J : `P_T);
+          dut.piece_rot_q  = kr[1:0];
+          dut.piece_x_q    = 5'd4;
+          dut.piece_y_q    = 5'd8;
+          free_x   = 5'd4 + kdx;
+          free_y   = 5'd8 - kdy;
+          free_rot = kr[1:0] + 2'd1;
+          cycle;
+          @(negedge clk); rotate = 1;
+          cycle;
+          rotate = 0;
+          repeat (6) finish_check;
+          `CHECK(piece_rot == free_rot && piece_x == free_x && piece_y == free_y,
+                 "SRS kick lands on the first free kick position")
+          if (!(piece_rot == free_rot && piece_x == free_x && piece_y == free_y))
+            $display("  kick I=%0d from rot %0d test %0d: got rot %0d (%0d,%0d)",
+                     kt, kr, kk, piece_rot, piece_x, piece_y);
+        end
+    // A free position that is not one of the 5 kicks: rotation cancelled.
+    dut.piece_type_q = `P_T; dut.piece_rot_q = 2'd0;
+    dut.piece_x_q = 5'd4; dut.piece_y_q = 5'd8;
+    free_x = 5'd6; free_y = 5'd8; free_rot = 2'd1;
+    cycle;
+    @(negedge clk); rotate = 1; cycle; rotate = 0;
+    repeat (6) finish_check;
+    `CHECK(piece_rot == 2'd0 && piece_x == 5'd4 && piece_y == 5'd8, "no free kick: rotation cancelled, piece stays")
+    // Back to the T at the spawn point (rot 1) for the tests below.
+    kick_mock = 0;
+    dut.piece_type_q = `P_T; dut.piece_rot_q = 2'd1;
+    dut.piece_x_q = 5'd3; dut.piece_y_q = 5'd0;
+    cycle;
 
     @(negedge clk); tick_fall = 1;
     cycle;
@@ -182,9 +268,9 @@ module tb_game_fsm;
     cycle;
     move_left = 0;
     `CHECK(test_x == 5'd2 && piece_x == 4'd3, "move request is captured into test_x")
-    collide = 1;
+    collide_force = 1;
     finish_check;
-    collide = 0;
+    collide_force = 0;
     `CHECK(piece_x == 4'd3, "move uses collide from the registered test position")
 
     // Board test 2026-12-08: the box x is signed. A legal left move from
@@ -200,12 +286,12 @@ module tb_game_fsm;
     cycle;
 
     // A blocked fall enters LOCK, which writes exactly four active cells.
-    collide = 1;
+    collide_force = 1;
     @(negedge clk); tick_fall = 1;
     cycle;
     tick_fall = 0;
     finish_check;
-    collide = 0;
+    collide_force = 0;
     `CHECK(game_state == `S_LOCK, "blocked fall enters lock")
     for (i = 0; i < 4; i = i + 1) begin
       @(negedge clk);
@@ -224,7 +310,7 @@ module tb_game_fsm;
     cycle;
     clear_done = 0;
     `CHECK(game_state == `S_SPAWN, "clear completion returns to spawn")
-    collide = 1;
+    collide_force = 1;
     cycle;
     cycle;
     cycle;
@@ -232,7 +318,7 @@ module tb_game_fsm;
     `CHECK(game_state == `S_GAME_OVER && !playing, "blocked spawn enters game over")
 
     // Reset works from game over; bomb requests are ignored while paused.
-    collide = 0;
+    collide_force = 0;
     rst = 1;
     cycle;
     rst = 0;
@@ -276,7 +362,7 @@ module tb_game_fsm;
       board[(4*10+4)*3 +: 3] = `P_J;   // inside the blast
       board[(4*10+6)*3 +: 3] = `P_L;   // inside the blast
       board[(5*10+5)*3 +: 3] = `P_I;   // below the blast: must stay
-      @(negedge clk); tick_fall = 1; collide = 1; cycle; tick_fall = 0; finish_check; collide = 0;
+      @(negedge clk); tick_fall = 1; collide_force = 1; cycle; tick_fall = 0; finish_check; collide_force = 0;
       `CHECK(game_state == `S_BOMB && !bomb_active, "landing bomb explodes")
       `CHECK(!piece_locked, "a bomb never locks into the board")
       removed_count = 0; writes = 0; bad = 0;
@@ -304,7 +390,7 @@ module tb_game_fsm;
       // Floor + left wall: bomb at (0,19) -> blast clipped to columns 0-1, rows 18-19.
       @(negedge clk); bomb_req = 1; cycle; bomb_req = 0;
       @(negedge clk); dut.piece_x_q = 5'd0; dut.piece_y_q = 5'd19;
-      @(negedge clk); tick_fall = 1; collide = 1; cycle; tick_fall = 0; finish_check; collide = 0;
+      @(negedge clk); tick_fall = 1; collide_force = 1; cycle; tick_fall = 0; finish_check; collide_force = 0;
       `CHECK(game_state == `S_BOMB, "bomb on the floor explodes")
       writes = 0; bad = 0;
       for (i = 0; i < 9; i = i + 1) begin
@@ -317,9 +403,9 @@ module tb_game_fsm;
       end
       `CHECK(writes == 4 && bad == 0, "corner blast skips cells outside the board")
       // Spawn point blocked after the blast -> game over.
-      @(negedge clk); clear_done = 1; cycle; clear_done = 0; collide = 1;
+      @(negedge clk); clear_done = 1; cycle; clear_done = 0; collide_force = 1;
       repeat (4) cycle;
-      collide = 0;
+      collide_force = 0;
       `CHECK(game_state == `S_GAME_OVER, "blocked respawn after a bomb ends the game")
 
       // Vertical I (rot 1) does not cover box cell (1,1): use (2,1) instead.

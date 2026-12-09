@@ -48,6 +48,10 @@ module vga_renderer #(
   input  wire          menu_sel,      // menu_control: 0 = upper option, 1 = lower option
   input  wire [23:0]   high_bcd,      // menu_control: best score (BCD)
   input  wire          new_record,    // menu_control: this game beat the high score
+  input  wire [4:0]    ghost_y,       // ghost_piece: landing box top (P5 #58)
+  input  wire          ghost_valid,   // ghost_piece: 1 = draw the ghost
+  input  wire [19:0]   anim_rows,     // clear_anim: bit y = row y is vanishing (P5 #60)
+  input  wire [2:0]    anim_step,     // clear_anim: 0-7
   output wire [3:0]    vga_r,
   output wire [3:0]    vga_g,
   output wire [3:0]    vga_b
@@ -493,6 +497,31 @@ module vga_renderer #(
           active_hit = 1'b1;
   end
 
+  // Ghost piece (P5 #58, mockup p5-A): the falling piece's cells at ghost_y,
+  // or for a bomb the 3x3 it would clear: game_fsm centres the blast on the
+  // cell below where the bomb stops (ghost_y + 1), or on row 19 at the floor.
+  wire       ghost_on = ghost_valid && (game_state == `S_FALL);
+  wire [5:0] gdy = {1'b0, s1_row} - {1'b0, ghost_y};
+  reg ghost_hit;
+  integer gi;
+  always @* begin
+    ghost_hit = 1'b0;
+    if (ghost_on && !bomb_active && piece_type != `P_EMPTY && adx[5:2] == 4'd0 && gdy[5:2] == 4'd0)
+      for (gi = 0; gi < 4; gi = gi + 1)
+        if (active_cells[4*gi+2 +: 2] == adx[1:0] && active_cells[4*gi +: 2] == gdy[1:0])
+          ghost_hit = 1'b1;
+  end
+  wire [4:0] gbx = {1'b0, s1_col} - {1'b0, piece_x[3:0]} + 5'd1;   // 0..2 = inside
+  wire [5:0] gby = gdy + {5'd0, ghost_y == 5'd19};                 // 0..2 = inside
+  wire ghost_bomb = ghost_on && bomb_active && (gbx <= 5'd2) && (gby <= 6'd2);
+  // 2 px outline: offsets 1-2 and 17-18 (0 and 19 are the cell gap).
+  wire ghost_edge = (s1_ox <= 5'd2) || (s1_ox >= 5'd17) || (s1_oy <= 5'd2) || (s1_oy >= 5'd17);
+
+  // Line clear animation (P5 #60, mockup p5-B): ring 0 = columns 4,5 ...
+  // ring 4 = columns 0,9; at step k the rings below k are already gone.
+  wire [3:0] wipe_ring = (s1_col <= 4'd4) ? 4'd4 - s1_col : s1_col - 4'd5;
+  wire       wipe_hit  = (s1_row < 5'd20) && anim_rows[s1_row] && (wipe_ring < {1'b0, anim_step});
+
   // Snow flake: xor-shift hash of the tile; 1 tile in 8 holds a flake.
   wire [13:0] sh0 = {s1_scy, s1_scx} ^ 14'h2a5b;
   wire [13:0] sh1 = sh0 ^ {sh0[8:0], 5'd0};
@@ -741,6 +770,7 @@ module vga_renderer #(
   reg [29:0] s2_rowc;
   reg [3:0]  s2_col;
   reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash, s2_icon;
+  reg        s2_ghost, s2_gbomb, s2_wipe;
   reg [11:0] s2_bcol;
   reg [2:0]  s2_band;
   reg        s2_snow, s2_snow_w;
@@ -769,6 +799,9 @@ module vga_renderer #(
     s2_snow_w <= sh[12];
     s2_frost  <= s1_frost;
     s2_flash  <= flash_hit;
+    s2_ghost  <= ghost_hit && ghost_edge;
+    s2_gbomb  <= ghost_bomb && ghost_edge;
+    s2_wipe   <= wipe_hit;
     s2_nhit   <= next_hit;
     s2_ch     <= ch;
     s2_csel   <= csel;
@@ -800,6 +833,7 @@ module vga_renderer #(
   reg [2:0]  s3_cell;
   reg [3:0]  s3_csel;
   reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash, s3_icon;
+  reg        s3_ghost, s3_gbomb, s3_wipe;
   reg [11:0] s3_bcol;
   reg [2:0]  s3_band;
   reg        s3_snow, s3_snow_w;
@@ -825,6 +859,9 @@ module vga_renderer #(
     s3_snow_w <= s2_snow_w;
     s3_frost  <= s2_frost;
     s3_flash  <= s2_flash;
+    s3_ghost  <= s2_ghost;
+    s3_gbomb  <= s2_gbomb;
+    s3_wipe   <= s2_wipe;
     s3_nhit   <= s2_nhit;
     s3_otext  <= s2_otext;
     s3_text   <= text_on;
@@ -854,7 +891,10 @@ module vga_renderer #(
       base_color = s3_gap ? line_c :
                    s3_bomb ? s3_bcol :
                    s3_active ? piece_color(piece_type) :
+                   s3_wipe ? empty_c :
+                   s3_gbomb ? 12'hf22 :
                    (s3_cell != 3'd0) ? piece_color(s3_cell) :
+                   s3_ghost ? piece_color(piece_type) :
                    (freeze_active && s3_snow) ? snow_c : empty_c;
     else if (s3_frame)
       base_color = border_c;

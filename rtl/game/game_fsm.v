@@ -69,6 +69,9 @@ module game_fsm (
   reg [1:0] chk_q;
   reg [1:0] act_q;
   reg collide_q;
+  // SRS wall kicks (P5, 2026-12-09): a clockwise rotation that collides is
+  // retried at up to 4 more offsets (kick 1-4) before it is cancelled.
+  reg [2:0] kick_q;
 
   localparam ACT_ROT   = 2'd0;
   localparam ACT_LEFT  = 2'd1;
@@ -116,6 +119,60 @@ module game_fsm (
   assign bomb_done       = bomb_done_q;
   assign lfsr_step       = lfsr_step_q;
   assign bomb_active     = bomb_mode_q;
+
+  // SRS clockwise kick offsets, from tetris.wiki "Super_Rotation_System"
+  // (Guideline tables) with y negated because our y grows down.
+  // Returns {dx[2:0], dy[2:0]}, both two's complement (-2..+2).
+  function [5:0] kick_off;
+    input       is_i;
+    input [1:0] from_rot;
+    input [2:0] idx;
+    begin
+      kick_off = 6'b000_000;
+      case ({is_i, from_rot, idx})
+        // J L S T Z
+        {1'b0, 2'd0, 3'd1}: kick_off = {3'b111, 3'b000};   // (-1, 0)
+        {1'b0, 2'd0, 3'd2}: kick_off = {3'b111, 3'b111};   // (-1,-1)
+        {1'b0, 2'd0, 3'd3}: kick_off = {3'b000, 3'b010};   // ( 0,+2)
+        {1'b0, 2'd0, 3'd4}: kick_off = {3'b111, 3'b010};   // (-1,+2)
+        {1'b0, 2'd1, 3'd1}: kick_off = {3'b001, 3'b000};   // (+1, 0)
+        {1'b0, 2'd1, 3'd2}: kick_off = {3'b001, 3'b001};   // (+1,+1)
+        {1'b0, 2'd1, 3'd3}: kick_off = {3'b000, 3'b110};   // ( 0,-2)
+        {1'b0, 2'd1, 3'd4}: kick_off = {3'b001, 3'b110};   // (+1,-2)
+        {1'b0, 2'd2, 3'd1}: kick_off = {3'b001, 3'b000};   // (+1, 0)
+        {1'b0, 2'd2, 3'd2}: kick_off = {3'b001, 3'b111};   // (+1,-1)
+        {1'b0, 2'd2, 3'd3}: kick_off = {3'b000, 3'b010};   // ( 0,+2)
+        {1'b0, 2'd2, 3'd4}: kick_off = {3'b001, 3'b010};   // (+1,+2)
+        {1'b0, 2'd3, 3'd1}: kick_off = {3'b111, 3'b000};   // (-1, 0)
+        {1'b0, 2'd3, 3'd2}: kick_off = {3'b111, 3'b001};   // (-1,+1)
+        {1'b0, 2'd3, 3'd3}: kick_off = {3'b000, 3'b110};   // ( 0,-2)
+        {1'b0, 2'd3, 3'd4}: kick_off = {3'b111, 3'b110};   // (-1,-2)
+        // I
+        {1'b1, 2'd0, 3'd1}: kick_off = {3'b110, 3'b000};   // (-2, 0)
+        {1'b1, 2'd0, 3'd2}: kick_off = {3'b001, 3'b000};   // (+1, 0)
+        {1'b1, 2'd0, 3'd3}: kick_off = {3'b110, 3'b001};   // (-2,+1)
+        {1'b1, 2'd0, 3'd4}: kick_off = {3'b001, 3'b110};   // (+1,-2)
+        {1'b1, 2'd1, 3'd1}: kick_off = {3'b111, 3'b000};   // (-1, 0)
+        {1'b1, 2'd1, 3'd2}: kick_off = {3'b010, 3'b000};   // (+2, 0)
+        {1'b1, 2'd1, 3'd3}: kick_off = {3'b111, 3'b110};   // (-1,-2)
+        {1'b1, 2'd1, 3'd4}: kick_off = {3'b010, 3'b001};   // (+2,+1)
+        {1'b1, 2'd2, 3'd1}: kick_off = {3'b010, 3'b000};   // (+2, 0)
+        {1'b1, 2'd2, 3'd2}: kick_off = {3'b111, 3'b000};   // (-1, 0)
+        {1'b1, 2'd2, 3'd3}: kick_off = {3'b010, 3'b111};   // (+2,-1)
+        {1'b1, 2'd2, 3'd4}: kick_off = {3'b111, 3'b010};   // (-1,+2)
+        {1'b1, 2'd3, 3'd1}: kick_off = {3'b001, 3'b000};   // (+1, 0)
+        {1'b1, 2'd3, 3'd2}: kick_off = {3'b110, 3'b000};   // (-2, 0)
+        {1'b1, 2'd3, 3'd3}: kick_off = {3'b001, 3'b010};   // (+1,+2)
+        {1'b1, 2'd3, 3'd4}: kick_off = {3'b110, 3'b111};   // (-2,-1)
+        default:            kick_off = 6'b000_000;          // kick 0 = (0,0)
+      endcase
+    end
+  endfunction
+
+  wire [2:0] kick_next = kick_q + 3'd1;
+  wire [5:0] kick_nxt_off = kick_off(piece_type_q == `P_I, piece_rot_q, kick_next);
+  wire [4:0] kick_dx = {{2{kick_nxt_off[5]}}, kick_nxt_off[5:3]};
+  wire [4:0] kick_dy = {{2{kick_nxt_off[2]}}, kick_nxt_off[2:0]};
 
   function [2:0] legal_piece_type;
     input [2:0] value;
@@ -195,6 +252,7 @@ module game_fsm (
       chk_q <= 2'd0;
       act_q <= ACT_ROT;
       collide_q <= 1'b0;
+      kick_q <= 3'd0;
       test_x <= 5'd3;
       test_y <= 5'd0;
       test_rot <= 2'd0;
@@ -278,8 +336,17 @@ module game_fsm (
             chk_q <= 2'd0;
             case (act_q)
               ACT_ROT: begin
-                if (!collide_q)
+                if (!collide_q) begin
                   piece_rot_q <= test_rot;
+                  piece_x_q <= test_x;
+                  piece_y_q <= test_y;
+                end else if (kick_q != 3'd4) begin
+                  // Try the next SRS kick from the original position.
+                  kick_q <= kick_next;
+                  test_x <= piece_x_q + kick_dx;
+                  test_y <= piece_y_q + kick_dy;
+                  chk_q <= 2'd1;
+                end
               end
               ACT_LEFT, ACT_RIGHT: begin
                 if (!collide_q)
@@ -310,6 +377,9 @@ module game_fsm (
             end else if (rotate && !bomb_mode_q) begin
               act_q <= ACT_ROT;
               test_rot <= piece_rot_q + 2'd1;
+              test_x <= piece_x_q;                // kick 0 = (0, 0)
+              test_y <= piece_y_q;
+              kick_q <= 3'd0;
               chk_q <= 2'd1;
             end else if (move_left_eff && !move_right_eff) begin
               act_q <= ACT_LEFT;

@@ -33,7 +33,10 @@ flowchart LR
   BM -->|board 600 bits| TE
   BM --> LC[line_clear]
   BM --> VR
-  FSM -->|start_clear| LC -->|shift_req, done| FSM
+  FSM -->|start_clear| CA[clear_anim, P5] -->|start| LC
+  LC -->|shift_req, done| FSM
+  BM --> GH[ghost_piece, P5] -->|ghost_y| VR
+  CA -->|anim_rows, anim_step| VR
   LC -->|done, lines_cleared| SC[score_combo]
   LC -->|done, lines_cleared| PU
   FSM -->|piece_locked| SC
@@ -56,6 +59,8 @@ timers ─ tick_pixel → vga_sync → vga_renderer → VGA
        ─ tick_fall, tick_second → game_fsm, chaos_controller, powerup_controller
 game_fsm ⇄ tetromino + collision (test position)        lfsr → game_fsm (new piece), chaos_controller (rand_bits)
 game_fsm → board_memory (board_we / board_shift_en)     line_clear ⇄ game_fsm (start_clear / shift_req / done)
+optional P5 (rtl/features/, off by tetris_top parameters): game_fsm.start_clear → clear_anim → line_clear.start
+                (full rows vanish for 0.3 s first) · ghost_piece (piece + board → ghost_y) → vga_renderer
 line_clear.done → score_combo → seven_segment, vga_renderer, timers (level)
                 → powerup_controller (charges)
 chaos_controller → game_fsm (chaos_reverse), timers (chaos_fast), vga_renderer
