@@ -193,6 +193,69 @@ module tb_vga_renderer;
     .vga_b(bg_b)
   );
 
+  // Third renderer with the line-clear burst (#60 round 2).
+  wire [3:0] bu_r, bu_g, bu_b;
+  vga_renderer #(.FLASH_CLKS(40), .MENU_BG_EN(0), .CLEAR_BURST(1)) dut_bu (
+    .clk(clk),
+    .rst(rst),
+    .pixel_x(pixel_x),
+    .pixel_y(pixel_y),
+    .video_on(video_on),
+    .board(board),
+
+    .piece_type(piece_type),
+    .next_type(next_type),
+    .piece_rot(piece_rot),
+    .piece_x(piece_x),
+    .piece_y(piece_y),
+
+    .score_bcd(score_bcd),
+    .level(level),
+    .lines(lines),
+    .combo(combo),
+    .game_state(game_state),
+
+    .charges(charges),
+    .select_level(select_level),
+    .freeze_active(freeze_active),
+    .freeze_remaining(freeze_remaining),
+    .chaos_reverse(chaos_reverse),
+    .chaos_fast(chaos_fast),
+    .chaos_countdown(chaos_countdown),
+    .chaos_remaining(chaos_remaining),
+    .paused(paused),
+    .bomb_active(bomb_active),
+    .bomb_blast(bomb_blast),
+    .menu_sel(menu_sel),
+    .banner_on(banner_on),
+    .banner_big(banner_big),
+    .banner_pts(banner_pts),
+    .banner_combo(banner_combo),
+    .banner_level(banner_level),
+    .settings(settings),
+    .set_row(set_row),
+    .set_level(set_level),
+    .set_bag(set_bag),
+    .set_chaos(set_chaos),
+    .set_ghost(set_ghost),
+    .set_demo(set_demo),
+    .set_sfx(set_sfx),
+    .set_music(set_music),
+    .set_cb(set_cb),
+    .high_bcd(high_bcd),
+    .new_record(new_record),
+    .ghost_y(ghost_y),
+    .ghost_valid(ghost_valid),
+    .anim_rows(anim_rows),
+    .anim_step(anim_step),
+    .no_charge_show(no_charge_show),
+    .quit(quit),
+
+    .vga_r(bu_r),
+    .vga_g(bu_g),
+    .vga_b(bu_b)
+  );
+
   always #5 clk = ~clk;
 
   reg [11:0] pc;
@@ -203,7 +266,7 @@ module tb_vga_renderer;
     begin
       pixel_x = x;
       pixel_y = y;
-      repeat (4) @(posedge clk);
+      repeat (5) @(posedge clk);
       #1;
       pc = {vga_r, vga_g, vga_b};
     end
@@ -217,11 +280,39 @@ module tb_vga_renderer;
     begin
       pixel_x = x;
       pixel_y = y;
-      // v5 renderer is a 3-stage pipeline with a registered output; pixel
-      // coordinates hold for 4 clocks on the board, so wait 4 clocks here.
-      repeat (4) @(posedge clk);
+      // The renderer has a 5-clock latency (S0 shake register + 4 stages); pixel
+      // coordinates hold for 4 clocks on the board, so wait 5 clocks here.
+      repeat (5) @(posedge clk);
       #1;
       `CHECK({vga_r, vga_g, vga_b} === expected, message)
+    end
+  endtask
+
+  task check_bu;
+    input integer x;
+    input integer y;
+    input [11:0] expected;
+    input [8*80-1:0] message;
+    begin
+      pixel_x = x;
+      pixel_y = y;
+      repeat (5) @(posedge clk);
+      #1;
+      `CHECK({bu_r, bu_g, bu_b} === expected, message)
+      if ({bu_r, bu_g, bu_b} !== expected) $display("  %0s: got %h", message, {bu_r, bu_g, bu_b});
+    end
+  endtask
+  integer bu_n2, bu_n7, bx_i, by_i;
+  task count_sparks;
+    output integer n;
+    begin
+      n = 0;
+      for (by_i = 0; by_i < 5; by_i = by_i + 1)
+        for (bx_i = 0; bx_i < 50; bx_i = bx_i + 1) begin
+          pixel_x = 220 + bx_i*4 + 1; pixel_y = 430 + by_i*4 + 1;
+          repeat (5) @(posedge clk); #1;
+          if ({bu_r, bu_g, bu_b} == 12'hfff || {bu_r, bu_g, bu_b} == 12'hfc1) n = n + 1;
+        end
     end
   endtask
 
@@ -1056,6 +1147,45 @@ module tb_vga_renderer;
     check_pixel(300 + 10, 430 + 10, 12'hfc1, "no animation: the full row is drawn");
     board = 600'd0;
     game_state = `S_FALL;
+
+    // --------------------------------------------------
+    // #60 round 2 burst (dut_bu, CLEAR_BURST=1): the rows are already gone; the effect plays
+    // on the screen rows in anim_rows: white at steps 0-1, sparkles after; frame glow for 2+
+    // lines; screen shake (4 px for 4 lines) that stops while paused.
+    // --------------------------------------------------
+    board = 600'd0;
+    board[(18*10 + 4)*3 +: 3] = 3'd2;
+    anim_rows = 20'h80000; anim_step = 3'd0;
+    check_bu(300 + 10, 430 + 10, 12'hfff, "burst step 0: the row is white");
+    check_bu(300 + 19, 430 + 10, 12'hfff, "burst step 0: the grid gap is white too");
+    check_bu(300 + 10, 410 + 10, 12'hfc1, "burst: a row that is not in anim_rows keeps its block");
+    paused = 1;
+    check_bu(218, 100, 12'h79b, "burst, 1 line: no frame glow");
+    anim_step = 3'd2; count_sparks(bu_n2);
+    anim_step = 3'd7; count_sparks(bu_n7);
+    `CHECK(bu_n2 > 150 && bu_n7 < bu_n2 / 4 && bu_n7 > 0, "burst: sparkles thin out from step 2 to step 7")
+    $display("  sparkles: step 2 = %0d / 250, step 7 = %0d / 250", bu_n2, bu_n7);
+    anim_rows = 20'h30000; anim_step = 3'd0;
+    check_bu(218, 100, 12'h2de, "burst, 2 lines: cyan frame glow");
+    anim_rows = 20'hf0000;
+    check_bu(218, 100, 12'hfc1, "burst, TETRIS: gold frame glow");
+    check_bu(222, 100, 12'h013, "paused: no screen shake");
+    anim_step = 3'd6;
+    check_bu(218, 100, 12'h79b, "burst: the glow ends at step 6");
+    paused = 0;
+    anim_step = 3'd0;
+    check_bu(222, 100, 12'hfc1, "TETRIS step 0: the picture moves 4 px right");
+    check_bu(218, 100, 12'h012, "TETRIS step 0: background left of the moved frame");
+    anim_step = 3'd1;
+    check_bu(214, 100, 12'hfc1, "TETRIS step 1: the picture moves 4 px left");
+    anim_rows = 20'h80000; anim_step = 3'd0;
+    repeat (2) @(posedge clk);                    // the line count is registered
+    check_bu(219, 100, 12'h79b, "1 line step 0: 1 px shake");
+    check_bu(220, 100, 12'h79b, "1 line step 0: the frame edge moves 1 px right");
+    anim_rows = 20'd0;
+    check_bu(218, 100, 12'h79b, "no burst: frame in place");
+    `CHECK({vga_r, vga_g, vga_b} !== 12'hxxx, "main dut still drives RGB")
+    board = 600'd0;
 
     `TB_FINISH("tb_vga_renderer")
   end

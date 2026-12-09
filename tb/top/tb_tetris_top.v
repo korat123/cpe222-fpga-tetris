@@ -223,8 +223,10 @@ module tb_tetris_top;
       @(negedge clk); dut.u_board_memory.board_q=fixture; btn_d=1;
       before_lc = lc_events;
       await_clear;
-      `CHECK(saw_anim == (FEAT != 0), "full rows play the clear animation only when CLEAR_ANIM_EN")
-      if (FEAT != 0) `CHECK(anim_clks >= 8*STEP - 8, "line_clear waits for the whole animation")
+      `CHECK(saw_anim == (FEAT != 0), "full rows play the clear effect only when CLEAR_ANIM_EN")
+      // #60 round 2 burst: line_clear starts at once; the effect goes on after the clear.
+      if (FEAT != 0) `CHECK(anim_clks <= 2, "burst: line_clear does not wait for the effect")
+      if (FEAT != 0) `CHECK(dut.anim_rows != 20'd0, "burst: the effect still plays after the clear")
       `CHECK(dut.board === expected, "one-to-four clears compact exact expected cells")
       cycles(400);
       `CHECK(lc_events == before_lc + 1, "line clear sends one sound event to the laptop")
