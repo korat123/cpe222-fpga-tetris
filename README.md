@@ -39,14 +39,14 @@ Ownership is the default; tasks can be taken over openly (see [CONTRIBUTING.md](
 
 ## Controls
 Main input: laptop keyboard / game controller through the host bridge — see [docs/input-controller.md](docs/input-controller.md)
-(←/→ move · ↑ rotate · ↓ soft drop · B bomb · F freeze).
+(←/→ move · ↑ rotate · ↓ soft drop · B bomb · F freeze; menus: ↑/↓ move, Enter/Space/A select).
 
 | Board control | Action |
 |---|---|
 | BTNL / BTNR | move left / right (backup) |
-| BTNU | rotate (backup) |
-| BTND | soft drop (backup) |
-| BTNC | tap = swap BOMB/FREEZE, hold 0.4 s = use the selected power-up (backup) |
+| BTNU | rotate (backup); menus: move up |
+| BTND | soft drop (backup); menus: move down |
+| BTNC | tap = swap BOMB/FREEZE (menus: select), hold 0.4 s = use the selected power-up (backup) |
 | SW0 | back to the main menu (keeps the high score; CPU_RESET clears it) |
 | SW2 | demo timer (short chaos/freeze timers) |
 | SW15 | pause (ON = paused) |

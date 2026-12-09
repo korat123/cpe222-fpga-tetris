@@ -6,11 +6,13 @@
 //   input           rst          sync, active-high
 //   input  [7:0]    rx_data      from uart_rx
 //   input           rx_valid     1-cycle pulse from uart_rx
-//   output [5:0]    host_keys    level {FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}; 0 after reset/timeout
+//   output [6:0]    host_keys    level {UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}; 0 after reset/timeout
 //   output          link_ok      level: 1 = valid byte (header 10) within TIMEOUT_CLKS
 //
-// A byte is valid only if bits [7:6] = 2'b10. Invalid bytes are dropped and do NOT restart the
-// timeout, so a crashed bridge or a pulled cable releases every key within TIMEOUT_CLKS.
+// Key byte: bits [7:6] = 2'b10, six keys. Extra-key byte (#113): bits [7:6] = 2'b11, bit 0 = UP
+// (bits 5..1 reserved). Each byte type changes only its own keys. Only key bytes keep the link
+// up; other bytes do NOT restart the timeout, so a crashed bridge or a pulled cable releases
+// every key (UP too) within TIMEOUT_CLKS.
 `default_nettype none
 
 module host_input #(
@@ -20,7 +22,7 @@ module host_input #(
   input  wire          rst,
   input  wire [7:0]    rx_data,
   input  wire          rx_valid,
-  output wire [5:0]    host_keys,
+  output wire [6:0]    host_keys,
   output wire          link_ok
 );
 
@@ -36,10 +38,12 @@ module host_input #(
   localparam [TW-1:0] LAST = TIMEOUT_CLKS - 1;
 
   reg [5:0]    keys_q;
+  reg          up_q;
   reg          link_q;
   reg [TW-1:0] timer_q;
 
   wire good_byte = rx_valid && (rx_data[7:6] == 2'b10);
+  wire ext_byte  = rx_valid && (rx_data[7:6] == 2'b11);
 
   always @(posedge clk) begin
     if (rst) begin
@@ -58,9 +62,14 @@ module host_input #(
         timer_q <= timer_q + 1'b1;
       end
     end
+    // Extra-key byte: its own register; released with the others on timeout/reset.
+    if (rst || (link_q && !good_byte && timer_q == LAST))
+      up_q <= 1'b0;
+    else if (ext_byte)
+      up_q <= rx_data[0];
   end
 
-  assign host_keys = keys_q;
+  assign host_keys = {up_q, keys_q};
   assign link_ok   = link_q;
 
 endmodule

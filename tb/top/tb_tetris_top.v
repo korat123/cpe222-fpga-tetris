@@ -50,6 +50,7 @@ module tb_tetris_top;
   wire       mon_valid, mon_err;
   integer    lc_events = 0, ex_events = 0, lk_events = 0, bs_events = 0, pz_events = 0, rs_events = 0, mv_events = 0, sl_events = 0;
   reg  [7:0] last_flags = 8'h00;
+  reg  [7:0] last_sound = 8'h00;   // #113 status byte 10 + {000, SOUND}
   reg  [2:0] last_clear_arg = 3'd0;
   uart_rx #(.CLKS_PER_BIT(8)) u_status_monitor (
     .clk(clk), .rst(!reset_n), .rx(uart_out), .rx_data(mon_data), .rx_valid(mon_valid), .rx_error(mon_err)
@@ -66,6 +67,7 @@ module tb_tetris_top;
       if (mon_data == 8'b00_111_010) mv_events = mv_events + 1;
       if (mon_data == 8'b00_111_011) sl_events = sl_events + 1;
       if (mon_data[7:6] == 2'b01) last_flags = mon_data;
+      if (mon_data[7:6] == 2'b10) last_sound = mon_data;
     end
   defparam dut.u_uart_tx.CLKS_PER_BIT = 8;
   defparam dut.u_host_status.PERIOD_CLKS = 2000;
@@ -129,6 +131,13 @@ module tb_tetris_top;
       @(negedge clk); uart=1; cycles(12);
     end
   endtask
+  // #113: a short BTNC press (released before HOLD_CLKS) = confirm, the board's menu select.
+  task board_tap;
+    begin
+      @(negedge clk); btn_c=1; cycles(5);
+      @(negedge clk); btn_c=0; cycles(12);
+    end
+  endtask
   task host_key;
     input [5:0] keys;
     begin host_byte({2'b10,keys}); host_byte(8'h80); end
@@ -146,8 +155,8 @@ module tb_tetris_top;
       // Board test 2026-12-09 (#103): the menu shows no active or next piece.
       `CHECK(dut.piece_type == 3'd0 && dut.next_type == 3'd0,
              "start menu shows an empty board (no active or next piece)")
-      board_key(2);
-      `CHECK(dut.game_state == `S_FALL && dut.playing, "board rotate starts game")
+      host_key(6'b000100);                       // Enter / A: ROTATE without UP selects
+      `CHECK(dut.game_state == `S_FALL && dut.playing, "host select starts game")
     end
   endtask
   reg saw_anim;
@@ -464,7 +473,7 @@ module tb_tetris_top;
     `CHECK(dut.high_bcd == 24'h001234 && dut.new_record && dut.menu_sel == 1'b0,
            "game over records the high score, NEW RECORD, RESTART highlighted")
     before_lk = sl_events;
-    board_key(2);                                        // RESTART
+    board_tap;                                           // RESTART (BTNC tap, #113)
     cycles(50);
     `CHECK(dut.game_state == `S_FALL && dut.playing && dut.score_bcd == 24'd0,
            "RESTART starts a fresh game at once")
@@ -483,13 +492,19 @@ module tb_tetris_top;
     before_bs = mv_events;
     board_key(3);                                        // down -> MAIN MENU
     `CHECK(dut.menu_sel == 2'd1, "down moves to MAIN MENU")
+    // #113: BTNU moves up (no select, even though it also rotates); so does host UP
     board_key(2);
+    `CHECK(dut.menu_sel == 2'd0 && dut.game_state == `S_GAME_OVER, "BTNU moves up to RESTART, no select")
+    host_byte(8'hC1); host_byte(8'hC0);
+    `CHECK(dut.menu_sel == 2'd1 && dut.game_state == `S_GAME_OVER, "host UP byte (11) moves to MAIN MENU")
+    board_tap;
     cycles(50);
     `CHECK(dut.game_state == `S_START_MENU && dut.board === 600'd0, "MAIN MENU returns to an empty menu")
     cycles(400);
-    `CHECK(mv_events == before_bs + 1, "moving the arrow sends one move sound")
+    `CHECK(mv_events == before_bs + 3, "each arrow move (down, BTNU up, host up) sends one move sound")
+    `CHECK(last_sound == 8'b10_011_011, "status byte 10 reports MUSIC 3, SFX 3 (defaults)")
     // QUIT (third option since SETTINGS, #111): blank everything, any key wakes up without starting
-    board_key(3); board_key(3); board_key(2);
+    board_key(3); board_key(3); board_tap;
     cycles(20);
     `CHECK(dut.quit && dut.u_vga_renderer.quit && led == 16'h0000 && an == 8'hFF,
            "QUIT shows the QUIT screen; LEDs and 7-seg off")
@@ -499,8 +514,12 @@ module tb_tetris_top;
     `CHECK(!dut.quit && dut.game_state == `S_START_MENU && dut.menu_sel == 2'd0,
            "any key wakes up to the menu without starting a game")
     // SW0: back to the menu, high score kept; CPU_RESET clears it
-    board_key(2);
+    board_tap;
     `CHECK(dut.game_state == `S_FALL, "START GAME from the menu")
+    // #113: in play a BTNC tap only swaps BOMB/FREEZE; it must not rotate the piece
+    n = dut.piece_rot; j = dut.select_powerup;
+    board_tap;
+    `CHECK(dut.piece_rot == n && dut.select_powerup != j, "BTNC tap in play: swap power-up, no rotate")
     @(negedge clk); sw[0]=1; cycles(20);
     @(negedge clk); sw[0]=0; cycles(20);
     `CHECK(dut.game_state == `S_START_MENU && dut.high_bcd == 24'h001234, "SW0 returns to the menu and keeps the high score")
@@ -581,7 +600,7 @@ module tb_tetris_top;
       cycles(4);
       @(negedge clk); reset_n=1;
       cycles(12 + trial*3);
-      board_key(2);
+      board_tap;
       first_types_seen[dut.piece_type] = 1'b1;
     end
     `CHECK(first_types_seen[0] == 1'b0, "first piece is always a legal tetromino")

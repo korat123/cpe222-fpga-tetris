@@ -4,6 +4,7 @@ The FPGA (rtl/io/host_status.v, protocol v2 in docs/INTERFACES.md) sends status 
 second UART wire. This module turns them into sound. Three layers:
 
   decode()        byte -> ("event", kind, arg) | ("flags", Flags) | ("time", freeze, seconds)
+                          | ("volume", sfx 0..5, music 0..5)   (SETTINGS SFX / MUSIC, #113)
   SoundDirector   pure logic: what to play / stop / fade / duck, given bytes and the time.
                   Returns commands; never touches pygame, so it is tested without speakers.
   Player          runs the commands with pygame.mixer (preloaded, level-matched sounds).
@@ -40,7 +41,7 @@ class Flags:
 
 
 def decode(byte: int):
-    """One byte from the FPGA -> a tuple; None for a byte this protocol does not use (10xxxxxx)."""
+    """One byte from the FPGA -> a tuple; None for a byte this protocol does not use."""
     top = byte >> 6
     if top == 0b00:
         return ("event", (byte >> 3) & 7, byte & 7)
@@ -50,7 +51,7 @@ def decode(byte: int):
                                over=bool(b & 4), menu=bool(b & 2), playing=bool(b & 1)))
     if top == 0b11:
         return ("time", bool(byte & 32), byte & 31)
-    return None
+    return ("volume", min(byte & 7, 5), min((byte >> 3) & 7, 5))   # 10 mmm sss (#113)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -85,6 +86,8 @@ DUCK_RELEASE_S = 0.30            # ... and comes back this slowly
 CHAOS_FADE_OUT_S = 3.0           # normal music fades out over the last 3 s before CHAOS
 CHAOS_END_FADE_S = 1.0           # CHAOS music fades out in its last second
 RESUME_FADE_IN_S = 1.0           # normal music fades back in after CHAOS
+PREVIEW_S = 3.0                  # MUSIC changed in SETTINGS: the normal song plays this long ...
+PREVIEW_FADE_S = 0.5             # ... then fades out (#113)
 LEVEL_AFTER_CLEAR_S = 0.15       # level up waits this long after a clear so both are heard
 HISS_STOP_MS = 50
 FREEZE_STOP_MS = 300
@@ -142,6 +145,9 @@ class SoundDirector:
     last_volume: float = -1.0
     last_event: str = ""
     is_paused: bool = False
+    sfx_master: float = -1.0             # SETTINGS SFX / 5; -1 until the board sends it
+    music_master: float = -1.0           # SETTINGS MUSIC / 5
+    preview_until: float | None = None   # MUSIC preview plays full until this time (menu only)
 
     # --- input -------------------------------------------------------------------------------
     def on_byte(self, byte: int, now: float) -> list:
@@ -150,6 +156,8 @@ class SoundDirector:
             return []
         if msg[0] == "event":
             return self._on_event(msg[1], msg[2], now)
+        if msg[0] == "volume":                   # effects scale by SFX / 5, music by MUSIC / 5
+            return self._on_volume(msg[1] / 5, msg[2] / 5, now)
         if msg[0] == "time":
             self.freeze = msg[1]
             self.time_left.update(msg[2], now)
@@ -159,6 +167,23 @@ class SoundDirector:
                 cmds.append(("stop", "freeze", FREEZE_STOP_MS))
             return cmds
         return self._on_flags(msg[1], now)
+
+    def _on_volume(self, sfx: float, music: float, now: float) -> list:
+        cmds = []
+        if sfx != self.sfx_master:
+            self.sfx_master = sfx
+            cmds.append(("sfx_master", sfx))
+        if music != self.music_master:
+            first = self.music_master < 0
+            self.music_master = music
+            cmds.append(("music_master", music))
+            if not first and self.flags is not None and self.flags.menu:
+                self.preview_until = now + PREVIEW_S     # let the player hear the new level
+        return cmds
+
+    def _preview_live(self, now: float) -> bool:
+        return (self.preview_until is not None and self.flags is not None and self.flags.menu
+                and now < self.preview_until + PREVIEW_FADE_S)
 
     def _play(self, name: str, now: float) -> list:
         if name in DUCK:
@@ -242,6 +267,8 @@ class SoundDirector:
             self.normal_pos = 0.0
         if f.playing and not old.playing:       # a new game
             self.normal_pos = 0.0
+        if not f.menu:
+            self.preview_until = None
         return cmds
 
     # --- music -------------------------------------------------------------------------------
@@ -281,11 +308,16 @@ class SoundDirector:
             cmds += self._play(name, now)
 
         want = self._wanted_track()
+        if want is None and self._preview_live(now):
+            want = "preview"                    # the normal song, in the menu (#113)
         if want != self.track:
             if self.track == "normal" and want == "chaos":
                 self.normal_pos = self._position(now)
             if want is None:
                 cmds += self._stop_music()
+            elif want == "preview":
+                cmds += self._start("normal", 0.0, now)
+                self.track = "preview"
             elif want == "chaos":
                 cmds += self._start("chaos", 0.0, now)
             else:                                   # back to normal (after CHAOS or a new game)
@@ -296,7 +328,9 @@ class SoundDirector:
             return cmds
 
         left = self.time_left.estimate(now, self.is_paused)
-        if self.track == "normal":
+        if self.track == "preview":             # full for PREVIEW_S, then fade out
+            fade = 1.0 - max(0.0, now - self.preview_until) / PREVIEW_FADE_S
+        elif self.track == "normal":
             fade = min(1.0, left / CHAOS_FADE_OUT_S)
             if self.resume_at is not None:
                 fade = min(fade, (now - self.resume_at) / RESUME_FADE_IN_S)
@@ -434,7 +468,11 @@ class Player:
         self.music_files: dict = {}
         self.music_gain: dict = {}
         self.music_len = {"normal": 0.0, "chaos": 0.0}
+        self.sfx_volume = sfx_volume
         self.music_volume = music_volume
+        self.sfx_master = 1.0            # SETTINGS SFX / 5 (#113); full until the board says
+        self.music_master = 1.0          # SETTINGS MUSIC / 5
+        self.last_music = 1.0            # last fade/duck level from the director
         self.track = None
         self.last_volume = 1.0
         try:
@@ -547,6 +585,19 @@ class Player:
             elif op == "music_stop":
                 self.track = None
                 pg.mixer.music.stop()
-            elif op == "music_volume" and self.track is not None:
-                v = self.music_gain.get(self.track, 0.1) * self.music_volume * c[1]
-                pg.mixer.music.set_volume(max(0.0, min(1.0, v)))
+            elif op == "music_volume":
+                self.last_music = c[1]
+                self._set_music_volume()
+            elif op == "sfx_master":
+                self.sfx_master = c[1]
+                for snd in self.sounds.values():
+                    snd.set_volume(max(0.0, min(1.0, self.sfx_volume * self.sfx_master)))
+            elif op == "music_master":
+                self.music_master = c[1]
+                self._set_music_volume()
+
+    def _set_music_volume(self) -> None:
+        if self.track is None:
+            return
+        v = self.music_gain.get(self.track, 0.1) * self.music_volume * self.last_music * self.music_master
+        self.pg.mixer.music.set_volume(max(0.0, min(1.0, v)))

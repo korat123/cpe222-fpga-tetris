@@ -10,7 +10,7 @@
 //   input  [4:0]    btn_raw      raw board buttons {C,D,U,R,L}, asynchronous
 //   input           sw_pause     raw SW15: 1 = paused
 //   input           sw_demo      raw SW2: 1 = demo timer
-//   input  [5:0]    host_keys    from host_input, level {FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}
+//   input  [6:0]    host_keys    from host_input, level {UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}
 //   input           link_ok      from host_input: 1 = laptop connected
 //   output          move_left    1-cycle pulse per press + auto-repeat; none while L and R both held
 //   output          move_right   1-cycle pulse per press + auto-repeat; none while L and R both held
@@ -21,6 +21,9 @@
 //   output          pause_level  level: synchronized SW15 (1 = paused)
 //   output          select_level level: BTNC selection, 0 = bomb, 1 = freeze (a tap swaps it; for the UI)
 //   output          demo_level   level: synchronized SW2 (to timers)
+//   output          up_level     level (#113): board BTNU OR host UP, for the menus (move up). BTNU
+//                                also rotates; up_level rises one clock before that rotate pulse
+//   output          confirm      1-cycle pulse (#113): BTNC tap (released before HOLD_CLKS), menu select
 //
 // Steps: (1) the 7 board signals (5 buttons, SW2, SW15) go through a 2-FF synchronizer and a
 // debouncer; (2) host keys count only while link_ok = 1 and are OR-ed with the board buttons, so a
@@ -41,7 +44,7 @@ module button_control #(
   input  wire [4:0]    btn_raw,
   input  wire          sw_pause,
   input  wire          sw_demo,
-  input  wire [5:0]    host_keys,
+  input  wire [6:0]    host_keys,
   input  wire          link_ok,
   output wire          move_left,
   output wire          move_right,
@@ -51,7 +54,9 @@ module button_control #(
   output wire          use_freeze,
   output wire          pause_level,
   output wire          select_level,
-  output wire          demo_level
+  output wire          demo_level,
+  output wire          up_level,
+  output wire          confirm
 );
 
   function integer clog2(input integer value);
@@ -113,7 +118,7 @@ module button_control #(
   endgenerate
 
   // ---------- (2) combine board and host ----------
-  wire [5:0] host = link_ok ? host_keys : 6'd0;
+  wire [6:0] host = link_ok ? host_keys : 7'd0;
   wire left_lv   = db[`BTN_L] | host[`KEY_LEFT];
   wire right_lv  = db[`BTN_R] | host[`KEY_RIGHT];
   wire rotate_lv = db[`BTN_U] | host[`KEY_ROTATE];
@@ -121,6 +126,7 @@ module button_control #(
   wire btnc_lv   = db[`BTN_C];
   wire bomb_lv   = host[`KEY_BOMB];
   wire freeze_lv = host[`KEY_FREEZE];
+  wire up_lv     = db[`BTN_U] | host[`KEY_UP];
 
   wire [1:0] dir = (left_lv && !right_lv) ? DIR_L :
                    (right_lv && !left_lv) ? DIR_R : DIR_NONE;
@@ -134,6 +140,7 @@ module button_control #(
   reg          sel_q;        // BTNC selection: 0 = bomb, 1 = freeze
   reg [HW-1:0] hold_q;       // clocks BTNC has been held
   reg          used_q;       // this BTNC press already fired a power-up
+  reg          confirm_q;    // BTNC tap: menu select (#113)
 
   always @(posedge clk) begin
     if (rst) begin
@@ -143,7 +150,7 @@ module button_control #(
       rep_q    <= {RW{1'b0}};
       left_q   <= 1'b0; right_q  <= 1'b0; rotate_q <= 1'b0;
       drop_q   <= 1'b0; bomb_q   <= 1'b0; freeze_q <= 1'b0;
-      sel_q    <= 1'b0; hold_q   <= {HW{1'b0}}; used_q <= 1'b0;
+      sel_q    <= 1'b0; hold_q   <= {HW{1'b0}}; used_q <= 1'b0; confirm_q <= 1'b0;
     end else begin
       rotate_d <= rotate_lv;
       btnc_d   <= btnc_lv;
@@ -155,6 +162,7 @@ module button_control #(
       // BTNC: a tap (released before HOLD_CLKS) swaps the selection; holding it
       // HOLD_CLKS uses the selected power-up once. Host keys use them directly.
       bomb_q   <= bomb_lv & ~bomb_d;
+      confirm_q <= 1'b0;
       freeze_q <= freeze_lv & ~freeze_d;
       if (btnc_lv) begin
         if (!used_q) begin
@@ -167,7 +175,10 @@ module button_control #(
           end
         end
       end else begin
-        if (btnc_d && !used_q) sel_q <= ~sel_q;   // released after a tap
+        if (btnc_d && !used_q) begin              // released after a tap
+          sel_q     <= ~sel_q;
+          confirm_q <= 1'b1;
+        end
         hold_q <= {HW{1'b0}};
         used_q <= 1'b0;
       end
@@ -203,6 +214,8 @@ module button_control #(
   assign pause_level  = db[SW_PAUSE];
   assign select_level = sel_q;
   assign demo_level   = db[SW_DEMO];
+  assign up_level     = up_lv;
+  assign confirm      = confirm_q;
 
 endmodule
 

@@ -6,10 +6,12 @@
 //             2 bomb start             3 bomb explodes     4 FREEZE starts
 //             5 level up               6 game over
 //             7 UI sound (arg 0 pause, 1 resume, 2 menu move, 3 menu select)
-//   01 + {bomb, chaos, paused, over, menu, playing}    state flags  } one of the two every
-//   11 + {freeze, time[4:0]}                           time         } PERIOD_CLKS, alternating
+//   01 + {bomb, chaos, paused, over, menu, playing}    state flags  } one of the three every
+//   11 + {freeze, time[4:0]}                           time         } PERIOD_CLKS, in this
+//   10 + {music[2:0], sfx[2:0]}                        volumes 0..5 } order (#113)
 //        time = chaos_remaining while chaos runs, else chaos_countdown
-// (10 is the laptop -> FPGA key byte; that runs on the other wire.)
+//        sfx / music = SETTINGS volumes, the bridge plays effects at sfx/5, music at music/5 (0 = mute)
+// (The laptop -> FPGA key bytes run on the other wire.)
 //   parameter PERIOD_CLKS = 2_500_000   25 ms between status bytes
 // Each event kind has its own pending bit, so none is lost while a byte is on the line; two
 // of the same kind before the line is free become one byte (one sound). When several are
@@ -38,6 +40,8 @@ module host_status #(
   input  wire          playing,
   input  wire [4:0]    chaos_countdown,
   input  wire [2:0]    chaos_remaining,
+  input  wire [2:0]    sfx,
+  input  wire [2:0]    music,
   input  wire          tx_busy,
   output wire [7:0]    tx_data,
   output wire          tx_start
@@ -48,7 +52,7 @@ module host_status #(
 
   reg [21:0] timer_q;        // counts down; a status byte is due at 0
   reg        due_q;          // a status byte is waiting for the line
-  reg        which_q;        // 0 = flags byte next, 1 = time byte next
+  reg [1:0]  which_q;        // next status byte: 0 flags, 1 time, 2 sound
   reg [6:0]  ev_q;           // pending events, bit index = kind
   reg [3:0]  ui_q;           // pending UI sounds, bit index = arg
   reg        paused_q;
@@ -101,7 +105,7 @@ module host_status #(
     if (rst) begin
       timer_q  <= PERIOD_CLKS - 1;
       due_q    <= 1'b0;
-      which_q  <= 1'b0;
+      which_q  <= 2'd0;
       ev_q     <= 7'd0;
       ui_q     <= 4'd0;
       paused_q <= 1'b0;
@@ -141,10 +145,11 @@ module host_status #(
         ev_q <= ev_q | ev_new;
         ui_q <= ui_q | ui_new;
         if (free && due_q) begin
-          data_q  <= which_q ? {2'b11, freeze, time_v}
-                             : {2'b01, bomb, chaos, paused, over, menu, playing};
+          data_q  <= (which_q == 2'd0) ? {2'b01, bomb, chaos, paused, over, menu, playing} :
+                     (which_q == 2'd1) ? {2'b11, freeze, time_v} :
+                                         {2'b10, music, sfx};
           start_q <= 1'b1;
-          which_q <= ~which_q;
+          which_q <= (which_q == 2'd2) ? 2'd0 : which_q + 2'd1;
           due_q   <= (timer_q == 22'd0);          // a new one became due this clock
         end
       end

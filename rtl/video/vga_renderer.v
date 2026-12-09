@@ -59,13 +59,14 @@ module vga_renderer #(
   input  wire [3:0]    banner_combo,  // 0 = no COMBO line
   input  wire [3:0]    banner_level,  // 0 = no LEVEL UP line
   input  wire          settings,      // menu_control: SETTINGS screen open (#111)
-  input  wire [2:0]    set_row,       // menu_control: selected SETTINGS row 0-7
+  input  wire [3:0]    set_row,       // menu_control: selected SETTINGS row 0-8
   input  wire [3:0]    set_level,     // SETTINGS values, shown on the SETTINGS screen
   input  wire          set_bag,
   input  wire [1:0]    set_chaos,
   input  wire          set_ghost,
   input  wire          set_demo,
-  input  wire [2:0]    set_sound,
+  input  wire [2:0]    set_sfx,       // #113: laptop volumes 0-5, shown as 5 squares
+  input  wire [2:0]    set_music,
   input  wire          set_cb,        // COLOURS CB: Okabe-Ito piece palette
   input  wire [23:0]   high_bcd,      // menu_control: best score (BCD)
   input  wire          new_record,    // menu_control: this game beat the high score
@@ -231,18 +232,19 @@ module vga_renderer #(
   // SETTINGS help line (row 27) for the selected row, centred like the menu
   // lines: odd length starts at column (41 - n) / 2, even at 20 - n / 2.
   function [7:0] help_ch;
-    input [2:0] r;
+    input [3:0] r;
     input [5:0] c;
     begin
       help_ch = " ";
       case (r)
-        3'd0: if (c >= 6'd8  && c < 6'd33) help_ch = lstr_ch("FIRST LEVEL OF EVERY GAME", 6'd25, c - 6'd8);
-        3'd1: if (c >= 6'd6  && c < 6'd35) help_ch = lstr_ch("7-BAG: FAIR   LFSR: PURE LUCK", 6'd29, c - 6'd6);
-        3'd2: if (c >= 6'd6  && c < 6'd34) help_ch = lstr_ch("EVENT EVERY 30 S  HARD: 15 S", 6'd28, c - 6'd6);
-        3'd3: if (c >= 6'd7  && c < 6'd33) help_ch = lstr_ch("SHOW WHERE THE PIECE LANDS", 6'd26, c - 6'd7);
-        3'd4: if (c >= 6'd7  && c < 6'd33) help_ch = lstr_ch("GAME SECONDS RUN 4X FASTER", 6'd26, c - 6'd7);
-        3'd5: if (c >= 6'd11 && c < 6'd30) help_ch = lstr_ch("LAPTOP SOUND VOLUME", 6'd19, c - 6'd11);
-        3'd6: if (c >= 6'd8  && c < 6'd32) help_ch = lstr_ch("COLOUR BLIND SAFE PIECES", 6'd24, c - 6'd8);
+        4'd0: if (c >= 6'd8  && c < 6'd33) help_ch = lstr_ch("FIRST LEVEL OF EVERY GAME", 6'd25, c - 6'd8);
+        4'd1: if (c >= 6'd6  && c < 6'd35) help_ch = lstr_ch("7-BAG: FAIR   LFSR: PURE LUCK", 6'd29, c - 6'd6);
+        4'd2: if (c >= 6'd6  && c < 6'd34) help_ch = lstr_ch("EVENT EVERY 30 S  HARD: 15 S", 6'd28, c - 6'd6);
+        4'd3: if (c >= 6'd7  && c < 6'd33) help_ch = lstr_ch("SHOW WHERE THE PIECE LANDS", 6'd26, c - 6'd7);
+        4'd4: if (c >= 6'd7  && c < 6'd33) help_ch = lstr_ch("GAME SECONDS RUN 4X FASTER", 6'd26, c - 6'd7);
+        4'd5: if (c >= 6'd10 && c < 6'd30) help_ch = lstr_ch("SOUND EFFECTS VOLUME", 6'd20, c - 6'd10);
+        4'd6: if (c >= 6'd7  && c < 6'd33) help_ch = lstr_ch("MUSIC VOLUME - 3 S PREVIEW", 6'd26, c - 6'd7);
+        4'd7: if (c >= 6'd8  && c < 6'd32) help_ch = lstr_ch("COLOUR BLIND SAFE PIECES", 6'd24, c - 6'd8);
         default: if (c >= 6'd10 && c < 6'd31) help_ch = lstr_ch("BACK TO THE MAIN MENU", 6'd21, c - 6'd10);
       endcase
     end
@@ -478,7 +480,7 @@ module vga_renderer #(
   localparam [9:0] OFF_ODD  = 10'd5;     // +5: odd number of characters
   wire [4:0] prow = pixel_y[8:4];
   // SETTINGS (#111): help lines 0 1 5 7 have an odd number of characters.
-  wire help_odd = (set_row == 3'd0) || (set_row == 3'd1) || (set_row == 3'd5) || (set_row == 3'd7);
+  wire help_odd = (set_row == 4'd0) || (set_row == 4'd1) || (set_row == 4'd8);
   reg  [9:0] txt_off;
   always @* begin
     txt_off = 10'd0;
@@ -486,8 +488,8 @@ module vga_renderer #(
       txt_off = OFF_ODD;
     else if (in_menu && settings)                   // SETTINGS: hints odd, help line by length
       txt_off = (prow == 5'd25 || (prow == 5'd27 && help_odd)) ? OFF_ODD : OFF_EVEN;
-    else if (in_menu)                               // HIGH, hints odd; options, footer even
-      txt_off = (prow == 5'd11 || prow == 5'd25) ? OFF_ODD : OFF_EVEN;
+    else if (in_menu)                               // HIGH odd; options, hints, footer even
+      txt_off = (prow == 5'd11) ? OFF_ODD : OFF_EVEN;
     else if (in_box)                                // box lines: SCORE/HIGH share one 12-char grid
       txt_off = (box_mode == M_OVER && (ov_line == 3'd1 || ov_line == 3'd2)) ? OFF_EVEN : OFF_ODD;
     else if (prow == 5'd1)                          // SCORE 123456 (12)
@@ -501,7 +503,7 @@ module vga_renderer #(
   wire [9:0] txt_x = pixel_x + txt_off;
   // Bar behind the selected SETTINGS row (text row 6 + 2 * set_row): x 120..519,
   // 6 px above to 12 px below the 14 px glyphs.
-  wire [9:0] bar_y0 = 10'd90 + {2'b00, set_row, 5'd0};
+  wire [9:0] bar_y0 = 10'd90 + {1'b0, set_row, 5'd0};
   wire bar_on = in_menu && settings && (pixel_x >= 10'd120) && (pixel_x < 10'd520) &&
                 (pixel_y >= bar_y0) && (pixel_y < bar_y0 + 10'd26);
   // Big text tiles: titles centred on 320 (-6); banner word on big row 9 left
@@ -760,11 +762,10 @@ module vga_renderer #(
   // Small text tile map. otext = the character belongs to the status box.
   wire [5:0] tcol = s1_tcol;
   wire [4:0] trow = s1_trow;
-  wire [3:0] srow4    = trow[4:1] - 4'd3;          // SETTINGS row: text rows 6, 8 .. 20 -> 0..7
-  wire [2:0] srow     = srow4[2:0];
+  wire [3:0] srow     = trow[4:1] - 4'd3;          // SETTINGS row: text rows 6, 8 .. 22 -> 0..8
   wire       srow_sel = (srow == set_row);
   wire       lvl_ten  = (set_level >= 4'd10);
-  wire unused_srow = &{1'b0, srow4[3]};
+  wire [2:0] vol      = (srow == 4'd5) ? set_sfx : set_music;   // squares of the SFX / MUSIC rows
   reg [7:0] ch;
   reg [3:0] csel;
   reg       otext;
@@ -781,53 +782,54 @@ module vga_renderer #(
         if (tcol >= 6'd24 && tcol < 6'd27) ch = str_ch("KEY", 4'd3, tcol - 6'd24);
       end
     end else if (in_menu && settings) begin         // SETTINGS screen (#111, mockup c1)
-      if (trow >= 5'd6 && trow <= 5'd20 && !trow[0]) begin
+      if (trow >= 5'd6 && trow <= 5'd22 && !trow[0]) begin
         if (tcol == 6'd6 && srow_sel) begin ch = ">"; csel = C_WHITE; end
         if (tcol >= 6'd8 && tcol < 6'd20) begin       // label, left
           csel = srow_sel ? C_WHITE : C_DIM;
           case (srow)
-            3'd0: if (tcol < 6'd19) ch = str_ch("START LEVEL", 4'd11, tcol - 6'd8);
-            3'd1: if (tcol < 6'd14) ch = str_ch("RANDOM", 4'd6, tcol - 6'd8);
-            3'd2: if (tcol < 6'd13) ch = str_ch("CHAOS", 4'd5, tcol - 6'd8);
-            3'd3: if (tcol < 6'd13) ch = str_ch("GHOST", 4'd5, tcol - 6'd8);
-            3'd4: if (tcol < 6'd18) ch = str_ch("DEMO TIMER", 4'd10, tcol - 6'd8);
-            3'd5: if (tcol < 6'd13) ch = str_ch("SOUND", 4'd5, tcol - 6'd8);
-            3'd6: if (tcol < 6'd15) ch = str_ch("COLOURS", 4'd7, tcol - 6'd8);
+            4'd0: if (tcol < 6'd19) ch = str_ch("START LEVEL", 4'd11, tcol - 6'd8);
+            4'd1: if (tcol < 6'd14) ch = str_ch("RANDOM", 4'd6, tcol - 6'd8);
+            4'd2: if (tcol < 6'd13) ch = str_ch("CHAOS", 4'd5, tcol - 6'd8);
+            4'd3: if (tcol < 6'd13) ch = str_ch("GHOST", 4'd5, tcol - 6'd8);
+            4'd4: if (tcol < 6'd18) ch = str_ch("DEMO TIMER", 4'd10, tcol - 6'd8);
+            4'd5: if (tcol < 6'd11) ch = str_ch("SFX", 4'd3, tcol - 6'd8);
+            4'd6: if (tcol < 6'd13) ch = str_ch("MUSIC", 4'd5, tcol - 6'd8);
+            4'd7: if (tcol < 6'd15) ch = str_ch("COLOURS", 4'd7, tcol - 6'd8);
             default: if (tcol < 6'd12) ch = str_ch("BACK", 4'd4, tcol - 6'd8);
           endcase
         end
         if (tcol >= 6'd26 && tcol < 6'd32) begin      // value, right-aligned to column 31
           csel = srow_sel ? C_STATUS : C_DIM;
           case (srow)
-            3'd0: begin
+            4'd0: begin
               if (tcol == 6'd30) ch = digit_ch(lvl_ten ? 4'd1 : 4'd0);
               if (tcol == 6'd31) ch = digit_ch(lvl_ten ? set_level - 4'd10 : set_level);
             end
-            3'd1: if (set_bag) begin
+            4'd1: if (set_bag) begin
                     if (tcol >= 6'd27) ch = str_ch("7-BAG", 4'd5, tcol - 6'd27);
                   end else begin
                     if (tcol >= 6'd28) ch = str_ch("LFSR", 4'd4, tcol - 6'd28);
                   end
-            3'd2: case (set_chaos)
+            4'd2: case (set_chaos)
                     2'd0:    if (tcol >= 6'd29) ch = str_ch("OFF", 4'd3, tcol - 6'd29);
                     2'd2:    if (tcol >= 6'd28) ch = str_ch("HARD", 4'd4, tcol - 6'd28);
                     default: ch = str_ch("NORMAL", 4'd6, tcol - 6'd26);
                   endcase
-            3'd3: if (set_ghost) begin
+            4'd3: if (set_ghost) begin
                     if (tcol >= 6'd30) ch = str_ch("ON", 4'd2, tcol - 6'd30);
                   end else begin
                     if (tcol >= 6'd29) ch = str_ch("OFF", 4'd3, tcol - 6'd29);
                   end
-            3'd4: if (set_demo) begin
+            4'd4: if (set_demo) begin
                     if (tcol >= 6'd30) ch = str_ch("ON", 4'd2, tcol - 6'd30);
                   end else begin
                     if (tcol >= 6'd29) ch = str_ch("OFF", 4'd3, tcol - 6'd29);
                   end
-            3'd5: if (tcol >= 6'd27) begin               // 5 squares, set_sound filled
-                    if (tcol - 6'd27 < {3'd0, set_sound}) ch = 8'h01;
+            4'd5, 4'd6: if (tcol >= 6'd27) begin         // 5 squares, SFX / MUSIC level filled
+                    if (tcol - 6'd27 < {3'd0, vol}) ch = 8'h01;
                     else begin ch = 8'h02; csel = C_SLOT; end
                   end
-            3'd6: if (set_cb) begin
+            4'd7: if (set_cb) begin
                     if (tcol >= 6'd30) ch = str_ch("CB", 4'd2, tcol - 6'd30);
                   end else begin
                     ch = str_ch("NORMAL", 4'd6, tcol - 6'd26);
@@ -836,10 +838,8 @@ module vga_renderer #(
           endcase
         end
       end
-      if (trow == 5'd25) begin                      // DOWN NEXT   UP/A CHANGE
-        if (tcol >= 6'd9 && tcol < 6'd18)  ch = str_ch("DOWN NEXT", 4'd9, tcol - 6'd9);
-        if (tcol >= 6'd21 && tcol < 6'd32) ch = str_ch("UP/A CHANGE", 4'd11, tcol - 6'd21);
-      end
+      if (trow == 5'd25 && tcol >= 6'd7 && tcol < 6'd34)   // #113 key hint (27)
+        ch = lstr_ch("UP/DOWN ROW  A/ENTER CHANGE", 6'd27, tcol - 6'd7);
       if (trow == 5'd27) begin                      // help for the selected row
         csel = C_SLOT;
         ch = help_ch(set_row, tcol);
@@ -868,10 +868,9 @@ module vga_renderer #(
             ch = str_ch("QUIT", 4'd4, tcol - 6'd18); csel = (menu_sel == 2'd2) ? C_WHITE : C_DIM;
           end
         end
-        5'd25: begin                                // DOWN MOVE   UP/A SELECT
-          if (tcol >= 6'd9 && tcol < 6'd18)  ch = str_ch("DOWN MOVE", 4'd9, tcol - 6'd9);
-          if (tcol >= 6'd21 && tcol < 6'd32) ch = str_ch("UP/A SELECT", 4'd11, tcol - 6'd21);
-        end
+        5'd25:                                      // #113 key hint (28)
+          if (tcol >= 6'd6 && tcol < 6'd34)
+            ch = lstr_ch("UP/DOWN MOVE  A/ENTER SELECT", 6'd28, tcol - 6'd6);
         5'd27: begin                                // CPE222  NEXYS A7
           csel = C_SLOT;
           if (tcol >= 6'd12 && tcol < 6'd18) ch = str_ch("CPE222", 4'd6, tcol - 6'd12);

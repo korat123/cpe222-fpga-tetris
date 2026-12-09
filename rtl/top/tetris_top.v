@@ -74,13 +74,14 @@ module tetris_top #(
   wire [1:0]  menu_sel;
   // SETTINGS (#111): kept through game resets, defaults after CPU_RESET.
   wire        settings;
-  wire [2:0]  set_row;
+  wire [3:0]  set_row;
   wire [3:0]  set_level;
   wire        set_bag;
   wire [1:0]  set_chaos;
   wire        set_ghost;
   wire        set_demo;
-  wire [2:0]  set_sound;
+  wire [2:0]  set_sfx;      // #113: laptop volumes 0-5
+  wire [2:0]  set_music;
   wire        set_cb;
   wire        quit;
   wire [23:0] high_bcd;
@@ -93,7 +94,7 @@ module tetris_top #(
   wire [7:0] host_rx_data;
   wire host_rx_valid;
   wire host_rx_error;
-  wire [5:0] host_keys;
+  wire [6:0] host_keys;
   wire link_ok;
   wire move_left;
   wire move_right;
@@ -101,6 +102,8 @@ module tetris_top #(
   wire soft_drop;
   wire use_bomb;
   wire use_freeze;
+  wire up_level;       // #113: BTNU or host UP, menus move up
+  wire confirm;        // #113: BTNC tap, menu select
 
   uart_rx u_uart_rx (
     .clk      (CLK100MHZ),
@@ -136,7 +139,9 @@ module tetris_top #(
     .use_freeze   (use_freeze),
     .pause_level  (pause),
     .select_level (select_powerup),
-    .demo_level   (demo_mode)
+    .demo_level   (demo_mode),
+    .up_level     (up_level),
+    .confirm      (confirm)
   );
 
   // ------------------------------------------------------------
@@ -541,7 +546,8 @@ module tetris_top #(
     .set_chaos       (set_chaos),
     .set_ghost       (set_ghost),
     .set_demo        (set_demo),
-    .set_sound       (set_sound),
+    .set_sfx         (set_sfx),
+    .set_music       (set_music),
     .set_cb          (set_cb),
     .high_bcd        (high_bcd),
     .new_record      (new_record),
@@ -608,8 +614,10 @@ module tetris_top #(
     .game_state  (game_state),
     .score_bcd   (score_bcd),
     .down        (soft_drop),
-    .select      (rotate),
-    .any_key     (rotate | move_left | move_right | soft_drop | use_bomb | use_freeze),
+    .up          (up_level),
+    // A BTNC tap selects only on the menu screens; in play it just swaps BOMB/FREEZE.
+    .select      (rotate | (confirm && (game_state == `S_START_MENU || game_state == `S_GAME_OVER))),
+    .any_key     (rotate | move_left | move_right | soft_drop | use_bomb | use_freeze | confirm),
     .game_rst    (menu_game_rst),
     .fsm_rotate  (fsm_rotate),
     .menu_sel    (menu_sel),
@@ -625,7 +633,8 @@ module tetris_top #(
     .set_chaos   (set_chaos),
     .set_ghost   (set_ghost),
     .set_demo    (set_demo),
-    .set_sound   (set_sound),
+    .set_sfx     (set_sfx),
+    .set_music   (set_music),
     .set_cb      (set_cb)
   );
 
@@ -653,6 +662,8 @@ module tetris_top #(
     .playing        (playing),
     .chaos_countdown(chaos_countdown),
     .chaos_remaining(chaos_remaining),
+    .sfx            (set_sfx),
+    .music          (set_music),
     .tx_busy        (status_busy),
     .tx_data        (status_byte),
     .tx_start       (status_start)

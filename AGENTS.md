@@ -13,8 +13,8 @@ STOP and ask in the issue. Keep this file under 200 lines.
   (reversed L/R or double speed, picked by LFSR); COMBO bonus; demo timer switch.
   Spec: docs/INTERFACES.md, docs/ARCHITECTURE.md.
 - Controls: laptop keyboard / game controller via scripts/host/bridge.py over UART
-  (docs/input-controller.md). Board buttons are backup: BTNL/BTNR move, BTNU rotate, BTND soft drop,
-  BTNC tap = swap BOMB/FREEZE, hold = use it. SW0 back to menu (keeps high score), SW2 demo timer, SW15 pause. LED15 = host link.
+  (docs/input-controller.md). Board buttons are backup: BTNL/BTNR move, BTNU rotate (menus: up), BTND soft drop (menus: down),
+  BTNC tap = swap BOMB/FREEZE (menus: select), hold = use it. SW0 back to menu (keeps high score), SW2 demo timer, SW15 pause. LED15 = host link.
 - Optional special features (P5 only) go in rtl/features/ and must be switchable off by a parameter.
 - Deadlines: final proposal 2026-11-30; presentation + submission 2026-12-11. Feature freeze at P4.
 - Owners: see README "Team" table and .github/CODEOWNERS. Owners are the default, not a lock —

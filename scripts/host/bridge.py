@@ -5,10 +5,11 @@ Spec: docs/input-controller.md (sections 3, 4, 6, 7). The laptop is only a "cont
 it reads which keys are held and sends ONE byte with all of them. There is NO game logic here —
 the FPGA (host_input -> button_control -> game_fsm) decides what every key does.
 
-Byte (115200 baud, 8N1), sent when the state changes AND every 50 ms as a heartbeat:
-    bit  7 6   5      4     3          2       1      0
-         1 0   FREEZE BOMB  SOFT_DROP  ROTATE  RIGHT  LEFT
-    0x80 = nothing held, 0x81 = LEFT, 0x89 = LEFT + SOFT_DROP.
+Two bytes (115200 baud, 8N1), sent when the state changes AND every 50 ms as a heartbeat:
+    key byte    bit  7 6   5      4     3          2       1      0
+                     1 0   FREEZE BOMB  SOFT_DROP  ROTATE  RIGHT  LEFT
+    extra byte       1 1   (5..1 reserved, 0)                     UP      (#113: menus move up)
+    0x80 = nothing held, 0x81 = LEFT, 0x89 = LEFT + SOFT_DROP; 0xC1 = UP, 0xC0 = no UP.
 
 The FPGA answers on the other wire with game status bytes (protocol v2, rtl/io/host_status.v);
 sound.py turns them into sound effects and music.
@@ -44,13 +45,15 @@ except ImportError:  # --dry-run and --list-pad still work without pyserial
 # ---------------------------------------------------------------------------------------------
 # Settings — change the keys here (docs/input-controller.md section 3)
 # ---------------------------------------------------------------------------------------------
-LEFT, RIGHT, ROTATE, SOFT_DROP, BOMB, FREEZE = range(6)   # value = bit number in the byte
-ACTION_NAMES = ("LEFT", "RIGHT", "ROTATE", "SOFT_DROP", "BOMB", "FREEZE")
+LEFT, RIGHT, ROTATE, SOFT_DROP, BOMB, FREEZE, UP = range(7)  # 0..5 = bit in the key byte;
+ACTION_NAMES = ("LEFT", "RIGHT", "ROTATE", "SOFT_DROP", "BOMB", "FREEZE", "UP")  # UP: extra byte
 
-KEYMAP = {                      # keyboard key -> action (main key, backup key)
+KEYMAP = {                      # keyboard key -> action or actions (main key, backup key)
     pygame.K_LEFT: LEFT,       pygame.K_a: LEFT,
     pygame.K_RIGHT: RIGHT,     pygame.K_d: RIGHT,
-    pygame.K_UP: ROTATE,       pygame.K_w: ROTATE,
+    # up arrow: rotates in play; in a menu UP wins and moves the arrow up (#113)
+    pygame.K_UP: (ROTATE, UP), pygame.K_w: (ROTATE, UP),
+    pygame.K_RETURN: ROTATE,   pygame.K_KP_ENTER: ROTATE,  pygame.K_SPACE: ROTATE,  # menu select
     pygame.K_DOWN: SOFT_DROP,  pygame.K_s: SOFT_DROP,
     pygame.K_b: BOMB,          pygame.K_q: BOMB,
     pygame.K_f: FREEZE,        pygame.K_e: FREEZE,
@@ -61,7 +64,7 @@ PADMAP = {                      # game controller (SDL numbering; check yours wi
     "buttons": {0: ROTATE,      # Xbox A / PlayStation Cross
                 2: BOMB,        # Xbox X / PlayStation Square
                 3: FREEZE},     # Xbox Y / PlayStation Triangle
-    "hat": 0,                   # D-pad: left/right = move, down = soft drop; up does nothing (A rotates)
+    "hat": 0,                   # D-pad: left/right = move, down = soft drop, up = UP (menus only)
     "stick_x": 0,               # left stick axes: tilt left/right = move, tilt down = soft drop
     "stick_y": 1,
     "deadzone": 0.5,            # tilt more than half way to count
@@ -72,6 +75,7 @@ HEARTBEAT_S = 0.050             # resend the state every 50 ms (FPGA times out a
 RECONNECT_S = 1.0               # try to (re)open the port every second while disconnected
 FTDI_VID = 0x0403               # Digilent boards use an FTDI FT2232 USB-UART
 RELEASE_ALL = 0x80
+RELEASE_EXT = 0xC0
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_SFX_DIR = os.path.join(REPO, "media", "sfx")
 
@@ -80,16 +84,37 @@ DEFAULT_SFX_DIR = os.path.join(REPO, "media", "sfx")
 # Pure helpers (no hardware needed — easy to test)
 # ---------------------------------------------------------------------------------------------
 def encode_state(actions: set[int]) -> int:
-    """Held actions -> protocol byte: header 10 in bits 7..6, one bit per action."""
+    """Held actions -> key byte: header 10 in bits 7..6, one bit per action (UP is not here)."""
     byte = 0x80
     for a in actions:
-        byte |= 1 << a
+        if a < UP:
+            byte |= 1 << a
     return byte
 
 
+def encode_ext(actions: set[int]) -> int:
+    """Held actions -> extra-key byte: header 11, bit 0 = UP, bits 5..1 reserved (0)."""
+    return 0xC0 | (1 if UP in actions else 0)
+
+
 def describe(byte: int) -> str:
-    held = [name for bit, name in enumerate(ACTION_NAMES) if byte & (1 << bit)]
+    names = ACTION_NAMES[:UP] if byte >> 6 == 0b10 else ("UP",)
+    held = [name for bit, name in enumerate(names) if byte & (1 << bit)]
     return " + ".join(held) if held else "(nothing)"
+
+
+def volume_line(byte: int | None) -> str:
+    """Bridge window line for the last SETTINGS volume byte (10 mmm sss) from the board."""
+    if byte is None:
+        return "Volume from board: none yet"
+    sfx, music = min(byte & 7, 5), min((byte >> 3) & 7, 5)
+    return f"Volume from board: SFX {sfx}/5  MUSIC {music}/5 (byte 0x{byte:02X})"
+
+
+def key_actions(key: int) -> tuple:
+    """Keyboard key -> the actions it holds (KEYMAP values are one action or a tuple)."""
+    a = KEYMAP.get(key, ())
+    return a if isinstance(a, tuple) else (a,)
 
 
 class KeyboardState:
@@ -107,7 +132,7 @@ class KeyboardState:
             self.held_keys.clear()      # no KEYUP arrives after focus is lost: never leave keys stuck
 
     def actions(self) -> set[int]:
-        return {KEYMAP[k] for k in self.held_keys}
+        return {a for k in self.held_keys for a in key_actions(k)}
 
 
 def pad_actions(pads: list) -> set[int]:
@@ -123,6 +148,7 @@ def pad_actions(pads: list) -> set[int]:
             if hx < 0: acts.add(LEFT)
             if hx > 0: acts.add(RIGHT)
             if hy < 0: acts.add(SOFT_DROP)
+            if hy > 0: acts.add(UP)
         if max(PADMAP["stick_x"], PADMAP["stick_y"]) < js.get_numaxes():
             x, y = js.get_axis(PADMAP["stick_x"]), js.get_axis(PADMAP["stick_y"])
             if x < -dz: acts.add(LEFT)
@@ -228,22 +254,23 @@ class DryRunLink:
         self.port = "DRY-RUN"
         self.status = "DRY-RUN (no board)"
         self.t0 = time.monotonic()
-        self.last = None
+        self.last = {}                  # header (byte >> 6) -> last byte of that type
         self.beats = 0
         self.next_report = self.t0 + 1.0
 
     def tick(self, now: float) -> None:
         if now >= self.next_report:
-            print(f"{now - self.t0:7.3f}s  heartbeat: {self.beats} x 0x{self.last:02X} in the last second")
+            seen = " + ".join(f"0x{b:02X}" for _, b in sorted(self.last.items()))
+            print(f"{now - self.t0:7.3f}s  heartbeat: {self.beats} x ({seen}) in the last second")
             self.beats = 0
             self.next_report = now + 1.0
 
     def send(self, byte: int) -> None:
         now = time.monotonic()
-        if byte != self.last:
+        if byte != self.last.get(byte >> 6):
             print(f"{now - self.t0:7.3f}s  send 0x{byte:02X}  {describe(byte)}")
-            self.last = byte
-        else:
+            self.last[byte >> 6] = byte
+        elif byte >> 6 == 0b10:         # count one heartbeat per key byte
             self.beats += 1
 
     def read(self) -> bytes:
@@ -283,7 +310,10 @@ def demo_script() -> list[tuple[float, int]]:
         out.append((t, ev(sound.EV_UI, sound.UI_MOVE))); t += 0.5
     out.append((t, ev(sound.EV_UI, sound.UI_SELECT))); t += 0.3
     out.append((t, 0x42)); t += 1                                    # back to the menu
-    return out
+    # #113 SETTINGS first: SFX 3 / MUSIC 3, then MUSIC 3 -> 4 -> 2 (3 s song preview each)
+    menu = [(0.0, 0x42), (0.0, 0x9B), (0.8, ev(sound.EV_UI, sound.UI_SELECT)), (0.8, 0xA3),
+            (4.6, ev(sound.EV_UI, sound.UI_SELECT)), (4.6, 0x93)]
+    return menu + [(t0 + 8.5, b) for t0, b in out]
 
 
 class DemoFeed:
@@ -314,6 +344,7 @@ class SoundThread(threading.Thread):
         self.feed, self.director, self.player = feed, director, player
         self.stop = threading.Event()
         self.line = ""
+        self.sound_byte = None          # last SETTINGS SOUND byte (header 10), for the window
         self.worst_ms = 0.0
         self.next_tick = 0.0
 
@@ -326,6 +357,8 @@ class SoundThread(threading.Thread):
                 self.worst_ms = max(self.worst_ms, (time.monotonic() - t_in) * 1000)
                 if b >> 6 == 0:
                     self.line = f"Sound: {self.director.last_event}"
+                elif b >> 6 == 0b10:
+                    self.sound_byte = b
             now = time.monotonic()
             if now >= self.next_tick:
                 self.player.run(self.director.tick(now))
@@ -335,7 +368,8 @@ class SoundThread(threading.Thread):
 # ---------------------------------------------------------------------------------------------
 # Window
 # ---------------------------------------------------------------------------------------------
-def draw(screen, font, link, held: set[int], pads: list, sound_line: str = "") -> None:
+def draw(screen, font, link, held: set[int], pads: list, sound_line: str = "",
+         volume: str = "") -> None:
     screen.fill((20, 20, 28))
     ok = link.status.startswith(("Connected", "DRY-RUN"))
     lines = [(f"Port: {link.port or '?'}", (220, 220, 220)),
@@ -344,15 +378,17 @@ def draw(screen, font, link, held: set[int], pads: list, sound_line: str = "") -
     for i, (text, colour) in enumerate(lines):
         screen.blit(font.render(text, True, colour), (12, 10 + 22 * i))
     for bit, name in enumerate(ACTION_NAMES):
-        x = 12 + bit * 68
+        x = 12 + bit * 66
         on = bit in held
-        pygame.draw.rect(screen, (240, 200, 60) if on else (60, 60, 72), (x, 92, 62, 44), border_radius=6)
+        pygame.draw.rect(screen, (240, 200, 60) if on else (60, 60, 72), (x, 92, 60, 44), border_radius=6)
         label = font.render(name.replace("SOFT_DROP", "DROP"), True, (20, 20, 20) if on else (200, 200, 200))
-        screen.blit(label, (x + 31 - label.get_width() // 2, 105))
+        screen.blit(label, (x + 30 - label.get_width() // 2, 105))
     hint = "Click this window before using the keyboard.  Esc = quit"
     screen.blit(font.render(hint, True, (150, 150, 160)), (12, 160))
     if sound_line:
         screen.blit(font.render(sound_line, True, (150, 190, 230)), (12, 186))
+    if volume:
+        screen.blit(font.render(volume, True, (150, 190, 230)), (12, 210))
     pygame.display.flip()
 
 
@@ -411,7 +447,7 @@ def run_bridge(args) -> int:
     if not args.no_sound:
         sound.pre_init()
     pygame.init()
-    screen = pygame.display.set_mode((420, 214))
+    screen = pygame.display.set_mode((474, 238))
     pygame.display.set_caption("CHAOTETRIS bridge")
     font = pygame.font.Font(None, 22)
     link = DryRunLink() if args.dry_run else SerialLink(args.port)
@@ -443,18 +479,19 @@ def run_bridge(args) -> int:
             now = time.monotonic()
             link.tick(now)
             held = keyboard.actions() | pad_actions(pads)   # keyboard OR controller
-            byte = encode_state(held)
+            byte = (encode_state(held), encode_ext(held))   # key byte, extra-key byte (UP)
             if byte != last_byte:
-                link.send(byte)
+                link.send(byte[0]); link.send(byte[1])
                 last_byte, last_sent = byte, now
             elif now - last_sent >= HEARTBEAT_S:
-                link.send(byte)
+                link.send(byte[0]); link.send(byte[1])
                 # keep a steady 50 ms rhythm even if the loop wakes up late (Windows timer ~15 ms)
                 last_sent = max(last_sent + HEARTBEAT_S, now - HEARTBEAT_S)
             sound_line = ""
             if snd is not None and snd.line:
                 sound_line = f"{snd.line}  (byte -> play {snd.worst_ms:.1f} ms max)"
-            draw(screen, font, link, held, pads, sound_line)
+            volume = volume_line(snd.sound_byte) if snd is not None else ""
+            draw(screen, font, link, held, pads, sound_line, volume)
             clock.tick(250)
     except KeyboardInterrupt:
         pass
@@ -463,7 +500,8 @@ def run_bridge(args) -> int:
             snd.stop.set()
             snd.join(timeout=1.0)
         link.send(RELEASE_ALL)          # always release every key on the FPGA before closing
-        print(f"[bridge] exit: sent 0x{RELEASE_ALL:02X} (release all)")
+        link.send(RELEASE_EXT)
+        print(f"[bridge] exit: sent 0x{RELEASE_ALL:02X} 0x{RELEASE_EXT:02X} (release all)")
         link.close()
         if snd is not None:
             print(f"[sound] slowest byte -> play: {snd.worst_ms:.1f} ms")
