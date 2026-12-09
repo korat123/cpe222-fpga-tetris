@@ -8,8 +8,10 @@ the FPGA (host_input -> button_control -> game_fsm) decides what every key does.
 Two bytes (115200 baud, 8N1), sent when the state changes AND every 50 ms as a heartbeat:
     key byte    bit  7 6   5      4     3          2       1      0
                      1 0   FREEZE BOMB  SOFT_DROP  ROTATE  RIGHT  LEFT
-    extra byte       1 1   (5..1 reserved, 0)                     UP      (#113: menus move up)
-    0x80 = nothing held, 0x81 = LEFT, 0x89 = LEFT + SOFT_DROP; 0xC1 = UP, 0xC0 = no UP.
+    extra byte       1 1   (5..3 reserved, 0)   SELECT     HARD   UP      (#113: UP moves menus up,
+                                                    HARD = hard drop, SELECT = menu select)
+    0x80 = nothing held, 0x81 = LEFT, 0x89 = LEFT + SOFT_DROP; 0xC1 = UP, 0xC2 = HARD (pad B),
+    0xC6 = HARD + SELECT (Space), 0xC0 = none.
 
 The FPGA answers on the other wire with game status bytes (protocol v2, rtl/io/host_status.v);
 sound.py turns them into sound effects and music.
@@ -45,15 +47,16 @@ except ImportError:  # --dry-run and --list-pad still work without pyserial
 # ---------------------------------------------------------------------------------------------
 # Settings — change the keys here (docs/input-controller.md section 3)
 # ---------------------------------------------------------------------------------------------
-LEFT, RIGHT, ROTATE, SOFT_DROP, BOMB, FREEZE, UP = range(7)  # 0..5 = bit in the key byte;
-ACTION_NAMES = ("LEFT", "RIGHT", "ROTATE", "SOFT_DROP", "BOMB", "FREEZE", "UP")  # UP: extra byte
+LEFT, RIGHT, ROTATE, SOFT_DROP, BOMB, FREEZE, UP, HARD_DROP, SELECT = range(9)  # 0..5 = bit in the key byte;
+ACTION_NAMES = ("LEFT", "RIGHT", "ROTATE", "SOFT_DROP", "BOMB", "FREEZE", "UP", "HARD", "SELECT")  # UP..: extra byte
 
 KEYMAP = {                      # keyboard key -> action or actions (main key, backup key)
     pygame.K_LEFT: LEFT,       pygame.K_a: LEFT,
     pygame.K_RIGHT: RIGHT,     pygame.K_d: RIGHT,
     # up arrow: rotates in play; in a menu UP wins and moves the arrow up (#113)
     pygame.K_UP: (ROTATE, UP), pygame.K_w: (ROTATE, UP),
-    pygame.K_RETURN: ROTATE,   pygame.K_KP_ENTER: ROTATE,  pygame.K_SPACE: ROTATE,  # menu select
+    pygame.K_RETURN: ROTATE,   pygame.K_KP_ENTER: ROTATE,  # also menu select
+    pygame.K_SPACE: (HARD_DROP, SELECT),  # hard drop in play, select in a menu (#113); pad B = HARD only
     pygame.K_DOWN: SOFT_DROP,  pygame.K_s: SOFT_DROP,
     pygame.K_b: BOMB,          pygame.K_q: BOMB,
     pygame.K_f: FREEZE,        pygame.K_e: FREEZE,
@@ -62,6 +65,7 @@ QUIT_KEY = pygame.K_ESCAPE
 
 PADMAP = {                      # game controller (SDL numbering; check yours with --list-pad)
     "buttons": {0: ROTATE,      # Xbox A / PlayStation Cross
+                1: HARD_DROP,   # Xbox B / PlayStation Circle (#113)
                 2: BOMB,        # Xbox X / PlayStation Square
                 3: FREEZE},     # Xbox Y / PlayStation Triangle
     "hat": 0,                   # D-pad: left/right = move, down = soft drop, up = UP (menus only)
@@ -93,12 +97,13 @@ def encode_state(actions: set[int]) -> int:
 
 
 def encode_ext(actions: set[int]) -> int:
-    """Held actions -> extra-key byte: header 11, bit 0 = UP, bits 5..1 reserved (0)."""
-    return 0xC0 | (1 if UP in actions else 0)
+    """Held actions -> extra-key byte: header 11, bit 0 = UP, bit 1 = HARD, bit 2 = SELECT, bits 5..3 = 0."""
+    return (0xC0 | (1 if UP in actions else 0) | (2 if HARD_DROP in actions else 0)
+            | (4 if SELECT in actions else 0))
 
 
 def describe(byte: int) -> str:
-    names = ACTION_NAMES[:UP] if byte >> 6 == 0b10 else ("UP",)
+    names = ACTION_NAMES[:UP] if byte >> 6 == 0b10 else ACTION_NAMES[UP:]
     held = [name for bit, name in enumerate(names) if byte & (1 << bit)]
     return " + ".join(held) if held else "(nothing)"
 
@@ -377,12 +382,12 @@ def draw(screen, font, link, held: set[int], pads: list, sound_line: str = "",
              (f"Controllers: {', '.join(js.get_name() for js in pads) or 'none'}", (200, 200, 200))]
     for i, (text, colour) in enumerate(lines):
         screen.blit(font.render(text, True, colour), (12, 10 + 22 * i))
-    for bit, name in enumerate(ACTION_NAMES):
-        x = 12 + bit * 66
+    for bit, name in enumerate(ACTION_NAMES[:SELECT]):   # SELECT has no box (Space lights HARD)
+        x = 12 + bit * 60
         on = bit in held
-        pygame.draw.rect(screen, (240, 200, 60) if on else (60, 60, 72), (x, 92, 60, 44), border_radius=6)
+        pygame.draw.rect(screen, (240, 200, 60) if on else (60, 60, 72), (x, 92, 55, 44), border_radius=6)
         label = font.render(name.replace("SOFT_DROP", "DROP"), True, (20, 20, 20) if on else (200, 200, 200))
-        screen.blit(label, (x + 30 - label.get_width() // 2, 105))
+        screen.blit(label, (x + 27 - label.get_width() // 2, 105))
     hint = "Click this window before using the keyboard.  Esc = quit"
     screen.blit(font.render(hint, True, (150, 150, 160)), (12, 160))
     if sound_line:
@@ -447,7 +452,7 @@ def run_bridge(args) -> int:
     if not args.no_sound:
         sound.pre_init()
     pygame.init()
-    screen = pygame.display.set_mode((474, 238))
+    screen = pygame.display.set_mode((492, 238))
     pygame.display.set_caption("CHAOTETRIS bridge")
     font = pygame.font.Font(None, 22)
     link = DryRunLink() if args.dry_run else SerialLink(args.port)
@@ -479,7 +484,7 @@ def run_bridge(args) -> int:
             now = time.monotonic()
             link.tick(now)
             held = keyboard.actions() | pad_actions(pads)   # keyboard OR controller
-            byte = (encode_state(held), encode_ext(held))   # key byte, extra-key byte (UP)
+            byte = (encode_state(held), encode_ext(held))   # key byte, extra-key byte (UP, HARD)
             if byte != last_byte:
                 link.send(byte[0]); link.send(byte[1])
                 last_byte, last_sent = byte, now

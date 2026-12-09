@@ -3,12 +3,19 @@
 `default_nettype none
 `include "tetris_defs.vh"
 
-module game_fsm (
+module game_fsm #(
+  // #113 round B: a piece that lands waits LOCK_DELAY_CLKS (0.5 s) before it
+  // locks; each move/rotation that succeeds meanwhile restarts the wait, at
+  // most LOCK_RESETS times per piece. 0 = lock at once (the old behaviour).
+  parameter LOCK_DELAY_CLKS = 50_000_000,
+  parameter LOCK_RESETS     = 15
+) (
   input  wire          clk,
   input  wire          rst,
   input  wire          move_left,
   input  wire          move_right,
   input  wire          rotate,
+  input  wire          hard_drop,     // #113 round B: 1-cycle pulse, drop to the floor and lock
   input  wire          pause,
   input  wire          chaos_reverse,
   input  wire          tick_fall,
@@ -72,6 +79,23 @@ module game_fsm (
   // SRS wall kicks (P5, 2026-12-09): a clockwise rotation that collides is
   // retried at up to 4 more offsets (kick 1-4) before it is cancelled.
   reg [2:0] kick_q;
+  // #113 round B: hard drop and lock delay.
+  function integer clog2(input integer value);
+    integer v;
+    begin
+      clog2 = 0;
+      for (v = value - 1; v > 0; v = v >> 1) clog2 = clog2 + 1;
+    end
+  endfunction
+  localparam LOCK_EN = (LOCK_DELAY_CLKS > 0);
+  localparam LW = (clog2(LOCK_DELAY_CLKS) < 1) ? 1 : clog2(LOCK_DELAY_CLKS);
+  localparam [LW-1:0] LOCK_LAST = LOCK_EN ? LOCK_DELAY_CLKS - 1 : 0;
+  reg          drop_q;        // hard drop running: fall row by row until the piece collides
+  reg          grounded_q;    // the last fall collided: the lock delay is counting
+  reg [LW-1:0] lock_cnt_q;
+  reg [3:0]    lock_resets_q; // restarts used by this piece
+  wire         lock_due = grounded_q && (lock_cnt_q == LOCK_LAST);
+  wire         lock_restart = grounded_q && (lock_resets_q != LOCK_RESETS);
 
   localparam ACT_ROT   = 2'd0;
   localparam ACT_LEFT  = 2'd1;
@@ -253,6 +277,10 @@ module game_fsm (
       act_q <= ACT_ROT;
       collide_q <= 1'b0;
       kick_q <= 3'd0;
+      drop_q <= 1'b0;
+      grounded_q <= 1'b0;
+      lock_cnt_q <= {LW{1'b0}};
+      lock_resets_q <= 4'd0;
       test_x <= 5'd3;
       test_y <= 5'd0;
       test_rot <= 2'd0;
@@ -295,6 +323,9 @@ module game_fsm (
         end
 
         `S_SPAWN: begin
+          drop_q <= 1'b0;
+          grounded_q <= 1'b0;
+          lock_resets_q <= 4'd0;
           if (spawn_stage_q == 2'd0) begin
             if (respawn_q) begin              // same piece again after a bomb
               piece_rot_q <= 2'd0;
@@ -332,6 +363,8 @@ module game_fsm (
         end
 
         `S_FALL: begin
+          if (grounded_q && !pause && lock_cnt_q != LOCK_LAST)
+            lock_cnt_q <= lock_cnt_q + 1'b1;
           if (chk_q == 2'd1) begin
             chk_q <= 2'd2;
           end else if (chk_q == 2'd2) begin
@@ -342,6 +375,10 @@ module game_fsm (
                   piece_rot_q <= test_rot;
                   piece_x_q <= test_x;
                   piece_y_q <= test_y;
+                  if (lock_restart) begin
+                    lock_cnt_q <= {LW{1'b0}};
+                    lock_resets_q <= lock_resets_q + 4'd1;
+                  end
                 end else if (kick_q != 3'd4) begin
                   // Try the next SRS kick from the original position.
                   kick_q <= kick_next;
@@ -351,8 +388,13 @@ module game_fsm (
                 end
               end
               ACT_LEFT, ACT_RIGHT: begin
-                if (!collide_q)
+                if (!collide_q) begin
                   piece_x_q <= test_x;
+                  if (lock_restart) begin
+                    lock_cnt_q <= {LW{1'b0}};
+                    lock_resets_q <= lock_resets_q + 4'd1;
+                  end
+                end
               end
               default: begin
                 if (collide_q && bomb_mode_q) begin
@@ -362,17 +404,34 @@ module game_fsm (
                   bomb_mode_q <= 1'b0;
                   bomb_cell_q <= 4'd0;
                   bomb_return_q <= 1'b1;
+                  drop_q <= 1'b0;
+                  grounded_q <= 1'b0;
                   state_q <= `S_BOMB;
-                end else if (collide_q) begin
+                end else if (collide_q && (!LOCK_EN || drop_q || lock_due)) begin
                   lock_cell_q <= 2'd0;
+                  drop_q <= 1'b0;
+                  grounded_q <= 1'b0;
                   state_q <= `S_LOCK;
+                end else if (collide_q) begin
+                  if (!grounded_q) begin          // landed: start the lock delay
+                    grounded_q <= 1'b1;
+                    lock_cnt_q <= {LW{1'b0}};
+                  end
                 end else begin
                   piece_y_q <= test_y;
+                  grounded_q <= 1'b0;
                 end
               end
             endcase
           end else if (!pause) begin
-            if (bomb_req && !bomb_mode_q) begin
+            if (drop_q || (lock_due && !hard_drop)) begin
+              // Hard drop: one row per check. Lock delay over: check the floor again.
+              act_q <= ACT_DOWN;
+              test_y <= piece_y_q + 5'd1;
+              chk_q <= 2'd1;
+            end else if (hard_drop) begin
+              drop_q <= 1'b1;
+            end else if (bomb_req && !bomb_mode_q) begin
               bomb_mode_q <= 1'b1;
               piece_x_q <= piece_x_q + bomb_sx;
               piece_y_q <= piece_y_q + bomb_sy;

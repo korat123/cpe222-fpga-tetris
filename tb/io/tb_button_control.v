@@ -20,7 +20,7 @@ module tb_button_control;
   reg  [4:0]    btn_raw = 0;
   reg           sw_pause = 0;
   reg           sw_demo = 0;
-  reg  [6:0]    host_keys = 0;
+  reg  [8:0]    host_keys = 0;
   reg           link_ok = 0;
   wire          move_left;
   wire          move_right;
@@ -33,6 +33,8 @@ module tb_button_control;
   wire          demo_level;
   wire          up_level;
   wire          confirm;
+  wire          hard_drop;
+  wire          host_select;
   integer errors = 0;
 
   button_control #(.REPEAT_DELAY_CLKS(DELAY), .REPEAT_RATE_CLKS(RATE), .DEBOUNCE_CLKS(DEB),
@@ -54,14 +56,16 @@ module tb_button_control;
     .select_level(select_level),
     .demo_level(demo_level),
     .up_level(up_level),
-    .confirm(confirm)
+    .confirm(confirm),
+    .hard_drop(hard_drop),
+    .host_select(host_select)
   );
 
   always #5 clk = ~clk;  // 100 MHz
 
   // ---------- pulse counters ----------
   integer now = 0;
-  integer n_l = 0, n_r = 0, n_rot = 0, n_bomb = 0, n_frz = 0, n_conf = 0;
+  integer n_l = 0, n_r = 0, n_rot = 0, n_bomb = 0, n_frz = 0, n_conf = 0, n_hard = 0, n_sel = 0;
   integer t_rot = -1, t_up = -1;   // first rotate pulse / first up_level clock
   integer t_l [0:31];
   always @(posedge clk) begin
@@ -71,6 +75,8 @@ module tb_button_control;
     if (rotate)     begin n_rot <= n_rot + 1; if (t_rot < 0) t_rot <= now; end
     if (up_level && t_up < 0) t_up <= now;
     if (confirm)    n_conf <= n_conf + 1;
+    if (hard_drop)  n_hard <= n_hard + 1;
+    if (host_select) n_sel <= n_sel + 1;
     if (use_bomb)   n_bomb <= n_bomb + 1;
     if (use_freeze) n_frz <= n_frz + 1;
   end
@@ -79,7 +85,7 @@ module tb_button_control;
   task settle; clocks(DEB + 6); endtask  // sync (2) + debounce + output register
 
   task clear_counts;
-    begin n_l = 0; n_r = 0; n_rot = 0; n_bomb = 0; n_frz = 0; n_conf = 0; t_rot = -1; t_up = -1; end
+    begin n_l = 0; n_r = 0; n_rot = 0; n_bomb = 0; n_frz = 0; n_conf = 0; n_hard = 0; n_sel = 0; t_rot = -1; t_up = -1; end
   endtask
 
   // bouncing press: a few fast toggles, then stable high
@@ -183,10 +189,28 @@ module tb_button_control;
     host_keys[`KEY_FREEZE] = 1; clocks(DELAY); host_keys = 7'd0; clocks(3);
     `CHECK(n_bomb == 1 && n_frz == 1, "host BOMB and FREEZE: one pulse each")
 
+    // 7b) #113 round B: host HARD held = one hard_drop pulse; no other action
+    clear_counts;
+    host_keys[`KEY_HARD] = 1; clocks(DELAY + 4 * RATE); host_keys = 7'd0; clocks(3);
+    `CHECK(n_hard == 1, "host HARD held: one hard_drop pulse")
+    `CHECK(n_l + n_r + n_rot + n_bomb + n_frz + n_conf == 0 && !up_level, "host HARD: no other action")
+    host_keys[`KEY_HARD] = 1; clocks(3); host_keys = 7'd0; clocks(3);
+    `CHECK(n_hard == 2, "host HARD pressed again: a second pulse")
+    `CHECK(n_sel == 0, "host HARD alone (pad B): no host_select")
+    // Space = HARD + SELECT: one pulse each; SELECT alone is not a hard drop
+    clear_counts;
+    host_keys[`KEY_HARD] = 1; host_keys[`KEY_SELECT] = 1; clocks(DELAY); host_keys = 9'd0; clocks(3);
+    `CHECK(n_hard == 1 && n_sel == 1, "host HARD + SELECT (Space): one hard_drop and one host_select")
+    host_keys[`KEY_SELECT] = 1; clocks(5); host_keys = 9'd0; clocks(3);
+    `CHECK(n_hard == 1 && n_sel == 2, "host SELECT alone: host_select only")
+    clear_counts;
+    btn_raw = 5'b01111; settle; clocks(DELAY); btn_raw = 5'd0; settle;   // all but BTNC
+    `CHECK(n_hard == 0, "board buttons never hard drop")
+
     // 8) host keys ignored while link_ok = 0
     clear_counts; link_ok = 0;
-    host_keys = 7'h7F; clocks(DELAY + RATE);
-    `CHECK(n_l + n_r + n_rot + n_bomb + n_frz == 0 && !soft_drop && !up_level, "link_ok = 0: host keys ignored")
+    host_keys = 9'h1FF; clocks(DELAY + RATE);
+    `CHECK(n_l + n_r + n_rot + n_bomb + n_frz + n_hard + n_sel == 0 && !soft_drop && !up_level, "link_ok = 0: host keys ignored")
     host_keys = 7'd0; link_ok = 1; clocks(3);
 
     // 9) host LEFT held (auto-repeat running), then keys released by host_input timeout: moves stop

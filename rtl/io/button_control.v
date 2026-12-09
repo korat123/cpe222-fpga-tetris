@@ -10,7 +10,7 @@
 //   input  [4:0]    btn_raw      raw board buttons {C,D,U,R,L}, asynchronous
 //   input           sw_pause     raw SW15: 1 = paused
 //   input           sw_demo      raw SW2: 1 = demo timer
-//   input  [6:0]    host_keys    from host_input, level {UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}
+//   input  [8:0]    host_keys    from host_input, level {SELECT,HARD,UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}
 //   input           link_ok      from host_input: 1 = laptop connected
 //   output          move_left    1-cycle pulse per press + auto-repeat; none while L and R both held
 //   output          move_right   1-cycle pulse per press + auto-repeat; none while L and R both held
@@ -24,6 +24,8 @@
 //   output          up_level     level (#113): board BTNU OR host UP, for the menus (move up). BTNU
 //                                also rotates; up_level rises one clock before that rotate pulse
 //   output          confirm      1-cycle pulse (#113): BTNC tap (released before HOLD_CLKS), menu select
+//   output          hard_drop    1-cycle pulse (#113 round B): host HARD pressed; no board button
+//   output          host_select  1-cycle pulse (#113 round B): host SELECT pressed (Space), menu select
 //
 // Steps: (1) the 7 board signals (5 buttons, SW2, SW15) go through a 2-FF synchronizer and a
 // debouncer; (2) host keys count only while link_ok = 1 and are OR-ed with the board buttons, so a
@@ -44,7 +46,7 @@ module button_control #(
   input  wire [4:0]    btn_raw,
   input  wire          sw_pause,
   input  wire          sw_demo,
-  input  wire [6:0]    host_keys,
+  input  wire [8:0]    host_keys,
   input  wire          link_ok,
   output wire          move_left,
   output wire          move_right,
@@ -56,7 +58,9 @@ module button_control #(
   output wire          select_level,
   output wire          demo_level,
   output wire          up_level,
-  output wire          confirm
+  output wire          confirm,
+  output wire          hard_drop,
+  output wire          host_select
 );
 
   function integer clog2(input integer value);
@@ -118,7 +122,7 @@ module button_control #(
   endgenerate
 
   // ---------- (2) combine board and host ----------
-  wire [6:0] host = link_ok ? host_keys : 7'd0;
+  wire [8:0] host = link_ok ? host_keys : 9'd0;
   wire left_lv   = db[`BTN_L] | host[`KEY_LEFT];
   wire right_lv  = db[`BTN_R] | host[`KEY_RIGHT];
   wire rotate_lv = db[`BTN_U] | host[`KEY_ROTATE];
@@ -127,12 +131,14 @@ module button_control #(
   wire bomb_lv   = host[`KEY_BOMB];
   wire freeze_lv = host[`KEY_FREEZE];
   wire up_lv     = db[`BTN_U] | host[`KEY_UP];
+  wire hard_lv   = host[`KEY_HARD];
+  wire sel_lv    = host[`KEY_SELECT];
 
   wire [1:0] dir = (left_lv && !right_lv) ? DIR_L :
                    (right_lv && !left_lv) ? DIR_R : DIR_NONE;
 
   // ---------- (3) + (4) pulses and auto-repeat ----------
-  reg          rotate_d, btnc_d, bomb_d, freeze_d;
+  reg          rotate_d, btnc_d, bomb_d, freeze_d, hard_d, sel_d;
   reg [1:0]    dir_q;
   reg          first_q;      // 1 = waiting for the first repeat (REPEAT_DELAY), 0 = repeating
   reg [RW-1:0] rep_q;
@@ -141,10 +147,12 @@ module button_control #(
   reg [HW-1:0] hold_q;       // clocks BTNC has been held
   reg          used_q;       // this BTNC press already fired a power-up
   reg          confirm_q;    // BTNC tap: menu select (#113)
+  reg          hard_q;       // host HARD press: hard drop (#113 round B)
+  reg          hsel_q;       // host SELECT press: menu select (#113 round B)
 
   always @(posedge clk) begin
     if (rst) begin
-      rotate_d <= 1'b0; btnc_d <= 1'b0; bomb_d <= 1'b0; freeze_d <= 1'b0;
+      rotate_d <= 1'b0; btnc_d <= 1'b0; bomb_d <= 1'b0; freeze_d <= 1'b0; hard_d <= 1'b0; hard_q <= 1'b0; sel_d <= 1'b0; hsel_q <= 1'b0;
       dir_q    <= DIR_NONE;
       first_q  <= 1'b1;
       rep_q    <= {RW{1'b0}};
@@ -156,6 +164,10 @@ module button_control #(
       btnc_d   <= btnc_lv;
       bomb_d   <= bomb_lv;
       freeze_d <= freeze_lv;
+      hard_d   <= hard_lv;
+      hard_q   <= hard_lv & ~hard_d;
+      sel_d    <= sel_lv;
+      hsel_q   <= sel_lv & ~sel_d;
 
       rotate_q <= rotate_lv & ~rotate_d;
       drop_q   <= drop_lv;
@@ -216,6 +228,8 @@ module button_control #(
   assign demo_level   = db[SW_DEMO];
   assign up_level     = up_lv;
   assign confirm      = confirm_q;
+  assign hard_drop    = hard_q;
+  assign host_select  = hsel_q;
 
 endmodule
 

@@ -36,6 +36,8 @@
 `define KEY_BOMB      4
 `define KEY_FREEZE    5
 `define KEY_UP        6   // extra-key byte (#113): menus move up
+`define KEY_HARD      7   // extra-key byte bit 1 (#113 round B): hard drop
+`define KEY_SELECT    8   // extra-key byte bit 2 (#113 round B): menu select (Space)
 // timing
 `define CLKS_PER_SECOND      100000000
 `define DEMO_CLKS_PER_SECOND 25000000   // SW2 makes each game-second tick take 0.25 real seconds.

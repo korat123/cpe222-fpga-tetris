@@ -6,13 +6,13 @@
 //   input           rst          sync, active-high
 //   input  [7:0]    rx_data      from uart_rx
 //   input           rx_valid     1-cycle pulse from uart_rx
-//   output [6:0]    host_keys    level {UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}; 0 after reset/timeout
+//   output [8:0]    host_keys    level {SELECT,HARD,UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}; 0 after reset/timeout
 //   output          link_ok      level: 1 = valid byte (header 10) within TIMEOUT_CLKS
 //
-// Key byte: bits [7:6] = 2'b10, six keys. Extra-key byte (#113): bits [7:6] = 2'b11, bit 0 = UP
-// (bits 5..1 reserved). Each byte type changes only its own keys. Only key bytes keep the link
+// Key byte: bits [7:6] = 2'b10, six keys. Extra-key byte (#113): bits [7:6] = 2'b11, bit 0 = UP,
+// bit 1 = HARD drop, bit 2 = SELECT (menus only; bits 5..3 reserved). Each byte type changes only its own keys. Only key bytes keep the link
 // up; other bytes do NOT restart the timeout, so a crashed bridge or a pulled cable releases
-// every key (UP too) within TIMEOUT_CLKS.
+// every key (UP, HARD and SELECT too) within TIMEOUT_CLKS.
 `default_nettype none
 
 module host_input #(
@@ -22,7 +22,7 @@ module host_input #(
   input  wire          rst,
   input  wire [7:0]    rx_data,
   input  wire          rx_valid,
-  output wire [6:0]    host_keys,
+  output wire [8:0]    host_keys,
   output wire          link_ok
 );
 
@@ -39,6 +39,8 @@ module host_input #(
 
   reg [5:0]    keys_q;
   reg          up_q;
+  reg          hard_q;     // #113 round B: hard drop (extra-key byte bit 1)
+  reg          sel_q;      // #113 round B: menu select (extra-key byte bit 2, Space)
   reg          link_q;
   reg [TW-1:0] timer_q;
 
@@ -64,12 +66,12 @@ module host_input #(
     end
     // Extra-key byte: its own register; released with the others on timeout/reset.
     if (rst || (link_q && !good_byte && timer_q == LAST))
-      up_q <= 1'b0;
+      {sel_q, hard_q, up_q} <= 3'b000;
     else if (ext_byte)
-      up_q <= rx_data[0];
+      {sel_q, hard_q, up_q} <= rx_data[2:0];
   end
 
-  assign host_keys = {up_q, keys_q};
+  assign host_keys = {sel_q, hard_q, up_q, keys_q};
   assign link_ok   = link_q;
 
 endmodule

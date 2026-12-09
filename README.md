@@ -39,7 +39,7 @@ Ownership is the default; tasks can be taken over openly (see [CONTRIBUTING.md](
 
 ## Controls
 Main input: laptop keyboard / game controller through the host bridge — see [docs/input-controller.md](docs/input-controller.md)
-(←/→ move · ↑ rotate · ↓ soft drop · B bomb · F freeze; menus: ↑/↓ move, Enter/Space/A select).
+(←/→ move · ↑ rotate · ↓ soft drop · Space hard drop · B bomb · F freeze; menus: ↑/↓ move, Enter/Space/A select).
 
 | Board control | Action |
 |---|---|

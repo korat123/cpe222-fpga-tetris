@@ -21,12 +21,13 @@ Board switches: SW0 กลับเมนู (เก็บ high score) · SW2 de
 | Action | พฤติกรรม | แหล่ง |
 |---|---|---|
 | `LEFT` / `RIGHT` | เลื่อน 1 ช่องทันทีที่กด · **กดค้าง**: รอ 200 ms แล้วเลื่อนซ้ำทุก 80 ms (auto-repeat) · กดทั้งสองพร้อมกัน = ไม่เลื่อน | keyboard / controller / BTNL, BTNR |
-| `ROTATE` | หมุนตามเข็ม 1 ครั้งต่อการกด (ไม่ repeat) · ชนแล้วยกเลิกการหมุน | ↑ / A / BTNU |
+| `ROTATE` | หมุนตามเข็ม 1 ครั้งต่อการกด (ไม่ repeat) · ชนแล้วยกเลิกการหมุน | ↑ / Enter / A / BTNU |
+| `HARD` (hard drop, #113) | ทิ้งชิ้นลงพื้นทันทีแล้วล็อก (ตรงเงา ghost) 1 ครั้งต่อการกด · ใช้กับ bomb ได้ (ทิ้งลงแล้วระเบิด) · ไม่ได้คะแนนเพิ่ม · ไม่มีปุ่มบนบอร์ด · ในเมนู Space = เลือก (ส่ง SELECT คู่กัน) แต่ B ของจอยไม่เลือก | Space / B (○) |
 | `SOFT_DROP` | **กดค้าง** = ตกเร็ว (ใช้อัตรา soft drop ของ `timers`) · ปล่อย = กลับความเร็วปกติ | ↓ / D-pad ↓ / BTND |
 | `BOMB` | ใช้ bomb 1 ครั้งต่อการกด ถ้ามี charge ≥ 1 | B / X(□) |
 | `FREEZE` | ใช้ freeze 1 ครั้งต่อการกด ถ้ามี charge ≥ 1 และ freeze ยังไม่ทำงานอยู่ | F / Y(△) |
 | `UP` (เมนูเท่านั้น, #113) | ในหน้า MAIN MENU / SETTINGS / GAME OVER เลื่อนลูกศรขึ้น 1 ช่องต่อการกด (วนรอบ) · ตอนเล่นไม่มีผล (↑ คีย์บอร์ดและ BTNU ส่ง ROTATE ด้วย จึงยังหมุนได้) · ถ้า UP กับ ROTATE มาพร้อมกันในเมนู = เลื่อนอย่างเดียว ไม่เลือก | ↑ / W / D-pad ↑ / BTNU |
-| เลือกในเมนู (#113) | ROTATE ที่ไม่มี UP = เลือก | Enter / Space / A / BTNC กดสั้น |
+| เลือกในเมนู (#113) | ROTATE ที่ไม่มี UP = เลือก · SELECT (Space) ในหน้าเมนู / GAME OVER = เลือก | Enter / Space / A / BTNC กดสั้น |
 | `POWERUP` (บอร์ดเท่านั้น) | BTNC กดสั้น = สลับ BOMB/FREEZE, กดค้าง 0.4 s = ใช้ตัวที่เลือก (เปลี่ยนจาก SW1 หลังทดสอบบอร์ด 9 ธ.ค. เพราะสับ SW1 ระหว่างเล่นลำบาก) | BTNC |
 
 **ทำไม keyboard/controller มีปุ่ม bomb และ freeze แยกกัน:** ผู้เล่นจะได้ไม่ต้องเอื้อมไปสับ SW1 บนบอร์ดระหว่างเล่น (ตรงกับเหตุผลที่ไม่อยากจับบอร์ด) · ปุ่มบนบอร์ดใช้ BTNC กดสั้น/กดค้างแทน SW1
@@ -43,7 +44,8 @@ Board switches: SW0 กลับเมนู (เก็บ high score) · SW2 de
 | RIGHT | → | D | D-pad → หรือ stick ซ้ายเอียงขวา |
 | ROTATE | ↑ (+ UP) | W (+ UP) | A (✕) เท่านั้น |
 | UP (เลื่อนขึ้นในเมนู, #113) | ↑ | W | D-pad ↑ (ตอนเล่นไม่มีผล ตามผลทดสอบ 9 ธ.ค.) |
-| เลือกในเมนู (= ROTATE) | Enter | Space | A (✕) |
+| เลือกในเมนู | Enter (= ROTATE) | Space (= SELECT) | A (✕) |
+| HARD (hard drop, #113) | Space | — | B (○) |
 | SOFT_DROP | ↓ | S | D-pad ↓ หรือ stick ซ้ายเอียงลง |
 | BOMB | B | Q | X (□) |
 | FREEZE | F | E | Y (△) |
@@ -62,11 +64,11 @@ Board switches: SW0 กลับเมนู (เก็บ high score) · SW2 de
 |---|---|---|---|---|---|---|---|---|
 | ความหมาย | 1 | 0 | FREEZE | BOMB | SOFT_DROP | ROTATE | RIGHT | LEFT |
 
-- extra-key byte (#113): bit 7..6 = `11`, bit 0 = UP, bit 5..1 สำรอง (ส่ง 0) — `0xC0` = ไม่กด, `0xC1` = กด UP
+- extra-key byte (#113): bit 7..6 = `11`, bit 0 = UP, bit 1 = HARD, bit 2 = SELECT, bit 5..3 สำรอง (ส่ง 0) — `0xC0` = ไม่กด, `0xC1` = กด UP, `0xC2` = HARD (B ของจอย), `0xC6` = HARD + SELECT (Space)
 - byte แต่ละชนิดเปลี่ยนเฉพาะปุ่มของตัวเอง · header `00` / `01` = ทิ้ง byte นั้น (กันข้อมูลขยะ)
 - ใช้ร่วมกับของเก่าได้: FPGA รุ่นก่อน #113 ทิ้ง byte `11` · bridge รุ่นเก่าไม่ส่ง byte `11` → UP = 0 ตลอด
 - ตัวอย่าง: ไม่กดอะไร = `0x80 0xC0` · กด ← ค้าง = `0x81 0xC0` · กด ↑ = `0x84 0xC1`
-- **Timeout:** FPGA ไม่ได้รับ key byte (`10`) เกิน **250 ms** → ถือว่าปล่อยทุกปุ่ม (รวม UP) และ `link_ok = 0`
+- **Timeout:** FPGA ไม่ได้รับ key byte (`10`) เกิน **250 ms** → ถือว่าปล่อยทุกปุ่ม (รวม UP, HARD, SELECT) และ `link_ok = 0`
   (กันกรณีโปรแกรมค้าง/ดึงสายขณะกดปุ่มค้าง แล้วตัวต่อวิ่งไม่หยุด)
 
 ### 4.1 FPGA → laptop: สถานะเกมสำหรับเสียง (protocol v2)
@@ -88,7 +90,7 @@ Board switches: SW0 กลับเมนู (เก็บ high score) · SW2 de
 | โมดูล | ไฟล์ | หน้าที่ | เจ้าของ |
 |---|---|---|---|
 | `uart_rx` | `rtl/io/uart_rx.v` | รับ 8N1: synchronizer 2 FF → ตรวจ start bit → สุ่มกลางบิตทุก 868 clocks (100 MHz / 115200) → `rx_data[7:0]` + `rx_valid` (pulse) + `rx_error` (stop bit ผิด) | Korat |
-| `host_input` | `rtl/io/host_input.v` | ตรวจ header `10` / `11` → เก็บ `host_keys[6:0]` (level, bit 6 = UP) → timeout 250 ms (25,000,000 clocks) → `link_ok` | Korat |
+| `host_input` | `rtl/io/host_input.v` | ตรวจ header `10` / `11` → เก็บ `host_keys[8:0]` (level, bit 6 = UP, bit 7 = HARD, bit 8 = SELECT) → timeout 250 ms (25,000,000 clocks) → `link_ok` | Korat |
 | `button_control` (แก้) | `rtl/io/button_control.v` | debounce ปุ่มบอร์ด → **OR** กับ `host_keys` → edge pulse + auto-repeat ของ L/R → แปลง BTNC (กดสั้นสลับ/กดค้างใช้) เป็น bomb/freeze request | Korat |
 
 พอร์ต (ฉบับจริงอยู่ใน `docs/INTERFACES.md` — `button_control` มี `sw_pause`, `sw_demo`, `pause_level`, `select_level`, `demo_level` และพารามิเตอร์ `DEBOUNCE_CLKS` เพิ่มจากด้านล่าง):
@@ -100,17 +102,18 @@ module uart_rx #(parameter CLKS_PER_BIT = 868) (
 
 module host_input #(parameter TIMEOUT_CLKS = 25_000_000) (
   input  wire clk, rst, input wire [7:0] rx_data, input wire rx_valid,
-  output wire [6:0] host_keys,              // {UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}, level
+  output wire [8:0] host_keys,              // {SELECT,HARD,UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}, level
   output wire link_ok);
 
 module button_control #(parameter REPEAT_DELAY_CLKS = 20_000_000, REPEAT_RATE_CLKS = 8_000_000) (
   input  wire clk, rst,
   input  wire [4:0] btn_raw,                // board buttons {C,D,U,R,L}
-  input  wire [6:0] host_keys, input wire link_ok,
+  input  wire [8:0] host_keys, input wire link_ok,
   output wire move_left, move_right, rotate,  // 1-cycle pulses (L/R auto-repeat)
   output wire soft_drop,                      // level
   output wire use_bomb, use_freeze,           // 1-cycle pulses
-  output wire up_level, confirm);             // #113 menus: level BTNU|host UP, pulse BTNC tap
+  output wire up_level, confirm,             // #113 menus: level BTNU|host UP, pulse BTNC tap
+  output wire hard_drop, host_select);       // #113 round B: pulses, host HARD / SELECT pressed
 ```
 
 - พารามิเตอร์ทุกตัวลดค่าได้ใน testbench (เช่น `CLKS_PER_BIT = 4`, `TIMEOUT_CLKS = 100`) ให้ simulation เร็ว
@@ -121,7 +124,7 @@ module button_control #(parameter REPEAT_DELAY_CLKS = 20_000_000, REPEAT_RATE_CL
 
 - Python 3.10+ · ไลบรารี: `pip install pygame pyserial` (pygame อ่านทั้งคีย์บอร์ดและจอย)
 - **หาพอร์ตบอร์ดเอง** (อุปกรณ์ USB-UART ของ Digilent/FTDI) — ถ้าเจอหลายพอร์ต/ไม่เจอ ใช้ `--port COM5`
-- เปิดหน้าต่างเล็กแสดง: พอร์ต, สถานะ Connected/Disconnected, ปุ่มที่กดอยู่ (7 ช่อง รวม UP), จอยที่เจอ
+- เปิดหน้าต่างเล็กแสดง: พอร์ต, สถานะ Connected/Disconnected, ปุ่มที่กดอยู่ (8 ช่อง รวม UP และ HARD), จอยที่เจอ
 - **คีย์บอร์ดต้องเลือกหน้าต่างนี้ไว้** (คลิกที่หน้าต่างก่อนเล่น) · จอยอ่านได้แม้ไม่ได้เลือกหน้าต่าง (ตั้ง `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`)
 - ส่ง 2 byte เมื่อสถานะเปลี่ยน + ทุก 50 ms · สายหลุด → ขึ้น Disconnected แล้วพยายามเชื่อมต่อใหม่ทุก 1 วินาที
 - รวมคีย์บอร์ดกับจอยด้วย OR (ใช้พร้อมกันได้ เช่น คนหนึ่งถือจอย อีกคนใช้คีย์บอร์ด)

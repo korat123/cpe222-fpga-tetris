@@ -53,12 +53,14 @@ module tb_game_fsm;
   integer errors = 0;
   integer i;
 
-  game_fsm dut (
+  // dut: lock delay off (lock at once), as the tests below were written for.
+  game_fsm #(.LOCK_DELAY_CLKS(0)) dut (
     .clk(clk),
     .rst(rst),
     .move_left(move_left),
     .move_right(move_right),
     .rotate(rotate),
+    .hard_drop(1'b0),
     .pause(pause),
     .chaos_reverse(chaos_reverse),
     .tick_fall(tick_fall),
@@ -92,6 +94,66 @@ module tb_game_fsm;
     .lfsr_step(lfsr_step),
     .bomb_active(bomb_active)
   );
+
+
+  // ---------- dut2 (#113 round B): hard drop + lock delay ----------
+  // Its own simple collision mock: the floor is below row floor2 (box y), and
+  // a wall left of column 0 / right of column 9 for the box x (enough for a T).
+  localparam DLY = 200;
+  reg           rotate2 = 0, move_left2 = 0, move_right2 = 0, tick2 = 0, pause2 = 0;
+  reg           hard2 = 0, bomb2 = 0;
+  reg  [4:0]    floor2 = 5'd5;
+  wire [4:0]    t2x, t2y;
+  wire [1:0]    t2rot;
+  wire          collide2 = (t2y > floor2) || (t2x > 5'd7);
+  wire [2:0]    state2;
+  wire [4:0]    p2x, p2y;
+  wire          locked2;
+  wire          bomb_act2;
+  wire [2:0]    p2type, p2next, w2data;
+  wire [1:0]    p2rot;
+  wire          w2we, sh2en, st2clr, bd2done, bc2rem, step2, play2;
+  wire [3:0]    w2x;
+  wire [4:0]    w2y, sh2row;
+  game_fsm #(.LOCK_DELAY_CLKS(DLY), .LOCK_RESETS(15)) dut2 (
+    .clk(clk), .rst(rst), .move_left(move_left2), .move_right(move_right2), .rotate(rotate2),
+    .hard_drop(hard2), .pause(pause2), .chaos_reverse(1'b0), .tick_fall(tick2), .collide(collide2),
+    .new_type(`P_T), .bomb_req(bomb2), .clear_shift_req(1'b0), .clear_shift_row(5'd0),
+    .clear_done(1'b1), .board(600'd0), .game_state(state2), .playing(play2),
+    .piece_type(p2type), .next_type(p2next), .piece_rot(p2rot), .piece_x(p2x), .piece_y(p2y),
+    .test_x(t2x), .test_y(t2y), .test_rot(t2rot), .board_we(w2we), .board_wx(w2x), .board_wy(w2y),
+    .board_wdata(w2data), .board_shift_en(sh2en), .board_shift_row(sh2row), .start_clear(st2clr),
+    .piece_locked(locked2), .bomb_done(bd2done), .bomb_cell_removed(bc2rem), .lfsr_step(step2),
+    .bomb_active(bomb_act2)
+  );
+  integer n_lock2 = 0, t_now = 0, t_lock2 = 0, n_bomb2 = 0;
+  reg [4:0] lock_y2 = 0, lock_x2 = 0;
+  always @(posedge clk) begin
+    t_now <= t_now + 1;
+    if (locked2) begin n_lock2 <= n_lock2 + 1; t_lock2 <= t_now; end
+    if (state2 == `S_LOCK && dut2.lock_cell_q == 2'd0) begin lock_y2 <= p2y; lock_x2 <= p2x; end
+    if (bd2done) n_bomb2 <= n_bomb2 + 1;
+  end
+  task pulse2(input integer which);   // 0 rotate, 1 left, 2 right, 3 tick, 4 hard, 5 bomb
+    begin
+      @(negedge clk);
+      case (which)
+        0: rotate2 = 1; 1: move_left2 = 1; 2: move_right2 = 1;
+        3: tick2 = 1;   4: hard2 = 1;      default: bomb2 = 1;
+      endcase
+      cycle;
+      rotate2 = 0; move_left2 = 0; move_right2 = 0; tick2 = 0; hard2 = 0; bomb2 = 0;
+      finish_check; cycle;
+    end
+  endtask
+  task wait2(input integer n); begin repeat (n) cycle; end endtask
+  // Fall from the spawn row to the floor and one more tick: the piece is grounded.
+  task ground2;
+    begin
+      while (p2y < floor2) pulse2(3);
+      pulse2(3);
+    end
+  endtask
 
   always #5 clk = ~clk;
 
@@ -433,6 +495,100 @@ module tb_game_fsm;
       @(negedge clk); bomb_req = 1; cycle; bomb_req = 0;
       `CHECK(bomb_active && piece_x == 5'd5 && piece_y == 5'd1, "upright I drops its bomb from cell (2,1)")
     end
+
+
+    // ===== #113 round B: lock delay (dut2, DLY clocks, 15 resets) =====
+    rst = 1; repeat (2) cycle; rst = 0; cycle;
+    floor2 = 5'd5;
+    pulse2(0); wait2(4);                                   // start: first piece
+    `CHECK(state2 == `S_FALL && p2y == 5'd0, "dut2: first piece falling")
+    // (1) grounded piece waits DLY clocks, then locks
+    ground2;
+    `CHECK(state2 == `S_FALL && p2y == 5'd5 && n_lock2 == 0, "lock delay: grounded piece does not lock at once")
+    wait2(DLY - 20);
+    `CHECK(n_lock2 == 0, "lock delay: still not locked before DLY clocks")
+    wait2(40);
+    `CHECK(n_lock2 == 1 && lock_y2 == 5'd5, "lock delay: locks after DLY clocks on the floor")
+    // (2) a successful move restarts the delay
+    wait2(10);
+    `CHECK(state2 == `S_FALL && p2y == 5'd0, "dut2: next piece spawned")
+    ground2; wait2(DLY / 2);
+    pulse2(2);
+    wait2(DLY - 20);
+    `CHECK(n_lock2 == 1, "lock delay: a move restarts the delay")
+    wait2(40);
+    `CHECK(n_lock2 == 2, "lock delay: locks DLY clocks after the last move")
+    // (3) at most 15 restarts per piece (moves and rotations)
+    wait2(10);
+    ground2;
+    for (i = 0; i < 15; i = i + 1) begin
+      wait2(DLY / 2);
+      if (i % 3 == 2) pulse2(0); else pulse2(i % 2 ? 1 : 2);
+    end
+    `CHECK(n_lock2 == 2, "lock delay: 15 restarts keep the piece alive")
+    wait2(DLY / 2);
+    pulse2(2);                                             // 16th move: no restart
+    wait2(DLY / 2 + 20);
+    `CHECK(n_lock2 == 3, "lock delay: the 16th move does not restart the delay")
+    // (4) a new piece gets its 15 restarts back
+    wait2(10);
+    ground2; wait2(DLY / 2);
+    pulse2(1);
+    wait2(DLY - 20);
+    `CHECK(n_lock2 == 3, "lock delay: restarts are counted per piece")
+    // (5) floor gone when the delay ends: the piece falls on instead of locking
+    floor2 = 5'd9;
+    wait2(DLY + 20);
+    `CHECK(n_lock2 == 3 && state2 == `S_FALL && p2y == 5'd6, "lock delay: no floor at the end -> falls on")
+    `CHECK(!dut2.grounded_q, "lock delay: falling clears grounded")
+    ground2;
+    `CHECK(p2y == 5'd9 && n_lock2 == 3, "lock delay: grounded again on the new floor")
+    // (6) pause stops the delay
+    wait2(DLY / 2);
+    @(negedge clk); pause2 = 1; wait2(3 * DLY); pause2 = 0;
+    `CHECK(n_lock2 == 3, "lock delay: paused piece does not lock")
+    wait2(DLY / 2 - 20);
+    `CHECK(n_lock2 == 3, "lock delay: the pause does not use up the delay")
+    wait2(40);
+    `CHECK(n_lock2 == 4, "lock delay: counts on after the pause")
+
+    // (7) soft drop / gravity on the floor does not restart the delay
+    wait2(10);
+    floor2 = 5'd4;
+    ground2;
+    for (i = 0; i < 3; i = i + 1) begin wait2(DLY / 4 - 8); pulse2(3); end
+    wait2(DLY / 4 + 20);
+    `CHECK(n_lock2 == 5, "lock delay: falling ticks on the floor do not restart it")
+
+    // ===== #113 round B: hard drop =====
+    wait2(10);
+    floor2 = 5'd14;
+    `CHECK(state2 == `S_FALL && p2y == 5'd0, "dut2: piece ready for hard drop")
+    t_now = 0;
+    pulse2(4);
+    wait2(60);
+    `CHECK(n_lock2 == 6 && lock_y2 == 5'd14, "hard drop: drops to the floor and locks")
+    `CHECK(t_lock2 < 60, "hard drop: locks at once, no lock delay")
+    // hard drop while the piece is grounded also locks at once
+    wait2(10);
+    floor2 = 5'd3;
+    ground2;
+    pulse2(4); wait2(10);
+    `CHECK(n_lock2 == 7 && lock_y2 == 5'd3, "hard drop on the floor: locks at once")
+    // hard drop of a bomb: drops and explodes, no lock delay
+    wait2(10);
+    floor2 = 5'd12;
+    pulse2(5);
+    `CHECK(bomb_act2, "dut2: bomb active")
+    pulse2(4); wait2(50);
+    `CHECK(n_lock2 == 7 && n_bomb2 == 1 && state2 == `S_FALL && !bomb_act2 && p2y == 5'd0,
+           "hard drop of a bomb: explodes and the piece comes back")
+    // other actions are ignored while the drop runs
+    wait2(10);
+    floor2 = 5'd14;
+    @(negedge clk); hard2 = 1; cycle; hard2 = 0; move_right2 = 1; cycle; move_right2 = 0;
+    wait2(60);
+    `CHECK(n_lock2 == 8 && lock_y2 == 5'd14 && lock_x2 == 5'd3, "hard drop: a move during the drop is ignored")
 
     `CHECK(n_take >= 3 && n_step == n_take, "lfsr_step pulses once per piece taken (none for a bomb respawn)")
     $display("tb_game_fsm: %0d pieces taken, %0d steps", n_take, n_step);
