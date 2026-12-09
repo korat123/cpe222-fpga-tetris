@@ -30,7 +30,7 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
   18, 11, 7 ms for levels 1–15. Soft drop falls every 50 ms (or the level period if faster).
 - SW2 demo mode (or SETTINGS DEMO TIMER) makes `tick_second` run four times faster (one tick per 25,000,000 clocks).
 - SETTINGS (#111, from the main menu): START LEVEL 01-10, RANDOM 7-BAG (default) / LFSR, CHAOS OFF /
-  NORMAL (every 30 s) / HARD (every 15 s), GHOST ON/OFF, DEMO TIMER OFF/ON, SFX 0-5 and MUSIC 0-5 (default 3 each, #113:
+  NORMAL (30/25/20 s wait by level) / HARD (15/13/10 s), GHOST ON/OFF, DEMO TIMER OFF/ON, SFX 0-5 and MUSIC 0-5 (default 3 each, #113:
   laptop volumes; changing MUSIC plays a 3 s preview of the normal song),
   COLOURS NORMAL / CB. Kept through RESTART, MAIN MENU and SW0; CPU_RESET restores the defaults.
 - LED15 reports host link. LED[3:0] show charge count, LED4 freeze active, LED5 chaos active;
@@ -70,7 +70,8 @@ with `!pause` at the power-up controller to discard an already registered tick.
 
 The level interval is `FALL_BASE_CLKS / 1000 × table[level]` with the per-mille table above (level 0
 is treated as level 1). Soft drop uses `min(level interval, SOFT_DROP_CLKS)`. `chaos_fast` halves the
-resulting interval; it is clamped to at least one clock.
+resulting interval but not below `SOFT_DROP_CLKS`; an interval already shorter than that is kept
+(level 9 → 50 ms, level 12 stays 28 ms). The interval is clamped to at least one clock.
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
@@ -358,16 +359,31 @@ read at each deal. Same contract as lfsr: `piece_type` is the next piece, `step`
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
-| input | 1 | `rst` | sync, active-high |
+| input | 1 | `rst` | sync, active-high; tetris_top also holds it in the main menu, so the first wait uses the SETTINGS chosen there |
 | input | 1 | `tick_second` | from timers (already off while paused) |
 | input | 1 | `playing` | level from game_fsm: count only while a game runs |
 | input | [1:0] | `rand_bits` | from lfsr; picks the event |
 | input | 1 | `chaos_en` | SETTINGS CHAOS (#111): 0 = OFF, no events (timers hold) |
-| input | 1 | `chaos_hard` | SETTINGS CHAOS HARD: an event every 15 game seconds instead of `CHAOS_PERIOD_S` (30); read at reset and at each reload |
+| input | 1 | `chaos_hard` | SETTINGS CHAOS HARD: shorter waits (table below); read at each reload |
+| input | [3:0] | `level` | from score_combo: picks the wait and length (table below); read at each reload |
 | output | 1 | `chaos_reverse` | level: left/right swapped (used by game_fsm) |
 | output | 1 | `chaos_fast` | level: double fall speed (used by timers) |
-| output | [4:0] | `chaos_countdown` | seconds until the next event (UI) |
+| output | [4:0] | `chaos_countdown` | seconds until the next event (UI); holds while an event runs |
 | output | [2:0] | `chaos_remaining` | seconds left in the active event, 0 = none (UI) |
+
+CHAOS by level (constants in `tetris_defs.vh`):
+
+| level | NORMAL wait | HARD wait | event length |
+|---|---|---|---|
+| 1–4 | 30 s | 15 s | 5 s |
+| 5–9 | 25 s | 13 s | 6 s |
+| 10–15 | 20 s | 10 s | 7 s |
+
+The wait counts only while no event runs (play test 2026-12-09): it is loaded one clock after
+`rst` and again when an event ends, and holds during the event, so CHAOS IN shows the full wait
+after each event. The length is read when an event starts. A level up mid-wait changes the next
+event, not the running countdown. The first load waits one clock after `rst` because score_combo
+resets `level` in the same clock.
 
 ## `powerup_controller` — `rtl/game/powerup_controller.v` — owner: Pornnapat
 

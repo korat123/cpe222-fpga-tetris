@@ -62,8 +62,14 @@ module timers #(
     // Soft drop is a fixed fast rate, never slower than the level itself.
     if (soft_drop && SOFT_DROP_CLKS < fall_period_clks)
       fall_period_clks = SOFT_DROP_CLKS;
-    if (chaos_fast)
-      fall_period_clks = fall_period_clks >> 1;
+    // CHAOS fast halves the period but stops at the soft drop rate; a level already faster
+    // than that keeps its own period (halving it would drop pieces at once).
+    if (chaos_fast) begin
+      if ((fall_period_clks >> 1) >= SOFT_DROP_CLKS)
+        fall_period_clks = fall_period_clks >> 1;
+      else if (fall_period_clks > SOFT_DROP_CLKS)
+        fall_period_clks = SOFT_DROP_CLKS;
+    end
     if (fall_period_clks == 32'd0)
       fall_period_clks = 32'd1;
   end

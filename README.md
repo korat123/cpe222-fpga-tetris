@@ -2,8 +2,8 @@
 
 CPE222 Digital Electronics and Logic Design — final project by **PingPeem Fanclub Official TH**.
 An arcade falling-block game written entirely in Verilog on the Digilent **Nexys A7-100T** (no CPU, no software), shown on VGA 640×480.
-Signature features: **BOMB** and **FREEZE** power-ups (1 charge per 5 cleared lines), a **CHAOS** event every 30 s
-(reversed controls or double speed for 5 s), **COMBO** bonus, and a demo timer switch. Play with a laptop keyboard or
+Signature features: **BOMB** and **FREEZE** power-ups (1 charge per 5 cleared lines), a **CHAOS** event 30 s after the last one ends, sooner and
+longer at higher levels (reversed controls or double speed for 5–7 s), **COMBO** bonus, and a demo timer switch. Play with a laptop keyboard or
 game controller (via a small host bridge over USB-UART) or with the board buttons as backup.
 
 ![CI](../../actions/workflows/ci.yml/badge.svg)

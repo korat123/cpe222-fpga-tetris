@@ -48,6 +48,17 @@
 // Chaos events.
 `define CHAOS_PERIOD_S   30             // Start a chaos event every 30 game-seconds while playing.
 `define CHAOS_LEN_S      5              // Each chaos effect remains active for five game-seconds.
+// CHAOS by level: levels 1-4 use the values above; from CHAOS_LEVEL_MID and CHAOS_LEVEL_HIGH
+// the wait gets shorter and the event longer. HARD (SETTINGS) has its own waits.
+`define CHAOS_LEVEL_MID       5
+`define CHAOS_LEVEL_HIGH      10
+`define CHAOS_PERIOD_MID_S    25
+`define CHAOS_PERIOD_HIGH_S   20
+`define CHAOS_HARD_PERIOD_S       15
+`define CHAOS_HARD_PERIOD_MID_S   13
+`define CHAOS_HARD_PERIOD_HIGH_S  10
+`define CHAOS_LEN_MID_S       6
+`define CHAOS_LEN_HIGH_S      7         // chaos_remaining is 3 bits: at most 7
 `define CHAOS_REVERSE    1'b0           // rand bit value that selects reversed left/right
 `define CHAOS_FAST       1'b1           // rand bit value that selects double falling speed
 // Difficulty: level rises once per ten cleared lines; fall speed per level is in timers.v.

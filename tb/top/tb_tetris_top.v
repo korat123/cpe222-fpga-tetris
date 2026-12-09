@@ -663,6 +663,27 @@ module tb_tetris_top;
     release dut.tick_second;
     `CHECK(dut.chaos_reverse || dut.chaos_fast, "CHAOS HARD: event after 15 game seconds")
     release dut.set_chaos;
+    // Play test 2026-12-09: SETTINGS changed in the menu apply to the first CHAOS wait of the
+    // next game, not only after its first event (the menu-entry reset loaded the old wait).
+    reset_game;                                  // NORMAL, level 1: menu entry loads 30
+    `CHECK(dut.chaos_countdown == 5'd30, "NORMAL level 1: first wait 30 s")
+    @(negedge clk); sw[0] = 1; cycles(4); @(negedge clk); sw[0] = 0; cycles(12);
+    `CHECK(dut.game_state == `S_START_MENU, "SW0 back to the menu")
+    force dut.set_chaos = 2'd2;                  // now change SETTINGS in the menu
+    cycles(20);
+    host_key(6'b000100);
+    cycles(4);
+    `CHECK(dut.playing && dut.chaos_countdown == 5'd15,
+           "CHAOS HARD set in the menu: the first wait of the next game is 15 s")
+    @(negedge clk); sw[0] = 1; cycles(4); @(negedge clk); sw[0] = 0; cycles(12);
+    force dut.set_level = 4'd10;
+    cycles(20);
+    host_key(6'b000100);
+    cycles(4);
+    `CHECK(dut.playing && dut.chaos_countdown == 5'd10,
+           "START LEVEL 10 + HARD set in the menu: the first wait is 10 s")
+    release dut.set_level;
+    release dut.set_chaos;
     `TB_FINISH("tb_tetris_top")
   end
 endmodule
