@@ -13,7 +13,13 @@ Input path details (UART protocol, keymap, timeouts): [input-controller.md](inpu
 - Rotation uses SRS wall kicks (P5, 2026-12-09): game_fsm tries the 5 clockwise kick offsets of the
   tetris.wiki Guideline tables (I has its own table) and takes the first that does not collide;
   if all 5 collide the rotation is cancelled. Each try takes 2 clocks (at most 10).
-- Board button bit order {C, D, U, R, L} = [4:0]. Host key bit order {UP, FREEZE, BOMB, SOFT_DROP, ROTATE, RIGHT, LEFT} = [6:0] (UP from the extra-key byte, #113).
+- Hard drop and lock delay (#113 round B): a hard drop falls row by row (one check per row, under
+  1 µs) and locks at once. Lock delay is built into game_fsm but tetris_top turns it off
+  (`LOCK_DELAY_CLKS = 0`, play test 2026-12-09: it slowed soft drop), so a piece locks on the fall
+  tick that collides. When on, a piece whose fall collides waits `LOCK_DELAY_CLKS` before it locks;
+  each move/rotation that succeeds meanwhile restarts the wait, at most `LOCK_RESETS` (15) times per
+  piece; falls while grounded do not restart it; pause stops it.
+- Board button bit order {C, D, U, R, L} = [4:0]. Host key bit order {SELECT, HARD, UP, FREEZE, BOMB, SOFT_DROP, ROTATE, RIGHT, LEFT} = [8:0] (UP, HARD and SELECT from the extra-key byte, #113).
 - Constants live in `rtl/include/tetris_defs.vh`.
 - **Only `game_fsm` changes the board** (`board_we`, `board_shift_en`). `line_clear`, `powerup_controller`
   and `chaos_controller` only send requests/status.
@@ -102,7 +108,7 @@ resulting interval; it is clamped to at least one clock.
 | input | [4:0] | `btn_raw` | raw board buttons {C,D,U,R,L}, asynchronous |
 | input | 1 | `sw_pause` | raw SW15: 1 = paused |
 | input | 1 | `sw_demo` | raw SW2: 1 = demo timer |
-| input | [6:0] | `host_keys` | from host_input, level {UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT} |
+| input | [8:0] | `host_keys` | from host_input, level {SELECT,HARD,UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT} |
 | input | 1 | `link_ok` | from host_input: 1 = laptop connected; host_keys are ignored while 0 |
 | output | 1 | `move_left` | 1-cycle pulse per press + auto-repeat; none while L and R both held |
 | output | 1 | `move_right` | 1-cycle pulse per press + auto-repeat; none while L and R both held |
@@ -115,6 +121,8 @@ resulting interval; it is clamped to at least one clock.
 | output | 1 | `demo_level` | level: synchronized SW2 (to timers) |
 | output | 1 | `up_level` | level (#113): board BTNU OR host UP, for the menus (move up). BTNU still rotates; `up_level` rises before that rotate pulse |
 | output | 1 | `confirm` | 1-cycle pulse (#113): BTNC tap (released before `HOLD_CLKS`) = menu select; tetris_top passes it only on the menu / game over screens |
+| output | 1 | `hard_drop` | 1-cycle pulse (#113 round B): host HARD pressed (Space or pad B; no board button); tetris_top sends it to game_fsm |
+| output | 1 | `host_select` | 1-cycle pulse (#113 round B): host SELECT pressed (Space only); tetris_top passes it to `select` only on the menu / game over screens |
 
 ## `uart_rx` — `rtl/io/uart_rx.v` — owner: Korat
 
@@ -133,8 +141,8 @@ resulting interval; it is clamped to at least one clock.
 
 ## `host_input` — `rtl/io/host_input.v` — owner: Korat
 
-Key byte `10` + 6 keys; extra-key byte `11` + {reserved[4:0], UP} (#113). Each byte type changes only
-its own keys. Only key bytes keep the link up; the timeout releases every key, UP too.
+Key byte `10` + 6 keys; extra-key byte `11` + {reserved[2:0], SELECT, HARD, UP} (#113). Each byte type changes only
+its own keys. Only key bytes keep the link up; the timeout releases every key, the extra keys too.
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -146,7 +154,7 @@ its own keys. Only key bytes keep the link up; the timeout releases every key, U
 | input | 1 | `rst` | sync, active-high |
 | input | [7:0] | `rx_data` | from uart_rx |
 | input | 1 | `rx_valid` | 1-cycle pulse from uart_rx |
-| output | [6:0] | `host_keys` | level {UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}; 0 after reset/timeout |
+| output | [8:0] | `host_keys` | level {SELECT,HARD,UP,FREEZE,BOMB,SOFT_DROP,ROTATE,RIGHT,LEFT}; 0 after reset/timeout |
 | output | 1 | `link_ok` | level: 1 = valid byte (header 10) within TIMEOUT_CLKS |
 
 ## `uart_tx` — `rtl/io/uart_tx.v` — owner: Korat
@@ -409,6 +417,11 @@ Controller ordering (no port changes):
 
 ## `game_fsm` — `rtl/game/game_fsm.v` — owner: Teerawit
 
+| Parameter | Default | Meaning |
+|---|---|---|
+| `LOCK_DELAY_CLKS` | 50_000_000 | lock delay, 0.5 s (#113 round B); 0 = lock as soon as a fall collides |
+| `LOCK_RESETS` | 15 | moves/rotations that may restart the lock delay, per piece |
+
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
 | input | 1 | `clk` | 100 MHz system clock |
@@ -416,6 +429,7 @@ Controller ordering (no port changes):
 | input | 1 | `move_left` | 1-cycle pulse from button_control |
 | input | 1 | `move_right` | 1-cycle pulse from button_control |
 | input | 1 | `rotate` | 1-cycle pulse from button_control; starts game in `S_START_MENU`, rotates active piece otherwise |
+| input | 1 | `hard_drop` | 1-cycle pulse (#113 round B): in FALL drop the piece (or bomb) to the floor and lock at once; ignored elsewhere |
 | input | 1 | `pause` | level: in FALL ignore actions and hold the piece |
 | input | 1 | `chaos_reverse` | level: swap move_left/move_right |
 | input | 1 | `tick_fall` | 1-cycle pulse from timers |
@@ -517,7 +531,7 @@ module (reset by CPU_RESET only), so RESTART, MAIN MENU and SW0 keep them.
 | input | [23:0] | `score_bcd` | from score_combo |
 | input | 1 | `down` | level (button_control `soft_drop`); each new press moves the arrow |
 | input | 1 | `up` | level (#113, button_control `up_level`); each new press moves the arrow up; while high, `select` is ignored |
-| input | 1 | `select` | `rotate` OR (`confirm` on the menu / game over screens) from button_control |
+| input | 1 | `select` | `rotate` OR (`confirm` or `host_select` on the menu / game over screens) from button_control |
 | input | 1 | `any_key` | pulse: any key pressed (wakes the screen after QUIT, so does a new `up`; does not start a game) |
 | output | 1 | `game_rst` | reset for the game modules: 1 clock for RESTART / MAIN MENU, level while SW0 is on |
 | output | 1 | `fsm_rotate` | rotate for game_fsm: `select` while playing; one start pulse in the menu |
@@ -623,6 +637,8 @@ Only module that touches board pins. Pins come only from Digilent's master XDC (
 | `JUICE_EN` | 1 | #112: line-clear banner (juice_events) and the renderer warnings (`WARN_EN`); 0 = neither |
 | `BANNER_CLKS` | 150_000_000 | juice_events `BANNER_CLKS` |
 | `MENU_BG_EN` | 1 | vga_renderer `MENU_BG_EN` (#112) |
+| `HARD_DROP_EN` | 1 | #113 round B: host HARD drops the piece; 0 = ignored (Space still selects in menus) |
+| `LOCK_DELAY_CLKS` | 0 | game_fsm `LOCK_DELAY_CLKS` (#113 round B); 0 = lock at once (off after play tests), 50_000_000 = 0.5 s |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|

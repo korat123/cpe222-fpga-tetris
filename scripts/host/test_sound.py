@@ -142,7 +142,7 @@ class PreviewTest(unittest.TestCase):
 
 
 class BridgeKeysTest(unittest.TestCase):
-    """#113 laptop -> FPGA: key byte 10 + 6 keys, extra-key byte 11 + {00000, UP}."""
+    """#113 laptop -> FPGA: key byte 10 + 6 keys, extra-key byte 11 + {000, SELECT, HARD, UP}."""
     @classmethod
     def setUpClass(cls):
         import bridge
@@ -153,13 +153,28 @@ class BridgeKeysTest(unittest.TestCase):
         self.assertEqual(b.encode_state({b.LEFT, b.UP}), 0x81)   # UP is not in the key byte
         self.assertEqual(b.encode_ext({b.LEFT}), 0xC0)
         self.assertEqual(b.encode_ext({b.UP, b.ROTATE}), 0xC1)
+        self.assertEqual(b.encode_state({b.HARD_DROP}), 0x80)  # HARD is not in the key byte
+        self.assertEqual(b.encode_ext({b.HARD_DROP}), 0xC2)
+        self.assertEqual(b.encode_ext({b.HARD_DROP, b.UP}), 0xC3)
+        self.assertEqual(b.encode_ext({b.HARD_DROP, b.SELECT}), 0xC6)
+        self.assertEqual(b.encode_state({b.SELECT}), 0x80)
 
     def test_keyboard_up_is_rotate_and_up(self):
         b = self.b
         self.assertEqual(set(b.key_actions(b.pygame.K_UP)), {b.ROTATE, b.UP})
         self.assertEqual(set(b.key_actions(b.pygame.K_w)), {b.ROTATE, b.UP})
-        for k in (b.pygame.K_RETURN, b.pygame.K_KP_ENTER, b.pygame.K_SPACE):
+        for k in (b.pygame.K_RETURN, b.pygame.K_KP_ENTER):
             self.assertEqual(set(b.key_actions(k)), {b.ROTATE})
+
+    def test_space_and_pad_b_hard_drop(self):  # #113 round B: Space also selects in menus, pad B never
+        b = self.b
+        self.assertEqual(set(b.key_actions(b.pygame.K_SPACE)), {b.HARD_DROP, b.SELECT})
+        class Pad:
+            def get_numbuttons(self): return 4
+            def get_button(self, i): return i == 1
+            def get_numhats(self): return 0
+            def get_numaxes(self): return 0
+        self.assertEqual(b.pad_actions([Pad()]), {b.HARD_DROP})
 
     def test_dpad_up_is_up_only(self):
         b = self.b
@@ -181,6 +196,8 @@ class BridgeKeysTest(unittest.TestCase):
         self.assertEqual(b.describe(0x84), "ROTATE")
         self.assertEqual(b.describe(0xC1), "UP")
         self.assertEqual(b.describe(0xC0), "(nothing)")
+        self.assertEqual(b.describe(0xC3), "UP + HARD")
+        self.assertEqual(b.describe(0xC6), "HARD + SELECT")
 
 
 class EffectsTest(unittest.TestCase):

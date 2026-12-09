@@ -37,7 +37,7 @@ module tb_tetris_top;
   integer before_lc, before_ex, before_lk, before_bs;
 
   tetris_top #(.GHOST_EN(FEAT), .CLEAR_ANIM_EN(FEAT), .JUICE_EN(FEAT), .MENU_BG_EN(FEAT), .CLEAR_STEP_CLKS(STEP),
-               .NO_CHARGE_CLKS(500)) dut (
+               .NO_CHARGE_CLKS(500), .HARD_DROP_EN(FEAT)) dut (
     .CLK100MHZ(clk), .CPU_RESETN(reset_n), .BTNC(btn_c), .BTNU(btn_u),
     .BTNL(btn_l), .BTNR(btn_r), .BTND(btn_d), .SW(sw), .UART_TXD_IN(uart),
     .LED(led), .CA(ca), .CB(cb), .CC(cc), .CD(cd), .CE(ce), .CF(cf),
@@ -100,6 +100,8 @@ module tb_tetris_top;
       end
     end
   end
+  integer n_locks = 0;
+  always @(posedge clk) if (dut.piece_locked) n_locks <= n_locks + 1;
   task cycle;
     begin @(posedge clk); #1; end
   endtask
@@ -522,11 +524,28 @@ module tb_tetris_top;
     n = dut.piece_rot; j = dut.select_powerup;
     board_tap;
     `CHECK(dut.piece_rot == n && dut.select_powerup != j, "BTNC tap in play: swap power-up, no rotate")
+    // #113 round B: host HARD (Space / pad B, extra-key byte bit 1) drops and locks at once;
+    // a plain fall would take many fall ticks. Off when HARD_DROP_EN = 0.
+    n = n_locks;
+    host_byte(8'hC6); host_byte(8'hC0);                 // Space = HARD + SELECT
+    cycles(100);
+    if (FEAT) begin
+      `CHECK(n_locks == n + 1, "host HARD: the piece drops and locks at once")
+    end else begin
+      `CHECK(n_locks == n, "HARD_DROP_EN = 0: host HARD ignored in play")
+    end
     @(negedge clk); sw[0]=1; cycles(20);
     @(negedge clk); sw[0]=0; cycles(20);
     `CHECK(dut.game_state == `S_START_MENU && dut.high_bcd == 24'h001234, "SW0 returns to the menu and keeps the high score")
     @(negedge clk); reset_n=0; cycles(4); @(negedge clk); reset_n=1; cycles(12);
     `CHECK(dut.high_bcd == 24'h000000, "CPU_RESET clears the high score")
+    // #113 round B: pad B (HARD only) does not select in the menu; Space (HARD + SELECT) does
+    // (a key byte first: CPU_RESET dropped the link, only key bytes bring it up)
+    host_byte(8'h80); host_byte(8'hC2); host_byte(8'hC0);
+    cycles(20);
+    `CHECK(dut.game_state == `S_START_MENU, "pad B (HARD only) does not select in the menu")
+    host_byte(8'hC6); host_byte(8'hC0);
+    `CHECK(dut.game_state == `S_FALL, "Space (HARD + SELECT) selects START GAME in the menu")
     release dut.new_piece_type;
     reset_game;
     // Exercise the real LFSR queue, with no piece-source fixture.

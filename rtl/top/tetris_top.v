@@ -12,7 +12,9 @@ module tetris_top #(
   parameter BAG_EN          = 1,          // 7-bag randomizer, chosen in SETTINGS (#111); 0 = LFSR only
   parameter JUICE_EN        = 1,          // line-clear banner and warnings (#112)
   parameter MENU_BG_EN      = 1,          // dim pieces falling behind the main menu (#112)
-  parameter BANNER_CLKS     = 150_000_000 // banner time, 1.5 s
+  parameter BANNER_CLKS     = 150_000_000, // banner time, 1.5 s
+  parameter HARD_DROP_EN    = 1,          // hard drop key (#113 round B); 0 = key ignored
+  parameter LOCK_DELAY_CLKS = 0           // lock delay (#113 round B): off after play tests; 50_000_000 = 0.5 s
 ) (
   input  wire        CLK100MHZ,
   input  wire        CPU_RESETN,
@@ -95,7 +97,7 @@ module tetris_top #(
   wire [7:0] host_rx_data;
   wire host_rx_valid;
   wire host_rx_error;
-  wire [6:0] host_keys;
+  wire [8:0] host_keys;
   wire link_ok;
   wire move_left;
   wire move_right;
@@ -105,6 +107,9 @@ module tetris_top #(
   wire use_freeze;
   wire up_level;       // #113: BTNU or host UP, menus move up
   wire confirm;        // #113: BTNC tap, menu select
+  wire hard_drop_key;  // #113 round B: host HARD (Space / pad B) pressed
+  wire host_select;    // #113 round B: host SELECT (Space) pressed, menu select
+  wire hard_drop = hard_drop_key && (HARD_DROP_EN != 0);
 
   uart_rx u_uart_rx (
     .clk      (CLK100MHZ),
@@ -142,7 +147,9 @@ module tetris_top #(
     .select_level (select_powerup),
     .demo_level   (demo_mode),
     .up_level     (up_level),
-    .confirm      (confirm)
+    .confirm      (confirm),
+    .hard_drop    (hard_drop_key),
+    .host_select  (host_select)
   );
 
   // ------------------------------------------------------------
@@ -318,12 +325,13 @@ module tetris_top #(
     .collide(collide)
   );
 
-  game_fsm u_game_fsm (
+  game_fsm #(.LOCK_DELAY_CLKS(LOCK_DELAY_CLKS)) u_game_fsm (
     .clk              (CLK100MHZ),
     .rst              (rst),
     .move_left        (move_left),
     .move_right       (move_right),
     .rotate           (fsm_rotate && !pause),
+    .hard_drop        (hard_drop && !pause),
     .pause            (pause),
     .chaos_reverse    (chaos_reverse),
     // Discard an already registered tick when pause/FREEZE takes effect.
@@ -616,9 +624,12 @@ module tetris_top #(
     .score_bcd   (score_bcd),
     .down        (soft_drop),
     .up          (up_level),
-    // A BTNC tap selects only on the menu screens; in play it just swaps BOMB/FREEZE.
-    .select      (rotate | (confirm && (game_state == `S_START_MENU || game_state == `S_GAME_OVER))),
-    .any_key     (rotate | move_left | move_right | soft_drop | use_bomb | use_freeze | confirm),
+    // A BTNC tap and host SELECT (Space) select only on the menu screens; in play the
+    // tap just swaps BOMB/FREEZE and Space only drops the piece. Pad B (HARD alone) never selects.
+    .select      (rotate | ((confirm | host_select) &&
+                            (game_state == `S_START_MENU || game_state == `S_GAME_OVER))),
+    .any_key     (rotate | move_left | move_right | soft_drop | use_bomb | use_freeze | confirm |
+                  hard_drop_key | host_select),
     .game_rst    (menu_game_rst),
     .fsm_rotate  (fsm_rotate),
     .menu_sel    (menu_sel),
