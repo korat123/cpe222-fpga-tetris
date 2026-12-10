@@ -281,7 +281,7 @@ body.pm .slide-inner{zoom:1!important;max-width:none!important} body.pm #archSvg
     <h1>CHAO<br><span class="on">TETRIS</span></h1>
     <p class="sub" style="font-size:1.15rem"><span class="th">เกมตัวต่อตกแนว arcade ที่มี power-up และเหตุการณ์ CHAOS เขียนด้วย Verilog ล้วนบนบอร์ด Nexys A7-100T — ไม่มี CPU ไม่มีซอฟต์แวร์ ทุกอย่างเป็นวงจรดิจิทัล</span><span class="en">An arcade falling-block game with power-ups and chaos events, written entirely in Verilog on the Nexys A7-100T — no CPU, no software, every part is digital logic.</span></p>
     <div class="members"><span>Korat</span><span>Nassasi</span><span>Teerawit</span><span>Pornnapat</span><span>Pholawath</span></div>
-    <p class="muted" style="margin-top:16px;font-size:.9rem">PingPeem Fanclub Official TH · <span class="proposed">final presentation · work in progress</span></p>
+    <p class="muted" style="margin-top:16px;font-size:.9rem">PingPeem Fanclub Official TH · <span class="proposed">final presentation</span></p>
     <div class="row" style="margin-top:20px"><button class="btn pri" data-goto="play">▶ <span class="th">ลองเล่นบนบอร์ดจำลอง</span><span class="en">Play on the virtual board</span></button><button class="btn" data-goto="why"><span class="th">เริ่มอธิบาย →</span><span class="en">Start the walkthrough →</span></button></div>
     <p class="dim" style="font-size:.78rem;margin-top:22px"><span class="th">ใช้ ← → หรือปุ่มด้านล่างเพื่อเปลี่ยนหน้า · คำที่มีเส้นประใต้ ชี้/แตะเพื่อดูความหมาย</span><span class="en">Use ← → or the bar below to navigate · hover/tap dotted words for definitions</span> — <abbr class="g" data-k="fpga">FPGA</abbr>, <abbr class="g" data-k="hdl">Verilog</abbr></p>
   </div>
@@ -295,7 +295,7 @@ body.pm .slide-inner{zoom:1!important;max-width:none!important} body.pm #archSvg
   <div class="grid g3" style="margin:18px 0">
     <div class="card"><div class="num">CORE GOAL</div><h3><span class="th">ทำเกมที่ตอบสนองไว ด้วย Verilog ล้วน</span><span class="en">A responsive game, all in Verilog</span></h3><p class="muted"><span class="th">ตั้งแต่จังหวะรับปุ่ม ไปจนถึงทุกพิกเซลบนจอ VGA</span><span class="en">From button timing to every VGA pixel</span></p></div>
     <div class="card"><div class="num">WHY IT FITS CPE222</div><h3><span class="th">ครบทุกหัวข้อในระบบเดียว</span><span class="en">Every topic in one system</span></h3><p class="muted"><span class="th">FSM, memory, combinational logic, counter และ I/O จริง มารวมกันในงานที่สาธิตได้</span><span class="en">FSM, memory, combinational logic, counters and real I/O in one demo</span></p></div>
-    <div class="card"><div class="num">OUR ADDITIONS</div><h3><span class="th">Power-ups + CHAOS</span><span class="en">Power-ups + CHAOS</span></h3><p class="muted"><span class="th">ชาร์จ BOMB / FREEZE จากการลบแถว, เหตุการณ์ CHAOS ทุก 30 วินาที, โบนัส COMBO และเล่นด้วยคีย์บอร์ดผ่าน UART</span><span class="en">BOMB / FREEZE charges earned by clearing lines, a CHAOS event every 30 s, a COMBO bonus, and keyboard play over UART</span></p></div>
+    <div class="card"><div class="num">OUR ADDITIONS</div><h3><span class="th">Power-ups + CHAOS</span><span class="en">Power-ups + CHAOS</span></h3><p class="muted"><span class="th">ชาร์จ BOMB / FREEZE จากการลบแถว, เหตุการณ์ CHAOS ที่ถี่ขึ้นตาม level, โบนัส COMBO และเล่นด้วยจอยหรือคีย์บอร์ดผ่าน UART</span><span class="en">BOMB / FREEZE charges earned by clearing lines, CHAOS events that come faster with the level, a COMBO bonus, and controller or keyboard play over UART</span></p></div>
   </div>
   <h3><span class="th">🔎 คลิกหัวข้อในวิชา เพื่อดูว่าโมดูลไหนใช้ความรู้นั้น</span><span class="en">🔎 Click a course concept to see which modules use it</span></h3>
   <div class="split" style="margin-top:10px">
@@ -309,18 +309,18 @@ body.pm .slide-inner{zoom:1!important;max-width:none!important} body.pm #archSvg
   <div class="kicker">02 · Game features &amp; expected demo</div>
   <h2><span class="th">ฟีเจอร์ของเกม — คลิกเพื่อดูว่าทำงานอย่างไร</span><span class="en">Game features — click to see how each works</span></h2>
   <div class="grid g4" style="margin:18px 0">
-    <div class="card click" data-goto="collision"><div class="num">01</div><h3>MOVE &amp; ROTATE</h3><p class="muted"><span class="th">BTNL / BTNR เลื่อน, BTNU หมุน (SRS ไม่มี wall kick) ตรวจชนก่อนทุกครั้ง</span><span class="en">BTNL / BTNR move, BTNU rotates (SRS, no wall kicks); collision is checked first</span></p></div>
-    <div class="card click" data-goto="fsm"><div class="num">02</div><h3>FALL &amp; SOFT DROP</h3><p class="muted"><span class="th">ตกเองตาม tick_fall, BTND กดค้างให้ตกเร็ว</span><span class="en">Falls on tick_fall; hold BTND to drop faster</span></p></div>
-    <div class="card click" data-goto="linecl"><div class="num">03</div><h3>LOCK &amp; CLEAR</h3><p class="muted"><span class="th">ชนพื้นแล้วล็อก แถวเต็มหายไป 1–4 แถวต่อครั้ง</span><span class="en">Locks on landing; 1–4 full rows disappear at once</span></p></div>
+    <div class="card click" data-goto="collision"><div class="num">01</div><h3>MOVE &amp; ROTATE</h3><p class="muted"><span class="th">D-pad เลื่อน, ปุ่ม A หมุนแบบ SRS พร้อม wall kick (ลอง 5 ตำแหน่ง) ตรวจชนก่อนทุกครั้ง · มีเงา ghost บอกจุดตก</span><span class="en">D-pad moves, A rotates with SRS wall kicks (5 tries); collision is checked first · a ghost shows where it lands</span></p></div>
+    <div class="card click" data-goto="fsm"><div class="num">02</div><h3>SOFT &amp; HARD DROP</h3><p class="muted"><span class="th">ตกเองตาม tick_fall, ↓ กดค้างให้ตกเร็ว, ปุ่ม B ทิ้งลงพื้นทันที (hard drop)</span><span class="en">Falls on tick_fall; hold ↓ to drop faster, B drops to the floor at once (hard drop)</span></p></div>
+    <div class="card click" data-goto="linecl"><div class="num">03</div><h3>LOCK &amp; CLEAR</h3><p class="muted"><span class="th">แตะพื้นแล้วล็อก แถวเต็มหายไป 1–4 แถวต่อครั้ง พร้อมประกายและจอสั่น โดยเกมไม่หยุด</span><span class="en">Locks on landing; full rows vanish 1–4 at once with sparkles and a screen shake, without pausing the game</span></p></div>
     <div class="card click" data-goto="score"><div class="num">04</div><h3>SCORE · LEVEL · COMBO</h3><p class="muted"><span class="th">100/300/500/800 + 50×combo, เลเวลขึ้นทุก 10 แถว (สูงสุด 15)</span><span class="en">100/300/500/800 + 50×combo; level up every 10 lines (max 15)</span></p></div>
-    <div class="card click" data-goto="arch"><div class="num">05</div><h3>BOMB</h3><p class="muted"><span class="th">ลบบล็อกที่ล็อกแล้วในพื้นที่ 3×3 รอบตัวต่อ ใช้ 1 charge (+1 charge ทุก 5 แถว สูงสุด 5)</span><span class="en">Clears locked cells in a 3×3 area around the piece; costs 1 charge (+1 per 5 lines, max 5)</span></p></div>
-    <div class="card click" data-goto="arch"><div class="num">06</div><h3>FREEZE</h3><p class="muted"><span class="th">หยุดการตกอัตโนมัติ 5 วินาที แต่ยังเลื่อน/หมุนได้ · SW1 เลือก BOMB หรือ FREEZE ให้ BTNC</span><span class="en">No auto-fall for 5 s, movement still works · SW1 picks BOMB or FREEZE for BTNC</span></p></div>
-    <div class="card click" data-goto="arch"><div class="num">07</div><h3>CHAOS</h3><p class="muted"><span class="th">ทุก 30 วินาที นาน 5 วินาที: สลับซ้าย/ขวา หรือตกเร็ว 2 เท่า (สุ่มด้วย LFSR)</span><span class="en">Every 30 s for 5 s: reversed left/right or double speed (picked by an LFSR)</span></p></div>
-    <div class="card click" data-goto="io"><div class="num">08</div><h3>KEYBOARD / PAD</h3><p class="muted"><span class="th">เล่นด้วยคีย์บอร์ดหรือจอยผ่าน bridge.py → UART · ปุ่มบนบอร์ดเป็นสำรอง · LED15 = เชื่อมต่ออยู่</span><span class="en">Play with a keyboard or controller via bridge.py → UART · board buttons are the backup · LED15 = link up</span></p></div>
+    <div class="card click" data-goto="arch"><div class="num">05</div><h3>BOMB</h3><p class="muted"><span class="th">ตัวต่อกลายเป็นระเบิด 1 ช่องที่บังคับได้ ตกถึงไหนลบ 3×3 ตรงนั้น ใช้ 1 charge (+1 charge ทุก 5 แถว สูงสุด 5)</span><span class="en">The piece becomes a 1-cell bomb you steer; it clears 3×3 where it lands; costs 1 charge (+1 per 5 lines, max 5)</span></p></div>
+    <div class="card click" data-goto="arch"><div class="num">06</div><h3>FREEZE</h3><p class="muted"><span class="th">หยุดการตกอัตโนมัติ 5 วินาที แต่ยังเลื่อน/หมุนได้ · จอย X = BOMB, Y = FREEZE หรือ BTNC กดสั้นสลับ กดค้างใช้</span><span class="en">No auto-fall for 5 s, movement still works · pad X = BOMB, Y = FREEZE, or BTNC tap = swap, hold = use</span></p></div>
+    <div class="card click" data-goto="arch"><div class="num">07</div><h3>CHAOS</h3><p class="muted"><span class="th">รอ 30 / 25 / 20 วิตาม level (HARD 15 / 13 / 10) นับหลัง CHAOS จบ นาน 5–7 วิ: สลับซ้าย/ขวา หรือตกเร็ว 2 เท่า (สุ่มด้วย LFSR) · จอมีแถบนับถอยหลัง</span><span class="en">Wait 30 / 25 / 20 s by level (HARD 15 / 13 / 10), counted after each event, for 5–7 s: reversed left/right or double speed (picked by an LFSR) · a bar counts down on screen</span></p></div>
+    <div class="card click" data-goto="io"><div class="num">08</div><h3>KEYBOARD / PAD</h3><p class="muted"><span class="th">เล่นด้วยจอยเป็นหลัก (หรือคีย์บอร์ด) ผ่าน bridge.py → UART · laptop เล่นเสียง SFX + เพลงตามสถานะจากบอร์ด · ปุ่มบนบอร์ดเป็นสำรอง</span><span class="en">Play mainly with a controller (or keyboard) via bridge.py → UART · the laptop plays SFX + music from the board's status · board buttons are the backup</span></p></div>
   </div>
   <div class="panel"><div class="kicker"><span class="th">สิ่งที่กรรมการจะเห็นวันเดโม</span><span class="en">What examiners will see on demo day</span></div>
     <div class="row" style="font-family:var(--mono);font-size:.9rem;gap:10px">
-      <span class="tag">reset</span>→<span class="tag">start menu: rotate to start</span>→<span class="tag">move · rotate · drop</span>→<span class="tag">clear lines + combo</span>→<span class="tag">BOMB / FREEZE</span>→<span class="tag">CHAOS (SW2 demo timer)</span>→<span class="tag">pause SW15</span>→<span class="tag">game over · SW0</span></div></div>
+      <span class="tag">reset</span>→<span class="tag">menu · SETTINGS</span>→<span class="tag">move · rotate · drop</span>→<span class="tag">clear lines + combo</span>→<span class="tag">BOMB / FREEZE</span>→<span class="tag">CHAOS (SW2 demo timer)</span>→<span class="tag">pause SW15</span>→<span class="tag">game over · high score</span></div></div>
 </div></section>
 
 <!-- 04 PLAY -->
@@ -388,6 +388,7 @@ body.pm .slide-inner{zoom:1!important;max-width:none!important} body.pm #archSvg
       <div class="panel" style="margin-top:10px;font-size:.88rem"><div class="kicker"><span class="th">ชี้เมาส์บนจอ: พิกเซล → ช่องในสนาม</span><span class="en">Hover the screen: pixel → board cell</span></div><div id="scanMap" class="mono" style="font-size:.82rem">—</div></div>
       <div class="callout" style="font-size:.86rem"><span class="th"><b>800 × 525</b> clock ต่อเฟรม (รวมช่วงมองไม่เห็น) × 60 Hz ≈ 25 MHz · <code>vga_sync</code> คือ counter 2 ตัว · <code>vga_renderer</code> ไม่มี frame buffer — คำนวณสีสดทุกพิกเซล</span><span class="en"><b>800 × 525</b> clocks per frame (incl. blanking) × 60 Hz ≈ 25 MHz · <code>vga_sync</code> is two counters · <code>vga_renderer</code> has no frame buffer — it computes each pixel live</span></div>
       <div class="callout" style="font-size:.86rem;border-color:var(--ok)"><span class="th">✔ ทดสอบบนบอร์ดจริงแล้ว (2 ธ.ค.): vga_sync + ขา VGA ใน XDC แสดงภาพ 640×480@60 แถบสี 8 สีบนจอจริง</span><span class="en">✔ Verified on the real board (Dec 2): vga_sync + our XDC VGA pins show 640×480@60 colour bars on a real monitor</span></div>
+      <div class="panel" style="margin-top:10px;font-size:.84rem"><div class="kicker"><span class="th">HUD ตอนเล่นจริง (ภาพจาก simulation ของ vga_renderer)</span><span class="en">Play HUD (frames from a vga_renderer simulation)</span></div><div style="aspect-ratio:1290/478;overflow:hidden;border-radius:6px;margin-top:6px"><img src="../../media/ui/20261210-hud-h1-sim.png" alt="HUD H1" style="width:100%;display:block"></div><div class="dim" style="margin-top:4px"><span class="th">ซ้าย: POWER / BOMB / FREEZE / CHAOS + แถบนับถอยหลัง (3-2-1 ชมพู, CHAOS ส้ม) + คำใบ้ปุ่มจอย · ขวา: NEXT / LEVEL / LINES / COMBO / HIGH</span><span class="en">Left: POWER / BOMB / FREEZE / CHAOS + countdown bar (3-2-1 pink, CHAOS orange) + pad hints · Right: NEXT / LEVEL / LINES / COMBO / HIGH</span></div></div>
     </div>
   </div>
 </div></section>
@@ -470,7 +471,7 @@ collide = |(oob | occ);   <span class="c">// OR-reduce of 8 bits</span></pre>
       <p class="dim" style="font-size:.8rem"><span class="th">แต่ละแถวใน ROM เก็บ offset (dx,dy) ของ 4 ช่อง = 16 บิต ไม่ต้องคำนวณการหมุนด้วยคณิตศาสตร์ตอนเล่น</span><span class="en">Each ROM entry stores the 4 (dx,dy) offsets = 16 bits; no rotation maths at run time</span></p>
     </div>
     <div>
-      <h3><span class="th">หมุนติดกำแพง → ยกเลิกการหมุน</span><span class="en">Rotating into a wall → rotation cancelled</span></h3>
+      <h3><span class="th">หมุนติดกำแพง → ลอง wall kick (SRS) อีก 4 ตำแหน่ง</span><span class="en">Rotating into a wall → try 4 SRS wall kicks</span></h3>
       <div class="minib" id="rotBoard"></div>
       <div class="row" style="margin-top:10px"><button class="btn" id="rbL">◀</button><button class="btn" id="rbR">▶</button><button class="btn pri" id="rbRot">⟳ BTNU</button><button class="btn" id="rbI"><span class="th">ฉาก: I ชิดกำแพง</span><span class="en">Scene: I at wall</span></button><button class="btn" id="rbT"><span class="th">ใช้ชิ้นที่เลือกในตาราง</span><span class="en">Use selected piece</span></button></div>
       <div class="callout" id="rotRes" style="min-height:2.6em"></div>
@@ -490,6 +491,7 @@ collide = |(oob | occ);   <span class="c">// OR-reduce of 8 bits</span></pre>
       <div class="panel mono" id="lcBits" style="margin-top:12px;font-size:.88rem;min-height:2.4em"></div>
       <div class="callout" id="lcMsg"></div>
       <p class="dim" style="font-size:.8rem"><span class="th">ทำงานหลาย clock (แถวละไม่กี่ clock) เพื่อให้ timing ผ่านง่าย — ทั้งหมดเสร็จในไม่ถึง 1 µs ซึ่งเร็วกว่าที่ตามองเห็นมาก</span><span class="en">Runs over several clocks (a few per row) to ease timing — still finishes in under 1 µs</span></p>
+      <div class="callout" style="font-size:.84rem"><span class="th">บนจอ: <code>clear_anim</code> เล่นประกายบนแถวที่ลบ + กรอบเรืองแสง + จอสั่นตามจำนวนแถว ขณะที่เกมเล่นต่อได้ทันที (ไม่หยุดรอ animation)</span><span class="en">On screen: <code>clear_anim</code> plays sparkles on the cleared rows + a frame glow + a screen shake sized by the line count, while the game goes on at once (no pause for the animation)</span></div>
     </div>
   </div>
 </div></section>
@@ -946,7 +948,7 @@ const MODS = {
   <span class="k">output</span> link_ok  <span class="c">// LED15</span>
 );`},
   button_control:{x:20,y:270,f:'button_control.v',sub:{th:'sync + debounce + repeat',en:'sync + debounce + repeat'},owner:'Korat',status:'done',
-    d:{th:'ที่เดียวที่ sync + debounce ปุ่มและสวิตช์ แล้ว OR กับ host_keys ให้พัลส์ move/rotate (เลื่อนซ้ำเมื่อกดค้าง), soft_drop และ use_bomb / use_freeze ตาม SW1',en:'The only place buttons and switches are synchronized and debounced, then OR-ed with host_keys: move/rotate pulses (auto-repeat on hold), soft_drop, and use_bomb / use_freeze chosen by SW1.'},
+    d:{th:'ที่เดียวที่ sync + debounce ปุ่มและสวิตช์ แล้ว OR กับ host_keys ให้พัลส์ move/rotate (เลื่อนซ้ำเมื่อกดค้าง), soft_drop และ use_bomb / use_freeze (คีย์ B / F หรือ BTNC กดค้าง)',en:'The only place buttons and switches are synchronized and debounced, then OR-ed with host_keys: move/rotate pulses (auto-repeat on hold), soft_drop, and use_bomb / use_freeze (keys B / F, or holding BTNC).'},
     p:`<span class="k">module</span> button_control(
   <span class="k">input</span> clk, rst,
   <span class="k">input</span> [4:0] btn_raw  <span class="c">// {C,D,U,R,L}</span>,
@@ -956,7 +958,7 @@ const MODS = {
   <span class="k">output</span> soft_drop, use_bomb, use_freeze,
   <span class="k">output</span> pause_level, select_level, demo_level
 );`},
-  timers:{x:20,y:410,f:'timers.v',sub:{th:'tick_pixel / fall / second',en:'tick_pixel / fall / second'},owner:'Teerawit',status:'in progress',
+  timers:{x:20,y:410,f:'timers.v',sub:{th:'tick_pixel / fall / second',en:'tick_pixel / fall / second'},owner:'Teerawit',status:'done',
     d:{th:'นับ clock 100 MHz แล้วปล่อย enable: tick_pixel ทุก 4 clock (25 MHz), tick_fall ตามเลเวล (เร็วขึ้นเมื่อ soft drop หรือ chaos, หยุดเมื่อ freeze หรือ pause) และ tick_second',en:'Counts the 100 MHz clock and emits enables: tick_pixel every 4 clocks (25 MHz), tick_fall by level (faster on soft drop or chaos, stopped by freeze or pause) and tick_second.'},
     p:`<span class="k">module</span> timers(
   <span class="k">input</span> clk, rst,
@@ -965,14 +967,14 @@ const MODS = {
   <span class="k">output</span> tick_pixel  <span class="c">// never gated</span>,
   <span class="k">output</span> tick_fall, tick_second
 );`},
-  lfsr:{x:265,y:20,f:'lfsr.v',sub:{th:'16-bit LFSR',en:'16-bit LFSR'},owner:'Teerawit',status:'in progress',
+  lfsr:{x:265,y:20,f:'lfsr.v',sub:{th:'16-bit LFSR',en:'16-bit LFSR'},owner:'Teerawit',status:'done',
     d:{th:'shift register 16 บิต + XOR ให้เลขสุ่มเทียม ใช้เลือกชนิดตัวต่อถัดไปและชนิดของ CHAOS',en:'16-bit shift register + XOR feedback for pseudo-random numbers: next piece type and the chaos event type.'},
     p:`<span class="k">module</span> lfsr(
   <span class="k">input</span> clk, rst, step,
   <span class="k">output</span> [2:0] new_type  <span class="c">// 1..7</span>,
   <span class="k">output</span> [1:0] rand_bits  <span class="c">// to chaos</span>
 );`},
-  game_fsm:{x:265,y:150,w:220,h:70,f:'game_fsm.v',sub:{th:'the brain: MENU…GAME_OVER',en:'the brain: MENU…GAME_OVER'},owner:'Teerawit',status:'in progress',
+  game_fsm:{x:265,y:150,w:220,h:70,f:'game_fsm.v',sub:{th:'the brain: MENU…GAME_OVER',en:'the brain: MENU…GAME_OVER'},owner:'Teerawit',status:'done',
     d:{th:'FSM หลัก ถือ register ของตัวต่อที่ตก ตัดสินใจขยับจากผล collision เป็นโมดูลเดียวที่เขียน board_memory (lock, bomb, ลบแถว) สลับซ้าย/ขวาเมื่อ chaos_reverse',en:'Main FSM. Holds the falling-piece registers, moves only if collision allows, and is the ONLY writer of board_memory (lock, bomb, row removal). Swaps left/right while chaos_reverse.'},
     p:`<span class="k">module</span> game_fsm(
   <span class="k">input</span> clk, rst, move_left, move_right, rotate, pause,
@@ -984,20 +986,20 @@ const MODS = {
   <span class="k">output</span> start_clear, piece_locked, bomb_done, playing
 );`},
   tetromino:{x:265,y:290,f:'tetromino.v',sub:{th:'SRS shape ROM',en:'SRS shape ROM'},owner:'Korat',status:'done',
-    d:{th:'ROM: (ชนิด, การหมุน) → ตำแหน่ง 4 ช่อง ตาม SRS 7 ชนิด × 4 การหมุน (ไม่มี wall kick)',en:'ROM: (type, rotation) → the 4 cell offsets, SRS layout, 7 types × 4 rotations (no wall kicks).'},
+    d:{th:'ROM: (ชนิด, การหมุน) → ตำแหน่ง 4 ช่อง ตาม SRS 7 ชนิด × 4 การหมุน (wall kick อยู่ใน game_fsm)',en:'ROM: (type, rotation) → the 4 cell offsets, SRS layout, 7 types × 4 rotations (wall kicks are in game_fsm).'},
     p:`<span class="k">module</span> tetromino(
   <span class="k">input</span> [2:0] piece_type, [1:0] rot,
   <span class="k">output</span> [15:0] cells  <span class="c">// 4 × {dx,dy}</span>
 );`},
-  chaos_controller:{x:265,y:400,f:'chaos_controller.v',sub:{th:'every 30 s for 5 s',en:'every 30 s for 5 s'},owner:'Teerawit',status:'in progress',
-    d:{th:'นับถอยหลัง 30 วินาทีเกม แล้วเปิด CHAOS 5 วินาที: สลับซ้าย/ขวา หรือตกเร็ว 2 เท่า เลือกด้วยบิตสุ่มจาก lfsr',en:'Counts 30 game-seconds, then turns on a 5 s CHAOS event: reversed left/right or double speed, chosen by a random bit from lfsr.'},
+  chaos_controller:{x:265,y:400,f:'chaos_controller.v',sub:{th:'wait 30/25/20 s by level',en:'wait 30/25/20 s by level'},owner:'Teerawit',status:'done',
+    d:{th:'นับถอยหลังวินาทีเกม (30 / 25 / 20 ตาม level, HARD 15 / 13 / 10) แล้วเปิด CHAOS 5–7 วินาที: สลับซ้าย/ขวา หรือตกเร็ว 2 เท่า เลือกด้วยบิตสุ่มจาก lfsr · เริ่มนับใหม่หลัง CHAOS จบ',en:'Counts game-seconds (30 / 25 / 20 by level, HARD 15 / 13 / 10), then turns on a 5–7 s CHAOS event: reversed left/right or double speed, chosen by a random bit from lfsr · the wait restarts after each event.'},
     p:`<span class="k">module</span> chaos_controller(
   <span class="k">input</span> clk, rst, tick_second, playing,
   <span class="k">input</span> [1:0] rand_bits,
   <span class="k">output</span> chaos_reverse, chaos_fast,
   <span class="k">output</span> [4:0] chaos_countdown, [2:0] chaos_remaining  <span class="c">// UI</span>
 );`},
-  powerup_controller:{x:265,y:510,f:'powerup_controller.v',sub:{th:'charges, BOMB, FREEZE',en:'charges, BOMB, FREEZE'},owner:'Pornnapat',status:'in progress',
+  powerup_controller:{x:265,y:510,f:'powerup_controller.v',sub:{th:'charges, BOMB, FREEZE',en:'charges, BOMB, FREEZE'},owner:'Pornnapat',status:'done',
     d:{th:'+1 charge ทุก 5 แถว (สูงสุด 5) ใช้ BOMB → ส่ง bomb_req ให้ game_fsm จนได้ bomb_done ใช้ FREEZE → freeze_active 5 วินาที',en:'+1 charge per 5 cleared lines (max 5). BOMB → bomb_req to game_fsm until bomb_done. FREEZE → freeze_active for 5 s.'},
     p:`<span class="k">module</span> powerup_controller(
   <span class="k">input</span> clk, rst, tick_second, playing, pause,
@@ -1028,7 +1030,7 @@ const MODS = {
   <span class="k">output</span> shift_req, [4:0] shift_row  <span class="c">// to game_fsm</span>,
   <span class="k">output</span> [2:0] lines_cleared
 );`},
-  score_combo:{x:520,y:510,f:'score_combo.v',sub:{th:'score · lines · level · combo',en:'score · lines · level · combo'},owner:'Pholawath',status:'in progress',
+  score_combo:{x:520,y:510,f:'score_combo.v',sub:{th:'score · lines · level · combo',en:'score · lines · level · combo'},owner:'Pholawath',status:'done',
     d:{th:'คะแนน BCD 6 หลัก: 100/300/500/800 + 50×combo, นับแถว, เลเวล = 1 + แถว/10 (สูงสุด 15) ส่งเลเวลให้ timers',en:'6-digit BCD score: 100/300/500/800 + 50×combo, total lines, level = 1 + lines/10 (max 15), sent to timers.'},
     p:`<span class="k">module</span> score_combo(
   <span class="k">input</span> clk, rst, clear_done, [2:0] lines_cleared, piece_locked,
@@ -1041,7 +1043,7 @@ const MODS = {
   <span class="k">input</span> clk, rst, [23:0] score_bcd,
   <span class="k">output</span> [7:0] an, [6:0] seg  <span class="c">// active-low</span>
 );`},
-  vga_renderer:{x:790,y:150,f:'vga_renderer.v',sub:{th:'pixel → RGB + UI',en:'pixel → RGB + UI'},owner:'Nassasi',status:'in progress',
+  vga_renderer:{x:790,y:150,f:'vga_renderer.v',sub:{th:'pixel → RGB + UI',en:'pixel → RGB + UI'},owner:'Nassasi',status:'done',
     d:{th:'ไม่มี frame buffer: คำนวณสีสดทุกพิกเซล — กระดาน, ตัวต่อที่ตก, next, คะแนน/เลเวล/combo, charge, chaos countdown, PAUSED / GAME OVER',en:'No frame buffer: computes every pixel live — board, falling piece, next piece, score/level/combo, charges, chaos countdown, PAUSED / GAME OVER.'},
     p:`<span class="k">module</span> vga_renderer(
   <span class="k">input</span> [9:0] pixel_x, pixel_y, video_on,
@@ -1183,12 +1185,12 @@ const FSM_TR=[
   {id:'s_f',a:'SPAWN',b:'FALL',l:'spawn ok',th:'ตำแหน่งเกิดว่าง → collide = 0 → เริ่มตก',en:'Spawn position is free → collide = 0 → start falling'},
   {id:'s_g',a:'SPAWN',b:'GAME_OVER',l:'spawn blocked',th:'ตำแหน่งเกิดมีบล็อก (กองสูงถึงด้านบน) → เกมจบ',en:'Spawn position occupied (stack reached the top) → game over'},
   {id:'f_f',a:'FALL',b:'FALL',l:'tick & !collide',th:'ทุก tick_fall ทดสอบ y+1 ไม่ชน → ลง 1 ช่อง (เลื่อน/หมุนก็ทำในสถานะนี้ ซ้าย/ขวาสลับเมื่อ chaos_reverse)',en:'On each tick_fall test y+1; no collision → move down (moves/rotations also happen here; left/right swap during chaos_reverse)'},
-  {id:'f_b',a:'FALL',b:'BOMB',l:'bomb_req',th:'มี bomb_req จาก powerup_controller → ไปลบบล็อกที่ล็อกแล้วในพื้นที่ 3×3',en:'bomb_req from powerup_controller → go clear locked cells in the 3×3 area'},
+  {id:'f_b',a:'FALL',b:'BOMB',l:'bomb_req',th:'ระเบิดที่ผู้เล่นบังคับตกถึงพื้น/บล็อก → ลบ 3×3 ตรงจุดนั้น แล้วตัวต่อเดิมกลับมา',en:'the steered bomb lands → clear the 3×3 where it hit, then the same piece comes back'},
   {id:'b_f',a:'BOMB',b:'FALL',l:'bomb_done',th:'เขียน 0 ทีละช่อง (ข้ามช่องนอกกระดาน) ส่ง bomb_done แล้วรันรอบ line clear (รายละเอียดคะแนน/combo กำลังตกลงใน #16)',en:'Writes 0 one cell per clock (skips cells outside), pulses bomb_done, then runs a line-clear pass (score/combo detail under discussion in #16)'},
   {id:'f_l',a:'FALL',b:'LOCK',l:'tick & collide',th:'ทดสอบ y+1 แล้วชน → ลงต่อไม่ได้ → LOCK',en:'Testing y+1 collides → cannot go lower → LOCK'},
   {id:'l_c',a:'LOCK',b:'CLEAR',l:'written',th:'เขียน 4 ช่องลง board_memory → start_clear',en:'4 cells written to board_memory → start_clear'},
   {id:'c_s',a:'CLEAR',b:'SPAWN',l:'clear_done',th:'line_clear เสร็จ (0–4 แถว) คะแนน/combo อัปเดต → ตัวต่อถัดไป',en:'line_clear finished (0–4 rows), score/combo updated → next piece'},
-  {id:'g_r',a:'GAME_OVER',b:'RESET',l:'SW0',th:'สับ SW0 → reset เริ่มเกมใหม่',en:'Flip SW0 → reset for a new game'},
+  {id:'g_r',a:'GAME_OVER',b:'RESET',l:'SW0',th:'เลือก RESTART / MAIN MENU (หรือสับ SW0) → game reset เริ่มใหม่ (high score ยังอยู่)',en:'Pick RESTART / MAIN MENU (or flip SW0) → game reset (the high score is kept)'},
 ];
 function initFSM(){
   const host=$('#fsmSvg'); const svg=s('svg',{viewBox:'0 0 800 450',width:'100%'}); host.appendChild(svg);
@@ -1220,11 +1222,11 @@ function initFSM(){
 const IO=[
   {p:'clk',r:'100 MHz clock',io:'IN',th:'จังหวะหลักของทั้งระบบ timers แบ่งเป็น tick_pixel (25 MHz), tick_fall และ tick_second',en:'Master timing; timers derives tick_pixel (25 MHz), tick_fall and tick_second as enables'},
   {p:'btnl',r:'BTNL / BTNR',io:'IN',th:'เลื่อนซ้าย / ขวา (กดค้าง = เลื่อนซ้ำ) — ปุ่มสำรองของคีย์บอร์ด',en:'Move left / right (hold = auto-repeat) — backup for the keyboard'},
-  {p:'btnu',r:'BTNU',io:'IN',th:'หมุน (ชน → ยกเลิก) และเริ่มเกมจากหน้าเมนู',en:'Rotate (collision → cancelled); starts the game from the menu'},
+  {p:'btnu',r:'BTNU',io:'IN',th:'หมุน (ชน → ลอง wall kick) · ในเมนู = เลื่อนขึ้น',en:'Rotate (collision → try wall kicks) · in menus: move up'},
   {p:'btnd',r:'BTND',io:'IN',th:'Soft drop — กดค้างให้ตกเร็ว',en:'Soft drop — hold to fall faster'},
-  {p:'btnc',r:'BTNC',io:'IN',th:'ใช้ power-up ที่เลือกด้วย SW1 (0 = BOMB, 1 = FREEZE)',en:'Use the power-up selected by SW1 (0 = BOMB, 1 = FREEZE)'},
-  {p:'sw',r:'SW0 · SW1 · SW2 · SW15',io:'IN',th:'SW0 รีเซ็ต · SW1 เลือก power-up · SW2 demo timer (นาฬิกาเกมเร็ว 4 เท่า) · SW15 pause',en:'SW0 reset · SW1 power-up select · SW2 demo timer (game clock 4× faster) · SW15 pause'},
-  {p:'usb',r:'USB-UART (UART_TXD_IN)',io:'IN',th:'คีย์บอร์ด/จอยจาก laptop ผ่าน bridge.py 115200 8N1 และเป็นช่อง USB-JTAG สำหรับโปรแกรม .bit',en:'Keyboard / controller from the laptop via bridge.py at 115200 8N1; same USB port programs the .bit over JTAG'},
+  {p:'btnc',r:'BTNC',io:'IN',th:'กดสั้น = สลับ BOMB / FREEZE (ในเมนู = เลือก) · กดค้าง 0.4 วิ = ใช้ตัวที่เลือก',en:'Tap = swap BOMB / FREEZE (in menus: select) · hold 0.4 s = use the selected one'},
+  {p:'sw',r:'SW0 · SW2 · SW15',io:'IN',th:'SW0 กลับเมนู (เก็บ high score) · SW2 demo timer (นาฬิกาเกมเร็ว 4 เท่า) · SW15 pause',en:'SW0 back to the menu (keeps the high score) · SW2 demo timer (game clock 4× faster) · SW15 pause'},
+  {p:'usb',r:'USB-UART (TXD_IN / RXD_OUT)',io:'IN/OUT',th:'เข้า: คีย์บอร์ด/จอยจาก bridge.py 115200 8N1 · ออก: สถานะเกมให้ laptop เล่นเสียง · ช่องเดียวกันใช้โปรแกรม .bit',en:'In: keyboard / controller from bridge.py at 115200 8N1 · out: game status so the laptop plays sound · the same USB port programs the .bit'},
   {p:'vga',r:'VGA RGB / HS / VS',io:'OUT',th:'ภาพ 640×480 @60Hz สี 12 บิต (R,G,B อย่างละ 4 บิต)',en:'640×480 @60Hz, 12-bit colour (4 bits each R,G,B)'},
   {p:'seg',r:'7-segment',io:'OUT',th:'แสดงคะแนน 6 หลัก BCD (สแกนทีละหลัก)',en:'Shows the 6-digit BCD score (multiplexed)'},
   {p:'leds',r:'LED0–15',io:'OUT',th:'LED[3:0] = จำนวน charge, LED4 = freeze, LED5 = chaos, LED15 = laptop เชื่อมต่อ',en:'LED[3:0] = charge count, LED4 = freeze, LED5 = chaos, LED15 = host link'},
@@ -1362,10 +1364,16 @@ function initRotation(){
   function render(){ const cs=$$('i',gr); cs.forEach((c,i)=>{ const x=i%CW,y=Math.floor(i/CW); c.style.background=bd[y][x]?COLORS[bd[y][x]]:'#0f1830'; c.style.outline=''; });
     ROM[P.t][P.r].forEach(([dx,dy])=>{ const x=P.x+dx,y=P.y+dy; if(x>=0&&x<CW&&y>=0&&y<CH) cs[y*CW+x].style.background=COLORS[P.t]; });
     if(ghost) ROM[ghost.t][ghost.r].forEach(([dx,dy])=>{ const x=ghost.x+dx,y=ghost.y+dy; if(x>=0&&x<CW&&y>=0&&y<CH){ cs[y*CW+x].style.outline='2px dashed #f87171'; } }); }
+  // SRS clockwise kicks (dx,dy), y down — same table as game_fsm kick_off
+  const KICK={n:[[[-1,0],[-1,-1],[0,2],[-1,2]],[[1,0],[1,1],[0,-2],[1,-2]],[[1,0],[1,-1],[0,2],[1,2]],[[-1,0],[-1,1],[0,-2],[-1,-2]]],
+              i:[[[-2,0],[1,0],[-2,1],[1,-2]],[[-1,0],[2,0],[-1,-2],[2,1]],[[2,0],[-1,0],[2,-1],[-1,2]],[[1,0],[-2,0],[1,2],[-2,-1]]]};
   const act=(fn,isRot)=>{ const p={...P}; fn(p); ghost=null;
+    if(isRot&&!ok(p)){ const ks=KICK[P.t===1?'i':'n'][P.r];
+      for(let k=0;k<ks.length;k++){ const q={...p,x:p.x+ks[k][0],y:p.y+ks[k][1]};
+        if(ok(q)){ P=q; $('#rotRes').innerHTML=LL({th:`✔ หมุนได้ด้วย wall kick ${k+1} (เลื่อน ${ks[k][0]}, ${ks[k][1]})`,en:`✔ Rotated with wall kick ${k+1} (shift ${ks[k][0]}, ${ks[k][1]})`}); render(); return; } } }
     if(ok(p)){ P=p; $('#rotRes').innerHTML=isRot?LL({th:'✔ หมุนได้ — ตำแหน่งใหม่ไม่ชน',en:'✔ Rotation accepted — new position is free'}):''; }
     else { ghost=p; const oob=ROM[p.t][p.r].filter(([dx,dy])=>{const x=p.x+dx; return x<0||x>=CW;}).length;
-      $('#rotRes').innerHTML=`<span style="color:var(--bad)">✘ ${isRot?LL({th:'ยกเลิกการหมุน',en:'Rotation cancelled'}):LL({th:'ขยับไม่ได้',en:'Move rejected'})}</span> — ${oob?LL({th:`${oob} ช่องหลุดขอบสนาม (กรอบแดง)`,en:`${oob} cell(s) outside the board (red outline)`}):LL({th:'ทับบล็อกที่มีอยู่ (กรอบแดง)',en:'overlaps existing blocks (red outline)'})}. ${LL({th:'ตัวต่ออยู่ที่เดิม',en:'The piece stays where it was.'})}`; }
+      $('#rotRes').innerHTML=`<span style="color:var(--bad)">✘ ${isRot?LL({th:'ชนครบทั้ง 5 ตำแหน่ง → ยกเลิกการหมุน',en:'All 5 positions collide → rotation cancelled'}):LL({th:'ขยับไม่ได้',en:'Move rejected'})}</span> — ${oob?LL({th:`${oob} ช่องหลุดขอบสนาม (กรอบแดง)`,en:`${oob} cell(s) outside the board (red outline)`}):LL({th:'ทับบล็อกที่มีอยู่ (กรอบแดง)',en:'overlaps existing blocks (red outline)'})}. ${LL({th:'ตัวต่ออยู่ที่เดิม',en:'The piece stays where it was.'})}`; }
     render(); };
   $('#rbL').onclick=()=>act(p=>p.x--); $('#rbR').onclick=()=>act(p=>p.x++); $('#rbRot').onclick=()=>act(p=>p.r=(p.r+1)%4,true);
   $('#rbI').onclick=()=>{ P={t:1,r:1,x:7,y:2}; ghost=null; $('#rotRes').innerHTML=LL({th:'I แนวตั้งชิดกำแพงขวา — ลองกด ⟳',en:'Vertical I against the right wall — try ⟳'}); render(); };
@@ -1464,9 +1472,9 @@ function initScore(){
 
 // ===== Verification, risks, team, QA, glossary =====
 const VERIFY=[
-  {t:'UNIT TESTBENCHES',th:'ทุกโมดูลมี testbench ที่ตรวจตัวเอง พิมพ์ TB_PASS / TB_FAIL',en:'Every module has a self-checking testbench printing TB_PASS / TB_FAIL',c:{th:['17 testbench รันใน CI ทุก PR','เริ่มจาก: tetromino, board_memory, collision, line_clear, uart_rx, host_input, button_control, seven_segment, vga_sync','ครบทุกโมดูลแล้ว ไม่มี stub เหลือ (8 ธ.ค.) + เทสต์ใหม่จากบั๊กที่เจอบนบอร์ด'],en:['17 testbenches run in CI on every PR','First: tetromino, board_memory, collision, line_clear, uart_rx, host_input, button_control, seven_segment, vga_sync','Every module now has real checks, no stubs left (Dec 8) + new tests for the bugs found on the board']}},
+  {t:'UNIT TESTBENCHES',th:'ทุกโมดูลมี testbench ที่ตรวจตัวเอง พิมพ์ TB_PASS / TB_FAIL',en:'Every module has a self-checking testbench printing TB_PASS / TB_FAIL',c:{th:['24 testbench รันใน CI ทุก PR','เริ่มจาก: tetromino, board_memory, collision, line_clear, uart_rx, host_input, button_control, seven_segment, vga_sync','ครบทุกโมดูลแล้ว ไม่มี stub เหลือ (8 ธ.ค.) + เทสต์ใหม่จากบั๊กที่เจอบนบอร์ด'],en:['24 testbenches run in CI on every PR','First: tetromino, board_memory, collision, line_clear, uart_rx, host_input, button_control, seven_segment, vga_sync','Every module now has real checks, no stubs left (Dec 8) + new tests for the bugs found on the board']}},
   {t:'LINT + LAYOUT',th:'Verilator lint และตรวจตำแหน่งไฟล์ใน CI',en:'Verilator lint and a file-layout check in CI',c:{th:['ห้ามมี latch / clock จาก logic','ทุกไฟล์ default_nettype none','CI ต้องเขียวก่อน merge'],en:['No latches, no logic-generated clocks','default_nettype none in every file','CI must be green before merge']}},
-  {t:'TEST-FIRST FIXES',th:'บั๊กต้องมี test ที่ fail ก่อนแก้ และลองใส่บั๊กดูว่า test จับได้',en:'Every bug fix starts with a failing test; mutation checks prove tests catch bugs',c:{th:['collision: กำแพง พื้น บล็อก','line_clear: 1–4 แถว แถวไม่ติดกัน','button_control: debounce + auto-repeat + host keys'],en:['collision: walls, floor, blocks','line_clear: 1–4 rows, non-adjacent rows','button_control: debounce + auto-repeat + host keys']}},
+  {t:'TEST-FIRST FIXES',th:'บั๊กต้องมี test ที่ fail ก่อนแก้ และลองใส่บั๊กดูว่า test จับได้',en:'Every bug fix starts with a failing test; mutation checks prove tests catch bugs',c:{th:['collision: กำแพง พื้น บล็อก','line_clear: 1–4 แถว แถวไม่ติดกัน','button_control: debounce + auto-repeat + host keys','chaos_controller: ค่าเริ่มหลัง program บอร์ด (เคยเกิด CHAOS ทันทีในเกมแรก)'],en:['collision: walls, floor, blocks','line_clear: 1–4 rows, non-adjacent rows','button_control: debounce + auto-repeat + host keys','chaos_controller: power-up value after programming (chaos used to start at once in the first game)']}},
   {t:'BOARD BRING-UP',th:'2 ธ.ค.: bitstream ทดลองบนบอร์ดจริง ผ่านทุกข้อ',en:'Dec 2: experimental bitstream on the real board — every item passed',c:{th:['VGA 640×480 แถบสี 8 สี + กล่องเลื่อนได้','ปุ่ม/สวิตช์ → LED, 7-seg นับการกด','bridge.py → UART → LED15 ติด และดับเมื่อหยุดส่ง','Vivado timing ผ่าน WNS +3.5 ns'],en:['VGA 640×480 colour bars + a movable box','Buttons/switches → LEDs, 7-seg press counters','bridge.py → UART → LED15 on, off when the bridge stops','Vivado timing met, WNS +3.5 ns']}},
   {t:'FULL-GAME BOARD TEST',th:'8 ธ.ค.: เกมเต็มบนบอร์ดจริง เจอ 3 บั๊กที่ CI ไม่เห็น แก้แล้วพร้อมเทสต์',en:'Dec 8: the full game on the real board found 3 bugs CI could not see — fixed, each with a test',c:{th:['เล่นได้ครบ: เลื่อน หมุน ตกเร็ว ลบแถว คะแนน 7-seg คีย์บอร์ดผ่าน bridge, pause, reset, game over','บั๊ก: ชิ้นหายที่ขอบซ้าย (piece_x 4 bit วนเป็น 15) → piece_x 5 bit มีเครื่องหมาย','บั๊ก: ภาพแตก (HS/VS glitch) → register ขา sync · 7-seg อ่านไม่ออก (ขากลับด้าน) → ต่อ a..g ใหม่ + คะแนนจริง','timing: Vivado WNS −3.9 ns ทั้งที่ CI เขียว → แยกเช็คชน 3 จังหวะ + mux แทนการคูณ → +0.58 ns'+'<br><img src="../../media/board/20261208-t7-live-score-7seg.jpg" alt="board" style="max-height:170px;border-radius:8px;margin-top:6px">'],en:['Playable end to end: move, rotate, soft drop, line clear, 7-seg score, keyboard via bridge, pause, reset, game over','Bug: piece vanished at the left wall (4-bit piece_x wrapped to 15) → signed 5-bit piece_x','Bug: broken picture (HS/VS glitches) → registered sync pins · unreadable 7-seg (reversed pins) → a..g in order + live score','Timing: Vivado WNS −3.9 ns while CI was green → 3-step registered move check + muxes instead of multiplies → +0.58 ns'+'<br><img src="../../media/board/20261208-t7-live-score-7seg.jpg" alt="board" style="max-height:170px;border-radius:8px;margin-top:6px">']}},
 ];
@@ -1474,7 +1482,7 @@ const RISKS=[
   {k:'core',th:['รวมระบบช้า (โมดูลหลักยังไม่เสร็จ)','ทำ board bring-up ไว้ก่อน (VGA, input, 7-seg ผ่านแล้ว) และล็อก port ใน INTERFACES.md'],en:['Late integration (core modules still in progress)','Board bring-up done early (VGA, input, 7-seg proven) and ports frozen in INTERFACES.md']},
   {k:'core',th:['bridge / laptop มีปัญหาวันเดโม','ปุ่มบนบอร์ดใช้ได้พร้อมกันเสมอ เป็นทางสำรอง'],en:['Bridge / laptop fails on demo day','Board buttons always work in parallel as the backup']},
   {k:'core',th:['ปุ่มเด้ง / สัญญาณไม่ sync','sync + debounce ที่ button_control ที่เดียว'],en:['Button bounce / unsynchronized inputs','Sync + debounce in button_control only']},
-  {k:'core',th:['Timing closure','clock เดียว + enable · เกมเต็มเคยติดลบ WNS −3.9 ns (CI ไม่ตรวจ timing) → แก้แล้ว +0.58 ns และมีสคริปต์ check_timing.py ให้เช็คก่อน PR'],en:['Timing closure','One clock + enables · the full game once failed at WNS −3.9 ns (CI does not check timing) → fixed to +0.58 ns, and check_timing.py now runs before a PR']},
+  {k:'core',th:['Timing closure','clock เดียว + enable · เกมเต็มเคยติดลบ WNS −3.9 ns (CI ไม่ตรวจ timing) → แก้แล้ว ตอนนี้ +0.34 ns รวม HUD ใหม่ และมีสคริปต์ check_timing.py ให้เช็คก่อน PR'],en:['Timing closure','One clock + enables · the full game once failed at WNS −3.9 ns (CI does not check timing) → fixed, now +0.34 ns with the new HUD, and check_timing.py now runs before a PR']},
   {k:'core',th:['กติกาไม่ชัด ทำให้แต่ละคนเดาต่างกัน','ตัดสินใน issue (#43, #16) แล้วบันทึกใน INTERFACES.md'],en:['Unclear rules make people guess differently','Decide in issues (#43, #16) and record them in INTERFACES.md']},
   {k:'core',th:['เวลาไม่พอ (ช่วงสอบ)','feature freeze ที่ P4, ส่วนเสริมอยู่ใน rtl/features/ ปิดได้ด้วย parameter'],en:['Running out of time (exam period)','Feature freeze at P4; optional features live in rtl/features/ and switch off by a parameter']},
 ];
@@ -1489,15 +1497,15 @@ const TEAM=[
 const QA=[
   {go:'arch',th:['ทำไมไม่ใช้ CPU / MicroBlaze?','วิชานี้เน้นออกแบบวงจรดิจิทัล การทำเป็น RTL ล้วนทำให้เราออกแบบ FSM, memory และ timing เองทั้งหมด และทุกอย่างทำงานขนานกันจริง'],en:['Why not a CPU / MicroBlaze?','The course is about digital logic design. Pure RTL means we design the FSM, memory and timing ourselves, and everything runs truly in parallel.']},
   {go:'collision',th:['ตรวจการชนอย่างไร?','บวก offset 4 ช่องจาก ROM กับตำแหน่งที่จะไป แต่ละช่องตรวจ "หลุดขอบ OR ทับบล็อก" แล้ว OR รวมเป็น collide — เป็นวงจร combinational ได้ผลภายใน 1 clock'],en:['How is collision detected?','Add the 4 ROM offsets to the target position; each cell checks "out of bounds OR occupied"; OR them into collide — combinational, ready within one clock.']},
-  {go:'rotation',th:['หมุนติดกำแพงแล้วเกิดอะไรขึ้น?','ใช้รูปร่างตาม SRS แต่ไม่มี wall kick: ทดสอบตำแหน่งหลังหมุนก่อน ถ้าชนหรือหลุดขอบ → ยกเลิกการหมุน'],en:['What happens when rotating against a wall?','SRS shapes without wall kicks: we test the rotated position first; if it collides or leaves the board the rotation is cancelled.']},
+  {go:'rotation',th:['หมุนติดกำแพงแล้วเกิดอะไรขึ้น?','ใช้ SRS พร้อม wall kick: ทดสอบตำแหน่งหลังหมุนก่อน ถ้าชนจะลองเลื่อนอีก 4 ตำแหน่งตามตาราง SRS (I มีตารางของตัวเอง) ใช้ตำแหน่งแรกที่ไม่ชน ถ้าชนครบ 5 → ยกเลิกการหมุน'],en:['What happens when rotating against a wall?','SRS with wall kicks: we test the rotated position first; if it collides we try 4 more offsets from the SRS table (I has its own) and take the first free one; if all 5 collide the rotation is cancelled.']},
   {go:'play',th:['board เก็บไว้อย่างไร? ใครเขียนได้?','10×20 = 200 ช่อง × 3 บิต = 600 บิต ตัวต่อที่ตกอยู่ใน register ของ FSM จนกว่าจะ LOCK และ game_fsm เป็นโมดูลเดียวที่เขียน board ได้ (lock, bomb, ลบแถว)'],en:['How is the board stored? Who may write it?','10×20 = 200 cells × 3 bits = 600 bits. The falling piece lives in FSM registers until LOCK, and game_fsm is the only module that writes the board (lock, bomb, row removal).']},
   {go:'vga',th:['ไม่มี frame buffer แล้ววาดภาพได้อย่างไร?','vga_sync บอกพิกัดพิกเซลปัจจุบัน renderer คำนวณสดว่าพิกเซลนั้นตกอยู่ในช่องไหน: col = (x−220)/20, row = (y−50)/20 แล้วอ่านสีจาก board_memory'],en:['How do you draw without a frame buffer?','vga_sync gives the current pixel; the renderer computes on the fly which cell it is in: col = (x−220)/20, row = (y−50)/20, then reads the colour from board_memory.']},
   {go:'vga',th:['pixel clock มาจากไหน?','ใช้ clock enable ทุก 4 clock จาก 100 MHz → 25 MHz ใกล้กับ 25.175 MHz ของมาตรฐาน ซึ่งจอส่วนใหญ่รับได้'],en:['Where does the pixel clock come from?','A clock enable every 4 cycles of 100 MHz → 25 MHz, close to the 25.175 MHz standard; most monitors accept it.']},
   {go:'debounce',th:['ทำไมต้อง debounce?','ปุ่มกลไกเด้งหลายครั้งในไม่กี่ ms ถ้าไม่กรอง กด 1 ครั้งตัวต่ออาจขยับหลายช่อง'],en:['Why debounce?','Mechanical buttons bounce for a few ms; without filtering one press could move the piece several cells.']},
   {go:'fsm',th:['FSM มีกี่สถานะ อะไรบ้าง?','8 สถานะ: RESET, START_MENU, SPAWN, FALL, LOCK, CLEAR, GAME_OVER, BOMB — ใช้ครบ 3 บิตพอดี'],en:['How many FSM states?','Eight: RESET, START_MENU, SPAWN, FALL, LOCK, CLEAR, GAME_OVER, BOMB — exactly fills 3 bits.']},
   {go:'linecl',th:['ลบหลายแถวพร้อมกันได้ไหม?','ได้ line_clear สแกนจากล่างขึ้นบน เจอแถวเต็มก็เลื่อนแถวบนลงแล้วตรวจแถวเดิมซ้ำ จึงลบได้ 1–4 แถวในรอบเดียว ใช้หลาย clock แต่เร็วกว่าตาเห็นมาก'],en:['Can several rows clear at once?','Yes. line_clear scans bottom-up and re-checks a row after shifting, so 1–4 rows clear in one pass — multiple clocks, but far faster than the eye can see.']},
-  {go:'features',th:['CHAOS ทำงานอย่างไร?','chaos_controller นับ 30 วินาทีเกม แล้วใช้บิตสุ่มจาก LFSR เลือกสลับซ้าย/ขวา (game_fsm สลับ move_left/right) หรือตกเร็ว 2 เท่า (timers) นาน 5 วินาที — SW2 ทำให้นาฬิกาเกมเร็ว 4 เท่าไว้เดโม'],en:['How does CHAOS work?','chaos_controller counts 30 game-seconds, then a random LFSR bit picks reversed left/right (game_fsm swaps move_left/right) or double speed (timers) for 5 s — SW2 makes the game clock 4× faster for the demo.']},
-  {go:'features',th:['BOMB / FREEZE ทำงานอย่างไร?','powerup_controller ให้ charge ทุก 5 แถว (สูงสุด 5) BOMB ส่ง bomb_req ให้ game_fsm ลบบล็อกในพื้นที่ 3×3 ทีละช่อง FREEZE หยุด tick_fall 5 วินาทีแต่ยังเลื่อนได้'],en:['How do BOMB / FREEZE work?','powerup_controller grants a charge per 5 lines (max 5). BOMB sends bomb_req; game_fsm clears the 3×3 area one cell per clock. FREEZE stops tick_fall for 5 s while movement still works.']},
+  {go:'features',th:['CHAOS ทำงานอย่างไร?','chaos_controller นับวินาทีเกม (30 / 25 / 20 ตาม level นับหลัง CHAOS ก่อนหน้าจบ) แล้วใช้บิตสุ่มจาก LFSR เลือกสลับซ้าย/ขวา (game_fsm สลับ move_left/right) หรือตกเร็ว 2 เท่า (timers) นาน 5–7 วินาที — SW2 ทำให้นาฬิกาเกมเร็ว 4 เท่าไว้เดโม'],en:['How does CHAOS work?','chaos_controller counts game-seconds (30 / 25 / 20 by level, after the last event ends), then a random LFSR bit picks reversed left/right (game_fsm swaps move_left/right) or double speed (timers) for 5–7 s — SW2 makes the game clock 4× faster for the demo.']},
+  {go:'features',th:['BOMB / FREEZE ทำงานอย่างไร?','powerup_controller ให้ charge ทุก 5 แถว (สูงสุด 5) BOMB เปลี่ยนตัวต่อเป็นระเบิด 1 ช่องที่บังคับได้ ตกถึงไหน game_fsm ลบ 3×3 ตรงนั้นทีละช่อง แล้วตัวต่อเดิมกลับมา FREEZE หยุด tick_fall 5 วินาทีแต่ยังเลื่อนได้'],en:['How do BOMB / FREEZE work?','powerup_controller grants a charge per 5 lines (max 5). BOMB turns the piece into a 1-cell bomb you steer; where it lands game_fsm clears the 3×3, one cell per clock, then the same piece comes back. FREEZE stops tick_fall for 5 s while movement still works.']},
   {go:'io',th:['เล่นด้วยคีย์บอร์ดได้อย่างไร?','bridge.py บน laptop อ่านคีย์บอร์ด/จอยแล้วส่ง byte ทาง USB-UART 115200 host_input ถือสถานะปุ่มไว้ ถ้าเงียบเกิน 250 ms ปล่อยทุกปุ่ม (LED15 ดับ) ปุ่มบนบอร์ดยังใช้ได้พร้อมกัน'],en:['How does keyboard play work?','bridge.py on the laptop reads the keyboard/controller and sends bytes over USB-UART at 115200. host_input holds the key state; silence for 250 ms releases every key (LED15 off). Board buttons keep working in parallel.']},
   {go:'score',th:['คิดคะแนนอย่างไร?','1/2/3/4 แถว = 100/300/500/800 (lookup table) บวก 50 × combo เมื่อชิ้นที่ลบแถวต่อกัน เก็บเป็น BCD 6 หลักเพื่อส่ง 7-seg ได้ตรง'],en:['How is scoring computed?','1/2/3/4 lines = 100/300/500/800 (lookup table) plus 50 × combo for consecutive clearing pieces, kept as 6-digit BCD so it goes straight to the 7-seg.']},
   {go:'play',th:['สุ่มตัวต่อถัดไปอย่างไร?','ใช้ LFSR 16 บิต (shift register + XOR) ดึง 3 บิตมาเป็นชนิด 1–7 (ถ้าได้ 0 ก็เลื่อนต่อ)'],en:['How is the next piece chosen?','A 16-bit LFSR (shift register + XOR); take 3 bits as type 1–7 (skip 0).']},

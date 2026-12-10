@@ -24,7 +24,7 @@ Ownership is the default; tasks can be taken over openly (see [CONTRIBUTING.md](
 - **Install tools / run tests / read waveforms:** [docs/TOOLS.md](docs/TOOLS.md).
 - **Simulate:** `bash scripts/sim/run_all.sh` (needs Icarus Verilog) — or just push and let CI run it.
 - **Vivado:** Tcl Console → `source scripts/vivado/create_project.tcl` → open `build/vivado/tetris.xpr`.
-- **Play from the laptop:** `py scripts/host/bridge.py` ([scripts/host/README.md](scripts/host/README.md)).
+- **Play:** program the bitstream first, then double-click `scripts/host/run_bridge.py` (or `py scripts/host/bridge.py`) and plug in a controller ([scripts/host/README.md](scripts/host/README.md)). Music files are not in the repo: put `normal.mp3` / `chaos.mp3` in `%USERPROFILE%\Music\CHAOTETRIS_MUSIC`.
 - **Rules for humans and AI agents:** [AGENTS.md](AGENTS.md).
 
 ## Repository map
@@ -38,8 +38,18 @@ Ownership is the default; tasks can be taken over openly (see [CONTRIBUTING.md](
 | `media/` | Small images (waveforms, board photos, UI); video links in `media/VIDEOS.md` |
 
 ## Controls
-Main input: laptop keyboard / game controller through the host bridge — see [docs/input-controller.md](docs/input-controller.md)
-(←/→ move · ↑ rotate · ↓ soft drop · Space hard drop · B bomb · F freeze; menus: ↑/↓ move, Enter/Space/A select).
+Main input: a game controller through the laptop bridge (keyboard works too) — see [docs/input-controller.md](docs/input-controller.md).
+
+| Action | Controller (Xbox / PlayStation) | Keyboard |
+|---|---|---|
+| Move left / right | D-pad or left stick | ← / → (A / D) |
+| Soft drop | D-pad ↓ | ↓ (S) |
+| Rotate (menus: select) | A / ✕ | ↑ (W), Enter |
+| Hard drop | B / ○ | Space (menus: select) |
+| BOMB / FREEZE | X / □ · Y / △ | B (Q) · F (E) |
+| Menus: move | D-pad ↑ / ↓ | ↑ / ↓ |
+
+Pause and back-to-menu are on the board only (SW15, SW0).
 
 | Board control | Action |
 |---|---|
@@ -48,7 +58,7 @@ Main input: laptop keyboard / game controller through the host bridge — see [d
 | BTND | soft drop (backup); menus: move down |
 | BTNC | tap = swap BOMB/FREEZE (menus: select), hold 0.4 s = use the selected power-up (backup) |
 | SW0 | back to the main menu (keeps the high score; CPU_RESET clears it) |
-| SW2 | demo timer (short chaos/freeze timers) |
+| SW2 | demo timer (game clock 4× faster, for showing CHAOS quickly) |
 | SW15 | pause (ON = paused) |
 
 7-segment = score · LEDs = power-up / chaos status, LED15 = host link.
@@ -64,11 +74,15 @@ Main input: laptop keyboard / game controller through the host bridge — see [d
 | LED15 | Host link | A valid laptop/controller link is active |
 
 ## Status
-- **Phase:** P1 Modules (every module + testbench). Milestones and gates: GitHub → Issues → Milestones.
-- **Module status (single source of truth):** [rtl/README.md](rtl/README.md) — whoever merges a module PR updates its row.
-- **Not on the board yet:** the XDC pin file is still empty (#2), so nothing has been tested on hardware.
-- **Open rules to decide as a team:** #43.
-- Bitstreams will be attached to GitHub Releases once the design runs on the board.
+- **2026-12-10: complete and running on the board** (Nexys A7-100T, Vivado 2024.2, WNS +0.34 ns). Demo 2026-12-11.
+- Core game: 7 pieces (7-bag or LFSR), SRS rotation with wall kicks, ghost piece, soft + hard drop, line clear with a burst
+  animation, score / level / combo, high score, main menu + SETTINGS, pause, game over.
+- Signature features: BOMB and FREEZE power-ups (+1 charge per 5 lines), CHAOS events (reversed controls or double speed)
+  that come faster with the level (OFF / NORMAL / HARD in SETTINGS), COMBO bonus, demo timer (SW2).
+- Laptop bridge: controller / keyboard in, sound effects + music out (UART both ways).
+- Built in but off: lock delay (`LOCK_DELAY_CLKS = 0` in `tetris_top`). Not done: counter-clockwise rotate, hold piece.
+- Tests: 24 self-checking testbenches in CI (layout, Verilator lint, Icarus sim, Yosys synth) on every PR.
+  Module status: [rtl/README.md](rtl/README.md).
 
 ---
 © 2026 PingPeem Fanclub Official TH. All rights reserved. Coursework for CPE222 — not licensed for reuse in coursework.
