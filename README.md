@@ -84,5 +84,20 @@ Pause and back-to-menu are on the board only (SW15, SW0).
 - Tests: 24 self-checking testbenches in CI (layout, Verilator lint, Icarus sim, Yosys synth) on every PR.
   Module status: [rtl/README.md](rtl/README.md).
 
+## References and credits
+Everything in `rtl/`, `tb/` and `scripts/` was written by the team. Outside sources we used or followed:
+
+| What | Source | Used for |
+|---|---|---|
+| Tetris (A. Pajitnov, 1984) | https://tetris.com/history-of-tetris | the falling-block game idea |
+| Tetris Guideline, Super Rotation System | https://tetris.wiki/Tetris_Guideline , https://tetris.wiki/Super_Rotation_System | piece shapes, SRS rotation and wall-kick table, ghost, hard drop, fall speeds ([docs/research/](docs/research/)) |
+| Nexys A7 Reference Manual (Digilent) | https://digilent.com/reference/programmable-logic/nexys-a7/reference-manual | board I/O, VGA port, 7-segment, USB-UART |
+| Nexys A7-100T master XDC (Digilent, MIT) | https://github.com/Digilent/digilent-xdc | pin assignments in `constraints/nexys_a7_100t.xdc` ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) |
+| VGA 640×480 @ 60 Hz timing | http://tinyvga.com/vga-timing/640x480@60Hz | `vga_sync` porch and sync values |
+| AMD Vivado 2024.2, Icarus Verilog, Verilator, Yosys | vendor / project sites | synthesis, simulation, lint, CI synthesis |
+| pygame, pyserial | https://www.pygame.org , https://pyserial.readthedocs.io | laptop bridge: controller, keyboard, sound, serial port |
+| Sound effects | made by team member XbunGam (`media/sfx/`) | in-game sound effects |
+| Music (2 tracks, not in the repo) | TODO: title / artist / link / license | background music during play and during CHAOS |
+
 ---
 © 2026 PingPeem Fanclub Official TH. All rights reserved. Coursework for CPE222 — not licensed for reuse in coursework.

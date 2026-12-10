@@ -2,4 +2,4 @@
 
 | Date | What | Link |
 |---|---|---|
-| | Backup demo video | |
+| | Demo video (≤ 7 min, required deliverable; script: docs/slides/video-script.md) | |
