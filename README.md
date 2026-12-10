@@ -97,8 +97,7 @@ Everything in `rtl/`, `tb/` and `scripts/` was written by the team. Outside sour
 | AMD Vivado 2024.2, Icarus Verilog, Verilator, Yosys | vendor / project sites | synthesis, simulation, lint, CI synthesis |
 | pygame, pyserial | https://www.pygame.org , https://pyserial.readthedocs.io | laptop bridge: controller, keyboard, sound, serial port |
 | Sound effects | made by team member XbunGam (`media/sfx/`) | in-game sound effects |
-| Music (2 tracks, not in the repo) | Tetris theme song by Hirokazu Tanaka [link (NOT OFFICIAL)](https://youtu.be/NmCCQxVBfyM?si=wIzSP9MlToPYJA66)
-Tetoris / Kasane Teto by Hiiragi Magnetite [link](https://youtu.be/Soy4jGPHr3g?si=274SlQhX0vyIT5GQ) | background music during play and during CHAOS |
+| Music (2 tracks, not in the repo) | Tetris theme song by Hirokazu Tanaka [link (NOT OFFICIAL)](https://youtu.be/NmCCQxVBfyM?si=wIzSP9MlToPYJA66) Tetoris / Kasane Teto by Hiiragi Magnetite [link](https://youtu.be/Soy4jGPHr3g?si=274SlQhX0vyIT5GQ) | background music during play and during CHAOS |
 
 ---
 © 2026 PingPeem Fanclub Official TH. All rights reserved. Coursework for CPE222 — not licensed for reuse in coursework.
