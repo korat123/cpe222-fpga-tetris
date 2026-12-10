@@ -1,6 +1,5 @@
 # docs/slides/
-Final slides PDF goes here as `CHAOTETRIS_Slides.pdf` (**no student IDs**) (#42).
-
-Editable source: `chaotetris-slides.html` — a single self-contained HTML page (interactive deck, TH/EN).
-Open it in a browser; use ← → or the bottom bar to change slides. It started as the proposal explainer
-and is being updated to CHAOTETRIS. Edit the HTML directly (no build step).
+- `CHAOTETRIS_Slides.pdf`: the presentation we submitted (made in Canva; student IDs removed) (#42).
+- `chaotetris-slides.html`: an interactive explainer deck (TH/EN) for reading about the project. Open it in a browser and use ← → to
+  change slides. It is not the submitted presentation.
+- `demo-script.md`, `video-script.md`: demo order and the demo video shot list. `qa-prep.md`: likely questions with short answers.
