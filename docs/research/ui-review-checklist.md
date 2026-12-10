@@ -12,6 +12,8 @@ Each item links to the reason. Tick in the PR description.
 - [ ] Every game state is visible: START / playing / PAUSED / GAME OVER. ([game-flow](game-flow.md))
 - [ ] Every button press has a visible result within one frame (or a "can't" message). ([game-ui-patterns](game-ui-patterns.md))
 - [ ] Charges, selected power-up, FREEZE time, CHAOS countdown/effect are shown when they matter.
+- [ ] Control hints name the demo's main input (controller: A / B / X / Y / D-pad), text only. ([game-ui-patterns](game-ui-patterns.md))
+- [ ] Nothing is shown for a state that is off (e.g. CHAOS OFF, game over) as if it were running.
 
 **Meaning**
 - [ ] No information by colour alone (text or shape too); no red-vs-green only distinctions. ([accessibility](accessibility.md))
