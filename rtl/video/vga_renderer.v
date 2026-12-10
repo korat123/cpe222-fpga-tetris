@@ -87,8 +87,8 @@ module vga_renderer #(
   localparam [9:0] BOARD_X = 10'd220;
   localparam [9:0] BOARD_Y = 10'd50;
   // Next box: 4x4 cells of 16 px at x 552..615, y 104..167; frame 2 px.
-  localparam [9:0] NEXT_X = 10'd552;
-  localparam [9:0] NEXT_Y = 10'd104;
+  localparam [9:0] NEXT_X = 10'd496;   // HUD H1: right column, under NEXT (row 4)
+  localparam [9:0] NEXT_Y = 10'd88;
 
   localparam [11:0] COLOR_BG     = 12'h012;
   localparam [11:0] COLOR_EMPTY  = 12'h013;
@@ -527,9 +527,24 @@ module vga_renderer #(
       txt_off = OFF_EVEN;
     else if (nc_on && prow == 5'd8 && px < 10'd216)
       txt_off = 10'd8;                              // NO CHARGE centred on x 109
-    else if (ban_show && px < 10'd216)         // banner: +950 / COMBO X3 even; +1250, X12, LEVEL UP odd
+    else if (ban_show && px < 10'd216 && prow >= 5'd18)   // banner: +950 / COMBO X3 even; +1250, X12, LEVEL UP odd
       txt_off = (prow == ban_r_pts)   ? (banner_pts[15:12] != 4'd0 ? OFF_ODD : OFF_EVEN) :
                 (prow == ban_r_combo) ? (banner_combo >= 4'd10 ? OFF_ODD : OFF_EVEN) : OFF_ODD;
+    else if (px < 10'd218)                          // HUD H1 left column, centred on x 112 (13-char lines end at x 217)
+      case (prow)
+        5'd4, 5'd5, 5'd6: txt_off = OFF_ODD;        // POWER, 5 slots, READY / CLEAR 5 LINES
+        5'd10:            txt_off = OFF_EVEN;       // FREEZE 4 S
+        5'd12:            txt_off = ((chaos_on && chaos_reverse) || set_chaos == 2'd0) ? OFF_ODD : OFF_EVEN;
+        5'd26:            txt_off = OFF_ODD;        // B HARD DROP
+        5'd25, 5'd27:     txt_off = OFF_EVEN;       // A ROTATE, D-PAD MOVE
+        default:          txt_off = 10'd0;          // >BOMB X / >FREEZE Y keep their columns
+      endcase
+    else                                            // HUD H1 right column, centred on x 528
+      case (prow)
+        5'd12, 5'd15, 5'd16, 5'd18: txt_off = OFF_ODD;   // LEVEL, LINES, 030, COMBO
+        5'd4, 5'd13, 5'd19, 5'd21, 5'd22: txt_off = OFF_EVEN;   // NEXT, 04, 03, HIGH, 031200
+        default: txt_off = 10'd0;
+      endcase
   end
   wire [9:0] txt_x = px + txt_off;
   // Bar behind the selected SETTINGS row (text row 6 + 2 * set_row): x 120..519,
@@ -538,9 +553,52 @@ module vga_renderer #(
   wire bar_on = in_menu && settings && (px >= 10'd120) && (px < 10'd520) &&
                 (py >= bar_y0) && (py < bar_y0 + 10'd26);
   // Big text tiles: titles centred on 320 (-6); banner word on big row 9 left
-  // of x 320 from x 22 (-22); countdown digit on big row 8 right of x 320 at x 432 (-16).
+  // of x 320 from x 22 (-22); HUD H1 CHAOS seconds on big row 7 left of x 216,
+  // centred on x 112: "12 S" from x 54 (-54), "5 S" from x 70 (-70).
+  wire chaos_two = !chaos_on && (chaos_countdown >= 5'd10);
+  // The CHAOS group (label, seconds, bar) shows only while a game runs with CHAOS on;
+  // CHAOS OFF shows the label CHAOS OFF, GAME OVER shows nothing (H1 e2e review).
+  wire chaos_hud = in_play && !quit && (set_chaos != 2'd0);
+  wire big7_left = chaos_hud && (py[8:5] == 4'd7) && (px < 10'd216);
   wire [9:0] big_x = px - ((py[8:5] == 4'd9 && px < 10'd320) ? 10'd22 :
-                                (py[8:5] == 4'd8 && px >= 10'd320) ? 10'd16 : 10'd6);
+                           big7_left ? (chaos_two ? 10'd54 : 10'd70) : 10'd6);
+  // CHAOS bar (HUD H1): x 36..187, y 262..267. The fill is the part of the wait
+  // (or of the event) still to go: full when a wait or an event starts.
+  // cd_full_q / rem_full_q remember the start value (a jump up = a new start);
+  // width = (value * K) >> 3 with K ~ 152 * 8 / start value, at most 152 px.
+  reg  [4:0] cd_prev_q, cd_full_q;
+  reg  [2:0] rem_prev_q, rem_full_q;
+  reg  [11:0] cbar_p_q;
+  reg  [7:0] cbar_w_q;
+  reg  [6:0] k_full;
+  reg  [7:0] k_len;
+  always @* begin
+    case (cd_full_q)
+      5'd25:   k_full = 7'd49;
+      5'd20:   k_full = 7'd61;
+      5'd15:   k_full = 7'd81;
+      5'd13:   k_full = 7'd94;
+      5'd10:   k_full = 7'd122;
+      default: k_full = 7'd41;                      // 30 s
+    endcase
+    case (rem_full_q)
+      3'd6:    k_len = 8'd203;
+      3'd7:    k_len = 8'd174;
+      default: k_len = 8'd243;                      // 5 s
+    endcase
+  end
+  always @(posedge clk) begin
+    cd_prev_q  <= chaos_countdown;
+    rem_prev_q <= chaos_remaining;
+    if (rst || in_menu || chaos_countdown > cd_prev_q) cd_full_q <= chaos_countdown;
+    if (rst || chaos_remaining > rem_prev_q)            rem_full_q <= chaos_remaining;
+    cbar_p_q <= chaos_on ? {9'd0, chaos_remaining} * {4'd0, k_len} : {7'd0, chaos_countdown} * {5'd0, k_full};
+    cbar_w_q <= (cbar_p_q[11:3] > 9'd152) ? 8'd152 : cbar_p_q[10:3];
+  end
+  wire unused_cbar = &{1'b0, cbar_p_q[2:0]};
+  wire cbar_on   = chaos_hud && (py >= 10'd262) && (py < 10'd268) &&
+                   (px >= 10'd36) && (px < 10'd188);
+  wire cbar_fill = (px < 10'd36 + {2'b00, cbar_w_q});
   wire unused_tx = &{1'b0, txt_x[0], big_x[1:0], px[1:0]};
 
   // ---- FREEZE effect geometry (mockup freeze-C) ----
@@ -577,8 +635,9 @@ module vga_renderer #(
   end
   wire [2:0] mbg2 = (mb_hit && mb1_type != 3'd0) ? mb1_type : 3'd0;   // aligned with stage 2
   // FREEZE ending (#112): in the last 2 s the freeze look and its label blink
-  // (frame_q[3]: 8 frames on, 8 off); fz_vis replaces freeze_active for drawing.
-  wire fz_blink_off = (WARN_EN != 0) && (freeze_remaining <= 3'd2) && frame_q[3];
+  // (frame_q[4]: 16 frames on, 16 off = ~1.9 Hz, under the 3 Hz flash limit);
+  // fz_vis replaces freeze_active for drawing.
+  wire fz_blink_off = (WARN_EN != 0) && (freeze_remaining <= 3'd2) && frame_q[4];
   wire fz_vis       = freeze_active && !fz_blink_off;
   reg       top_d;
   always @(posedge clk) begin
@@ -631,7 +690,8 @@ module vga_renderer #(
   reg [4:0]  s1_trow;
   reg [2:0]  s1_gx, s1_gy;
   reg [2:0]  s1_ovl, s1_ovgy;
-  reg        s1_bar, s1_bw;           // s1_bw: big row 8 (countdown digit, white)
+  reg        s1_bar, s1_cbar, s1_cfill;
+  reg [1:0]  s1_bc;                   // big text colour: 0 gold, 1 white, 2 pink, 3 orange
   reg [2:0]  s2_mbg, s3_mbg;           // menu background piece type (0 = none)
   reg [4:0]  s1_bcol;
   reg [3:0]  s1_brow;
@@ -667,7 +727,9 @@ module vga_renderer #(
     s1_gy     <= py[3:1];
     s1_ovl    <= ov_line;
     s1_ovgy   <= ov_dy[3:1];
-    s1_bw     <= (py[8:5] == 4'd8);
+    s1_bc     <= !big7_left ? 2'd0 : chaos_on ? 2'd3 : cd_show ? 2'd2 : 2'd1;
+    s1_cbar   <= cbar_on;
+    s1_cfill  <= cbar_fill;
     s1_bar    <= bar_on;
     s1_bcol   <= big_x[9:5];
     s1_brow   <= py[8:5];
@@ -996,21 +1058,23 @@ module vga_renderer #(
           csel = C_WHITE;
         end
       end
-      5'd5: begin
-        if (tcol >= 6'd2 && tcol < 6'd7)   ch = str_ch("POWER", 4'd5, tcol - 6'd2);
-        if (tcol >= 6'd27 && tcol < 6'd32) ch = str_ch("LEVEL", 4'd5, tcol - 6'd27);
-        if (tcol >= 6'd34 && tcol < 6'd38) ch = str_ch("NEXT", 4'd4, tcol - 6'd34);
+      // HUD H1 (#112, mockup round 5): left column centred on x 112 (tile 7),
+      // right column on x 528 (tile 33); txt_off moves odd-length lines half a tile.
+      5'd4: begin
+        if (tcol >= 6'd5 && tcol < 6'd10)  ch = str_ch("POWER", 4'd5, tcol - 6'd5);
+        if (tcol >= 6'd31 && tcol < 6'd35) ch = str_ch("NEXT", 4'd4, tcol - 6'd31);
       end
-      5'd6: begin
-        if (tcol >= 6'd2 && tcol < 6'd7) begin      // 5 charge slots
-          if ({2'b00, charges} > tcol - 6'd2) begin ch = 8'h01; csel = C_CHARGE; end
+      5'd5: begin
+        if (tcol >= 6'd5 && tcol < 6'd10) begin     // 5 charge slots
+          if ({2'b00, charges} > tcol - 6'd5) begin ch = 8'h01; csel = C_CHARGE; end
           else begin ch = 8'h02; csel = C_SLOT; end
         end
-        if (ready && tcol >= 6'd8 && tcol < 6'd13) begin
-          ch = str_ch("READY", 4'd5, tcol - 6'd8); csel = C_STATUS;
-        end
-        if (tcol == 6'd27) begin ch = digit_ch(level_tens); csel = C_WHITE; end
-        if (tcol == 6'd28) begin ch = digit_ch(level_ones); csel = C_WHITE; end
+      end
+      5'd6: begin                                   // READY, or how to earn a charge
+        if (ready) begin
+          if (tcol >= 6'd5 && tcol < 6'd10) begin ch = str_ch("READY", 4'd5, tcol - 6'd5); csel = C_STATUS; end
+        end else if (tcol >= 6'd1 && tcol < 6'd14)
+          ch = lstr_ch("CLEAR 5 LINES", 6'd13, tcol - 6'd1);
       end
       5'd8: begin                                   // >BOMB   X  (controller key)
         if (nc_on) begin                            // NO CHARGE replaces BOMB/FREEZE
@@ -1026,7 +1090,6 @@ module vga_renderer #(
           end
           if (tcol == 6'd9) begin ch = "X"; csel = ready ? C_WHITE : C_DIM; end
         end
-        if (tcol >= 6'd27 && tcol < 6'd32) ch = str_ch("LINES", 4'd5, tcol - 6'd27);
       end
       5'd9: begin                                   // >FREEZE Y
         if (!nc_on) begin
@@ -1037,57 +1100,66 @@ module vga_renderer #(
           end
           if (tcol == 6'd9) begin ch = "Y"; csel = ready ? C_ICE : C_DIM; end
         end
-        if (tcol == 6'd27) begin ch = digit_ch(lines_h8[3:0]); csel = C_WHITE; end
-        if (tcol == 6'd28) begin ch = digit_ch(lines_t8[3:0]); csel = C_WHITE; end
-        if (tcol == 6'd29) begin ch = digit_ch(lines_o8[3:0]); csel = C_WHITE; end
       end
-      5'd11: begin
-        if (tcol >= 6'd27 && tcol < 6'd32) ch = str_ch("COMBO", 4'd5, tcol - 6'd27);
+      5'd10: begin                                  // FREEZE 4 S while it runs
+        if (fz_vis && tcol >= 6'd2 && tcol < 6'd12) begin
+          csel = C_ICE;
+          if (tcol < 6'd8)        ch = str_ch("FREEZE", 4'd6, tcol - 6'd2);
+          else if (tcol == 6'd9)  ch = digit_ch({1'b0, freeze_remaining});
+          else if (tcol == 6'd11) ch = "S";
+        end
       end
       5'd12: begin
-        if (tcol >= 6'd2 && tcol < 6'd9 && charges == 4'd0)
-          ch = str_ch("CLEAR 5", 4'd7, tcol - 6'd2);  // how to earn a charge
-        if (tcol == 6'd27) begin ch = digit_ch(combo_tens); csel = C_WHITE; end
-        if (tcol == 6'd28) begin ch = digit_ch(combo_ones); csel = C_WHITE; end
+        if (tcol < 6'd14 && in_play) begin          // CHAOS IN / CHAOS REVERSE / CHAOS FAST / CHAOS OFF
+          if (set_chaos == 2'd0) begin
+            if (tcol >= 6'd3 && tcol < 6'd12) ch = str_ch("CHAOS OFF", 4'd9, tcol - 6'd3);
+          end else if (!chaos_on) begin
+            if (tcol >= 6'd3 && tcol < 6'd11) ch = str_ch("CHAOS IN", 4'd8, tcol - 6'd3);
+          end else begin
+            csel = C_ORANGE;
+            if (chaos_reverse) begin
+              if (tcol >= 6'd1) ch = lstr_ch("CHAOS REVERSE", 6'd13, tcol - 6'd1);
+            end else if (tcol >= 6'd2 && tcol < 6'd12)
+              ch = str_ch("CHAOS FAST", 4'd10, tcol - 6'd2);
+          end
+        end
+        if (tcol >= 6'd31 && tcol < 6'd36) ch = str_ch("LEVEL", 4'd5, tcol - 6'd31);
       end
       5'd13: begin
-        if (tcol >= 6'd2 && tcol < 6'd7 && charges == 4'd0)
-          ch = str_ch("LINES", 4'd5, tcol - 6'd2);
+        if (tcol == 6'd32) begin ch = digit_ch(level_tens); csel = C_WHITE; end
+        if (tcol == 6'd33) begin ch = digit_ch(level_ones); csel = C_WHITE; end
       end
       5'd15: begin
-        if (fz_vis && tcol >= 6'd2 && tcol < 6'd8) begin
-          ch = str_ch("FREEZE", 4'd6, tcol - 6'd2); csel = C_ICE;
-        end
-        if (tcol >= 6'd27 && tcol < 6'd35) begin
-          if (chaos_on) begin
-            if (tcol < 6'd32) begin ch = str_ch("CHAOS", 4'd5, tcol - 6'd27); csel = C_WARN; end
-          end else
-            ch = str_ch("CHAOS IN", 4'd8, tcol - 6'd27);
-        end
+        if (tcol >= 6'd31 && tcol < 6'd36) ch = str_ch("LINES", 4'd5, tcol - 6'd31);
         if (box_mode == M_PAUSE && s1_box && tcol >= 6'd15 && tcol < 6'd26) begin
           ch = str_ch("SW15 RESUME", 4'd11, tcol - 6'd15); csel = C_WHITE; otext = 1'b1;
         end
       end
-      5'd16: begin                                  // "4 S", "12 S"
-        if (fz_vis && tcol == 6'd2) begin ch = digit_ch({1'b0, freeze_remaining}); csel = C_ICE; end
-        if (fz_vis && tcol == 6'd4) begin ch = "S"; csel = C_ICE; end
-        if (chaos_on) begin
-          if (chaos_reverse && tcol >= 6'd27 && tcol < 6'd34) begin
-            ch = str_ch("REVERSE", 4'd7, tcol - 6'd27); csel = C_WARN;
-          end else if (!chaos_reverse && tcol >= 6'd27 && tcol < 6'd31) begin
-            ch = str_ch("FAST", 4'd4, tcol - 6'd27); csel = C_WARN;
-          end
-        end else if (!cd_show) begin              // 3-2-1: big digit instead (big row 8)
-          if (tcol == 6'd27) begin ch = digit_ch(chaos_t5[3:0]); csel = C_WHITE; end
-          if (tcol == 6'd28) begin ch = digit_ch(chaos_o5[3:0]); csel = C_WHITE; end
-          if (tcol == 6'd30) begin ch = "S"; csel = C_WHITE; end
+      5'd16: begin
+        if (tcol == 6'd32) begin ch = digit_ch(lines_h8[3:0]); csel = C_WHITE; end
+        if (tcol == 6'd33) begin ch = digit_ch(lines_t8[3:0]); csel = C_WHITE; end
+        if (tcol == 6'd34) begin ch = digit_ch(lines_o8[3:0]); csel = C_WHITE; end
+      end
+      5'd18: begin
+        if (tcol >= 6'd31 && tcol < 6'd36) ch = str_ch("COMBO", 4'd5, tcol - 6'd31);
+      end
+      5'd19: begin
+        if (tcol == 6'd32) begin ch = digit_ch(combo_tens); csel = C_WHITE; end
+        if (tcol == 6'd33) begin ch = digit_ch(combo_ones); csel = C_WHITE; end
+      end
+      5'd21: begin
+        if (tcol >= 6'd31 && tcol < 6'd35) ch = str_ch("HIGH", 4'd4, tcol - 6'd31);
+      end
+      5'd22: begin
+        if (tcol >= 6'd30 && tcol < 6'd36) begin
+          ch = digit_ch(high_bcd[4*(6'd35 - tcol) +: 4]); csel = C_WHITE;
         end
       end
-      5'd17: begin                                  // "3 S"
-        if (chaos_on && tcol == 6'd27) begin ch = digit_ch({1'b0, chaos_remaining}); csel = C_WARN; end
-        if (chaos_on && tcol == 6'd29) begin ch = "S"; csel = C_WARN; end
-        if (cd_show && tcol == 6'd29) begin ch = "S"; csel = C_WHITE; end
-      end
+      // Controller hints (the demo input; X / Y are beside BOMB / FREEZE), hidden
+      // while a banner uses these rows.
+      5'd25: if (tcol >= 6'd3 && tcol < 6'd11) ch = str_ch("A ROTATE", 4'd8, tcol - 6'd3);
+      5'd26: if (tcol >= 6'd2 && tcol < 6'd13) ch = str_ch("B HARD DROP", 4'd11, tcol - 6'd2);
+      5'd27: if (tcol >= 6'd2 && tcol < 6'd12) ch = str_ch("D-PAD MOVE", 4'd10, tcol - 6'd2);
       default: ;
     endcase
   end
@@ -1127,15 +1199,24 @@ module vga_renderer #(
         2'd3:    bch = str_ch("TETRIS", 4'd6, {1'b0, s1_bcol});
         default: ;
       endcase
-    if (cd_show && !quit && s1_brow == 4'd8 && s1_bcol == 5'd13)
-      bch = digit_ch(chaos_countdown[3:0]);
+    if (s1_bc != 2'd0 && s1_brow == 4'd7) begin   // HUD H1 CHAOS seconds: "12 S" / "5 S"
+      if (chaos_two) begin
+        if (s1_bcol == 5'd0) bch = digit_ch(chaos_t5[3:0]);
+        if (s1_bcol == 5'd1) bch = digit_ch(chaos_o5[3:0]);
+        if (s1_bcol == 5'd3) bch = "S";
+      end else begin
+        if (s1_bcol == 5'd0) bch = digit_ch(chaos_on ? {1'b0, chaos_remaining} : chaos_o5[3:0]);
+        if (s1_bcol == 5'd2) bch = "S";
+      end
+    end
   end
 
   reg        s2_on, s2_inb, s2_frame, s2_innext, s2_nfrm, s2_gap, s2_ngap, s2_box, s2_edge;
   reg        s2_nc, s2_ncedge;
   reg [29:0] s2_rowc;
   reg [3:0]  s2_col;
-  reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash, s2_bw, s2_bar, s2_top4;
+  reg        s2_active, s2_nhit, s2_otext, s2_bomb, s2_flash, s2_bar, s2_top4, s2_cbar, s2_cfill;
+  reg [1:0]  s2_bc, s3_bc;
   reg        s2_ghost, s2_gbomb, s2_wipe, s2_wgold;
   reg [11:0] s2_bcol;
   reg [2:0]  s2_band;
@@ -1178,7 +1259,9 @@ module vga_renderer #(
     s2_bch    <= bch;
     s2_gx     <= s1_gx;
     s2_gy     <= ov_text ? s1_ovgy : s1_gy;
-    s2_bw     <= s1_bw;
+    s2_bc     <= s1_bc;
+    s2_cbar   <= s1_cbar;
+    s2_cfill  <= s1_cfill;
     s2_top4   <= s1_top4;
     s2_mbg    <= mbg2;
     s2_bar    <= s1_bar;
@@ -1205,7 +1288,7 @@ module vga_renderer #(
   reg        s3_nc, s3_ncedge;
   reg [2:0]  s3_cell;
   reg [3:0]  s3_csel;
-  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash, s3_bw, s3_bar, s3_top4;
+  reg        s3_active, s3_nhit, s3_otext, s3_text, s3_big, s3_bomb, s3_flash, s3_bar, s3_top4, s3_cbar, s3_cfill;
   reg        s3_ghost, s3_gbomb, s3_wipe, s3_wgold;
   reg [11:0] s3_bcol;
   reg [2:0]  s3_band;
@@ -1242,7 +1325,9 @@ module vga_renderer #(
     s3_otext  <= s2_otext;
     s3_text   <= text_on;
     s3_big    <= big_on;
-    s3_bw     <= s2_bw;
+    s3_bc     <= s2_bc;
+    s3_cbar   <= s2_cbar;
+    s3_cfill  <= s2_cfill;
     s3_top4   <= s2_top4;
     s3_mbg    <= s2_mbg;
     s3_bar    <= s2_bar;
@@ -1290,6 +1375,8 @@ module vga_renderer #(
       base_color = border_c;
     else if (s3_nc)                                 // NO CHARGE: white text, red box
       base_color = s3_text ? text_color(s3_csel) : s3_ncedge ? 12'hf22 : 12'h400;
+    else if (s3_cbar)                               // HUD H1 CHAOS bar
+      base_color = !s3_cfill ? 12'h235 : chaos_on ? 12'hf81 : 12'hf3c;
     else if (s3_text && !s3_otext)
       base_color = text_color(s3_csel);
     else
@@ -1320,8 +1407,9 @@ module vga_renderer #(
     else if (s3_box)
       pixel_color = (s3_edge || s3_big) ? text_color(C_STATUS) :
                     (s3_text && s3_otext) ? text_color(s3_csel) : dimmed;
-    else if (s3_big)                                // banner word gold, countdown digit white
-      pixel_color = s3_bw ? 12'hfff : text_color(C_STATUS);
+    else if (s3_big)                                // banner word gold; CHAOS seconds white / pink / orange
+      pixel_color = (s3_bc == 2'd1) ? 12'hfff : (s3_bc == 2'd2) ? 12'hf3c :
+                    (s3_bc == 2'd3) ? 12'hf81 : text_color(C_STATUS);
     else
       pixel_color = base_color;
   end

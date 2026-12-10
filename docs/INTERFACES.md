@@ -244,9 +244,22 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | Parameter | Default | Meaning |
 |---|---|---|
 | `FLASH_CLKS` | 25_000_000 | clocks of white flash after a bomb blast (0.25 s) |
-| `WARN_EN` | 1 | #112: CHAOS 3-2-1, FREEZE ending blink and DANGER (0 = none of them) |
+| `WARN_EN` | 1 | #112: CHAOS 3-2-1, FREEZE ending blink (16 frames on / 16 off, ~1.9 Hz) and DANGER (0 = none of them) |
 | `MENU_BG_EN` | 1 | #112: dim pieces (25 %, 16 px cells) falling 1 px every 2 frames behind the main menu (not SETTINGS / QUIT) |
 | `CLEAR_BURST` | 0 | #60 round 2: 1 = line-clear burst on the `anim_rows` screen rows (white at steps 0-1, then 4×4 px white/gold sparkles that thin out), frame glow at steps 0-5 (gold for 4 lines, cyan for 2-3) and screen shake (whole picture ±4 / ±2 / ±1 px for 4 / 2-3 / 1 lines, smaller each step, none while paused); 0 = middle-out wipe |
+
+Play HUD layout H1 (#112, mockup round 5; text rows are 16 px, big rows 32 px):
+
+| Side | Row (y) | Content |
+|---|---|---|
+| top | 1 (16) | `SCORE 012450`, centred on x 320 |
+| left, centred on x 112 | 4 / 5 / 6 (64 / 80 / 96) | `POWER` / 5 charge slots / `READY` (or `CLEAR 5 LINES` with no charge) |
+| left | 8 / 9 / 10 (128 / 144 / 160) | `>BOMB X` / `FREEZE Y` (NO CHARGE box over them) / `FREEZE 4 S` while it runs |
+| left | 12, big 7, bar (192, 224, 262) | `CHAOS IN` + big seconds + bar; `CHAOS REVERSE` / `CHAOS FAST` in orange during an event; `CHAOS OFF` when set off; nothing at game over |
+| left | big 9 + rows 18-25 (288-415) | line-clear banner (`banner_on`) |
+| left | 25 / 26 / 27 (400-447) | controller hints `A ROTATE` / `B HARD DROP` / `D-PAD MOVE`, hidden under a banner |
+| right, centred on x 528 | 4 (64), box x 496..559 y 88..151 | `NEXT` and the next piece |
+| right | 12/13, 15/16, 18/19, 21/22 | `LEVEL` 04, `LINES` 030, `COMBO` 03, `HIGH` 031200 (label dim, value white) |
 
 | Dir | Width | Port | Meaning |
 |---|---|---|---|
@@ -272,8 +285,8 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | [2:0] | `freeze_remaining` | seconds |
 | input | 1 | `chaos_reverse` | active chaos effect; with `chaos_fast` turns on the fire theme (red → orange bands, orange frames) |
 | input | 1 | `chaos_fast` | active chaos effect |
-| input | [4:0] | `chaos_countdown` | seconds until next chaos event; 3-2-1 (`WARN_EN`): pink board/NEXT frame and a big white digit (4×, x 432, y 256) instead of the small count under CHAOS IN |
-| input | [2:0] | `chaos_remaining` | seconds left in active chaos event |
+| input | [4:0] | `chaos_countdown` | seconds until next chaos event: big `12 S` (4×, y 224, centred on x 112) under CHAOS IN, white; 3-2-1 (`WARN_EN`): pink, with pink board/NEXT frame; bar x 36..187, y 262..267 shows the part of the wait still to go (full at each new wait) |
+| input | [2:0] | `chaos_remaining` | seconds left in active chaos event: label `CHAOS REVERSE` / `CHAOS FAST` and big seconds in orange, the bar shows the part of the event still to go |
 | input | 1 | `paused` | show the PAUSED box (SW15 RESUME) |
 | input | 1 | `bomb_active` | draw a rainbow bomb at (`piece_x`, `piece_y`) instead of the piece |
 | input | 1 | `bomb_blast` | 1-cycle pulse (game_fsm `bomb_done`): flash the 3×3 around (`piece_x`, `piece_y`) white for `FLASH_CLKS` |
@@ -287,13 +300,13 @@ Game status for the laptop bridge (sound). Byte type by the top two bits (protoc
 | input | [3:0] | `set_row` | from menu_control: selected SETTINGS row 0-8 (#113: 4 bits) |
 | input | [3:0] | `set_level` | from menu_control: START LEVEL value shown (01-10) |
 | input | 1 | `set_bag` | from menu_control: RANDOM value shown (7-BAG / LFSR) |
-| input | [1:0] | `set_chaos` | from menu_control: CHAOS value shown (OFF / NORMAL / HARD) |
+| input | [1:0] | `set_chaos` | from menu_control: CHAOS value shown (OFF / NORMAL / HARD); OFF also replaces the play CHAOS group with the label `CHAOS OFF` |
 | input | 1 | `set_ghost` | from menu_control: GHOST value shown (the ghost itself is gated in tetris_top) |
 | input | 1 | `set_demo` | from menu_control: DEMO TIMER value shown |
 | input | [2:0] | `set_sfx` | from menu_control (#113): SFX value shown as 5 squares |
 | input | [2:0] | `set_music` | from menu_control (#113): MUSIC value shown as 5 squares |
 | input | 1 | `set_cb` | from menu_control: COLOURS CB = Okabe-Ito piece colours (I 5be, O fe4, T c7a, S 0a7, Z d50, J 07b, L e90) for the board, ghost and NEXT |
-| input | [23:0] | `high_bcd` | from menu_control: HIGH line on the main menu and the game over screen |
+| input | [23:0] | `high_bcd` | from menu_control: HIGH line on the main menu, the game over screen and the play HUD (right, row 22) |
 | input | 1 | `new_record` | from menu_control: the game over HIGH line becomes NEW RECORD in yellow |
 | input | [4:0] | `ghost_y` | from ghost_piece: box top where the piece lands; drawn as a 2 px outline in the piece colour on empty cells (bomb: red outline on the 3×3 it would clear, over locked cells too), only in `S_FALL` |
 | input | 1 | `ghost_valid` | from ghost_piece: 1 = draw the ghost (0 when `GHOST_EN` = 0) |

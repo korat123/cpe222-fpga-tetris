@@ -303,6 +303,23 @@ module tb_vga_renderer;
     end
   endtask
   integer bu_n2, bu_n7, bx_i, by_i;
+  // HUD H1: count pixels of one colour in a box (every x, every 2nd y).
+  integer ink_n, ink_x, ink_y;
+  task count_ink;
+    input integer x0;
+    input integer y0;
+    input integer x1;
+    input integer y1;
+    input [11:0] colour;
+    begin
+      ink_n = 0;
+      for (ink_y = y0; ink_y < y1; ink_y = ink_y + 2)
+        for (ink_x = x0; ink_x < x1; ink_x = ink_x + 1) begin
+          read_pixel(ink_x, ink_y);
+          if (pc === colour) ink_n = ink_n + 1;
+        end
+    end
+  endtask
   task count_sparks;
     output integer n;
     begin
@@ -499,23 +516,23 @@ module tb_vga_renderer;
     check_pixel(341,       1*16, 12'hfff, "score digit 2 at x 339");
     check_pixel(229,       1*16, 12'h8ab, "SCORE label is dim, starts at x 227");
     check_pixel(8*16 + 2,  1*16, 12'h012, "no SCORE label at the old left position");
-    check_pixel(27*16 + 2, 6*16, 12'hfff, "level tens 0");
-    check_pixel(28*16 + 2, 6*16, 12'hfff, "level ones 9");
-    check_pixel(27*16 + 4, 9*16, 12'hfff, "lines hundreds 1");
-    check_pixel(29*16 + 0, 9*16, 12'hfff, "lines ones 3");
-    check_pixel(28*16 + 6, 12*16, 12'hfff, "combo ones 4");
-    check_pixel(27*16 + 0, 5*16, 12'h8ab, "LEVEL label");
+    check_pixel(517,      13*16, 12'hfff, "H1 level tens 0 (col 32, row 13)");
+    check_pixel(533,      13*16, 12'hfff, "H1 level ones 9");
+    check_pixel(511,      16*16, 12'hfff, "H1 lines hundreds 1 (row 16)");
+    check_pixel(539,      16*16, 12'hfff, "H1 lines ones 3");
+    check_pixel(537,      19*16, 12'hfff, "H1 combo ones 4 (row 19)");
+    check_pixel(491,      12*16, 12'h8ab, "H1 LEVEL label (col 31, row 12)");
 
     // Power-up hints: 2 of 5 charges, BOMB selected.
     charges = 4'd2;
     select_level = 1'b0;
-    check_pixel( 2*16,      6*16,      12'hfc1, "charge slot 1 filled");
-    check_pixel( 4*16,      6*16,      12'h346, "charge slot 3 empty outline");
-    check_pixel( 4*16 + 4,  6*16 + 4,  12'h012, "charge slot 3 empty inside");
+    check_pixel( 75,       5*16,      12'hfc1, "H1 charge slot 1 filled (row 5, x 75)");
+    check_pixel(107,       5*16,      12'h346, "H1 charge slot 3 empty outline");
+    check_pixel(111,       5*16 + 4,  12'h012, "H1 charge slot 3 empty inside");
     check_pixel( 1*16 + 2,  8*16,      12'hfff, "arrow points at BOMB");
     // Ready (mockup 3b-A, 2026-12-09): READY next to the charges, BOMB in
     // rainbow letters, FREEZE and Y in ice blue, X white.
-    check_pixel( 8*16,      6*16,      12'hfc1, "READY shown next to the charges");
+    check_pixel( 75,       6*16,      12'hfc1, "H1 READY under the charges (row 6)");
     check_pixel( 2*16,      8*16,      12'hf22, "ready BOMB letter B red");
     check_pixel( 3*16 + 2,  8*16,      12'hf81, "ready BOMB letter O orange");
     check_pixel( 4*16,      8*16,      12'hfe2, "ready BOMB letter M yellow");
@@ -523,15 +540,15 @@ module tb_vga_renderer;
     check_pixel( 2*16,      9*16,      12'h8ef, "ready FREEZE ice blue");
     check_pixel( 9*16,      8*16,      12'hfff, "controller key X white");
     check_pixel( 9*16,      9*16,      12'h8ef, "controller key Y ice blue");
-    check_pixel( 2*16 + 2, 12*16,      12'h012, "no earn hint while charges > 0");
+    count_ink(0, 96, 216, 112, 12'h8ab); `CHECK(ink_n == 0, "H1 no earn hint while charges > 0")
     check_pixel( 2*16 + 2, 10*16,      12'h012, "no SW1 SELECT line any more");
     select_level = 1'b1;
     check_pixel( 1*16 + 2,  9*16,      12'hfff, "arrow points at FREEZE");
     check_pixel( 1*16 + 2,  8*16,      12'h012, "no arrow at BOMB");
     check_pixel( 2*16,      8*16,      12'hf22, "BOMB keeps its ready colour when not selected");
     charges = 4'd0;
-    check_pixel( 2*16 + 2, 12*16,      12'h8ab, "earn hint CLEAR 5 LINES when no charge");
-    check_pixel( 8*16,      6*16,      12'h012, "no READY without a charge");
+    check_pixel( 13,       6*16,      12'h8ab, "H1 earn hint CLEAR 5 LINES on row 6 when no charge");
+    count_ink(0, 96, 216, 112, 12'hfc1); `CHECK(ink_n == 0, "H1 no READY without a charge")
     check_pixel( 2*16,      8*16,      12'h8ab, "BOMB dim without a charge");
     check_pixel( 2*16,      9*16,      12'h8ab, "FREEZE dim without a charge");
     check_pixel( 9*16,      8*16,      12'h8ab, "X dim without a charge");
@@ -543,19 +560,19 @@ module tb_vga_renderer;
     check_pixel(30,        150,        12'h400, "NO CHARGE box dark red fill");
     check_pixel(40,        128,        12'hfff, "NO CHARGE text starts at x 40");
     check_pixel(32,        128,        12'h400, "BOMB hidden under the NO CHARGE box");
-    check_pixel( 2*16 + 2, 12*16,      12'h8ab, "earn hint still shown under the box");
+    check_pixel( 13,       6*16,      12'h8ab, "H1 earn hint still shown above the box");
     no_charge_show = 1'b0;
     check_pixel(32,        128,        12'h8ab, "BOMB back after NO CHARGE");
 
     // FREEZE active with 4 s left.
     freeze_active = 1'b1;
     freeze_remaining = 3'd4;
-    check_pixel( 2*16,     15*16,      12'h8ef, "FREEZE active label");
-    check_pixel( 2*16 + 6, 16*16,      12'h8ef, "FREEZE seconds 4");
-    check_pixel( 3*16 + 2, 16*16,      12'h012, "space between FREEZE digit and S");
-    check_pixel( 4*16 + 2, 16*16,      12'h8ef, "FREEZE S after a space");
+    check_pixel( 35,      10*16,      12'h8ef, "H1 FREEZE active label (row 10)");
+    check_pixel(153,      10*16,      12'h8ef, "H1 FREEZE seconds 4");
+    check_pixel(165,      10*16,      12'h012, "H1 space between FREEZE digit and S");
+    check_pixel(181,      10*16,      12'h8ef, "H1 FREEZE S after a space");
     freeze_active = 1'b0;
-    check_pixel( 2*16,     15*16,      12'h012, "FREEZE label hidden when inactive");
+    check_pixel( 35,      10*16,      12'h012, "FREEZE label hidden when inactive");
 
     // FREEZE effect (mockup freeze-C, 2026-12-09): ice-blue empty cells, white-
     // blue frame, icicles and frost on the board edge, falling 2x2 snowflakes
@@ -568,7 +585,7 @@ module tb_vga_renderer;
       for (x = 0; x < 10; x = x + 1) board[(10*10 + x)*3 +: 3] = 3'd1;   // row 10 full of I
       freeze_active = 1'b1;
       check_pixel(218,       100,        12'hbef, "freeze board frame white-blue");
-      check_pixel(551,       120,        12'hbef, "freeze NEXT frame white-blue");
+      check_pixel(495,       120,        12'hbef, "freeze NEXT frame white-blue");
       check_pixel(221,       50,         12'hfff, "icicle root white at the top edge");
       check_pixel(220,       50,         12'hfff, "frost in the top-left corner");
       check_pixel(220,       151,        12'hcef, "frost on the left edge");
@@ -622,34 +639,31 @@ module tb_vga_renderer;
       integer k;
       freeze_active = 1'b1;
       freeze_remaining = 3'd3;
-      for (k = 0; k < 16 && dut.frame_q[3] != 1'b1; k = k + 1) begin read_pixel(5, 0); read_pixel(5, 5); end
-      check_pixel( 2*16,     15*16,      12'h8ef, "3 s left: FREEZE label does not blink");
+      for (k = 0; k < 40 && dut.frame_q[4:3] != 2'b11; k = k + 1) begin read_pixel(5, 0); read_pixel(5, 5); end
+      check_pixel( 35,      10*16,      12'h8ef, "3 s left: FREEZE label does not blink");
       freeze_remaining = 3'd2;
-      check_pixel( 2*16,     15*16,      12'h012, "2 s left, off phase: FREEZE label hidden");
+      check_pixel( 35,      10*16,      12'h012, "2 s left, off phase: FREEZE label hidden");
       check_pixel(218,       100,        12'h79b, "2 s left, off phase: normal frame");
-      for (k = 0; k < 16 && dut.frame_q[3] != 1'b0; k = k + 1) begin read_pixel(5, 0); read_pixel(5, 5); end
-      check_pixel( 2*16,     15*16,      12'h8ef, "2 s left, on phase: FREEZE label shown");
+      // H1 e2e: 16 frames on / 16 off (~1.9 Hz, under the 3 Hz flash limit); with
+      // frame_q[4:3] = 01 the old 8-frame blink would be off, the new one is on.
+      for (k = 0; k < 40 && dut.frame_q[4:3] != 2'b01; k = k + 1) begin read_pixel(5, 0); read_pixel(5, 5); end
+      check_pixel( 35,      10*16,      12'h8ef, "2 s left, on phase: FREEZE label shown");
       check_pixel(218,       100,        12'hbef, "2 s left, on phase: freeze frame");
       freeze_active = 1'b0;
       freeze_remaining = 3'd0;
     end
 
-    // CHAOS: countdown, then REVERSE / FAST with seconds left.
+    // CHAOS (HUD H1): label row 12 left, big seconds on big row 7 (y 224..255).
     chaos_countdown = 5'd12;
-    check_pixel(27*16 + 4, 16*16,      12'hfff, "chaos countdown tens 1");
-    check_pixel(27*16 + 2, 15*16,      12'h8ab, "CHAOS IN label dim");
-    check_pixel(29*16 + 2, 16*16,      12'h012, "space between countdown and S");
-    check_pixel(30*16 + 2, 16*16,      12'hfff, "countdown S after a space (12 S)");
+    count_ink(  0, 192, 216, 208, 12'h8ab);  `CHECK(ink_n > 0, "H1 CHAOS IN label dim")
+    count_ink( 40, 224, 190, 256, 12'hfff);  `CHECK(ink_n > 0, "H1 countdown 12 S big white")
     chaos_reverse = 1'b1;
     chaos_remaining = 3'd3;
-    check_pixel(27*16 + 2, 15*16,      12'hf3c, "CHAOS label warns while active");
-    check_pixel(27*16,     16*16,      12'hf3c, "REVERSE shown");
-    check_pixel(27*16,     17*16,      12'hf3c, "chaos seconds left 3");
-    check_pixel(28*16 + 2, 17*16,      12'h400, "space between seconds left and S (fire band 4)");
-    check_pixel(29*16 + 2, 17*16,      12'hf3c, "seconds-left S after a space (3 S)");
+    count_ink(  0, 192, 216, 208, 12'hf81);  `CHECK(ink_n > 0, "H1 CHAOS REVERSE label orange while active")
+    count_ink( 40, 224, 190, 256, 12'hf81);  `CHECK(ink_n > 0, "H1 seconds left 3 big orange")
     chaos_reverse = 1'b0;
     chaos_fast = 1'b1;
-    check_pixel(27*16,     16*16,      12'hf3c, "FAST shown");
+    count_ink(  0, 192, 216, 208, 12'hf81);  `CHECK(ink_n > 0, "H1 CHAOS FAST label orange")
     // CHAOS fire theme (mockup round3 5-A): background and empty cells by
     // 64 px band (pixel_y[8:6]), orange board and NEXT frames.
     board = 600'd0;
@@ -666,7 +680,7 @@ module tb_vga_renderer;
     check_pixel(230,       295,        12'h400, "chaos empty cell band 4");
     check_pixel(220,       60,         12'h200, "chaos grid line band 0");
     check_pixel(218,       100,        12'hf60, "chaos board frame orange");
-    check_pixel(551,       120,        12'hf60, "chaos NEXT frame orange");
+    check_pixel(495,       120,        12'hf60, "chaos NEXT frame orange");
     chaos_fast = 1'b0;
     check_pixel(5,         470,        12'h012, "normal background again after chaos");
     check_pixel(218,       100,        12'h79b, "normal frame again after chaos");
@@ -675,20 +689,20 @@ module tb_vga_renderer;
     // A4: the next piece is centred in the 64 px box: T/S/Z/J/L move (+8, +16),
     // O (0, +16), I (0, +8).
     next_type = 3'd3;
-    check_pixel(584,          128,     12'ha5f, "next T top cell, centred");
-    check_pixel(568,          112,     12'h013, "next T: old top-cell spot is empty");
-    check_pixel(576,          128,     12'h013, "next cell gap moves with the piece");
-    check_pixel(564,          144,     12'ha5f, "next T bottom-left cell");
-    check_pixel(555,          144,     12'h013, "next T: left of the shifted piece is empty");
-    check_pixel(551,          120,     12'h79b, "next box frame");
+    check_pixel(528,          112,     12'ha5f, "next T top cell, centred");
+    check_pixel(512,           96,     12'h013, "next T: old top-cell spot is empty");
+    check_pixel(520,          112,     12'h013, "next cell gap moves with the piece");
+    check_pixel(508,          128,     12'ha5f, "next T bottom-left cell");
+    check_pixel(499,          128,     12'h013, "next T: left of the shifted piece is empty");
+    check_pixel(495,          120,     12'h79b, "next box frame");
     next_type = 3'd1;
-    check_pixel(560,          136,     12'h2de, "next I centred on row y 128..143");
-    check_pixel(560,          122,     12'h013, "next I: old row is empty");
+    check_pixel(504,          120,     12'h2de, "next I centred on row y 128..143");
+    check_pixel(504,          106,     12'h013, "next I: old row is empty");
     next_type = 3'd2;
-    check_pixel(588,          140,     12'hfc1, "next O centred");
-    check_pixel(584,          112,     12'h013, "next O: old top row is empty");
+    check_pixel(532,          124,     12'hfc1, "next O centred");
+    check_pixel(528,           96,     12'h013, "next O: old top row is empty");
     next_type = 3'd0;
-    check_pixel(552 + 16 + 8, 104 + 8, 12'h013, "next box empty with no next piece");
+    check_pixel(496 + 16 + 8,  88 + 8, 12'h013, "next box empty with no next piece");
 
     // Status box (layout A, 2026-12-09): yellow border + 4x title + white hint,
     // board behind at 25 % + tint 12'h012. Locked I at row 6 col 4 sits under it.
@@ -713,7 +727,7 @@ module tb_vga_renderer;
     menu_sel = 1'b0;
     check_pixel(310,       185,        12'h012, "menu hides the board");
     check_pixel(218,       280,        12'h012, "menu hides the board frame");
-    check_pixel(551,       120,        12'h012, "menu hides the next box");
+    check_pixel(495,       120,        12'h012, "menu hides the next box");
     check_pixel(8*16 + 2,  1*16,       12'h012, "menu hides the SCORE line");
     // A1: every line centred on x 320 by its ink.
     high_bcd = 24'h031200;
@@ -874,7 +888,7 @@ module tb_vga_renderer;
     check_pixel(300,       110,        12'hfc1, "GAME OVER box top border at y 110");
     check_pixel(300,       335,        12'hfc1, "GAME OVER box bottom border at y 335");
     check_pixel(305,       352,        12'h013, "below the box the board shows normally");
-    check_pixel(432,       128,        12'h8ab, "right HUD LINES not covered by the box");
+    check_pixel(491,       240,        12'h8ab, "right HUD LINES not covered by the box");
     check_pixel(310,       185,        12'h045, "board under the box is dimmed");
     check_pixel(266,       128,        12'hfc1, "GAME title starts at x 262");
     check_pixel(266,       160,        12'hfc1, "OVER title on the second line");
@@ -956,25 +970,25 @@ module tb_vga_renderer;
     read_pixel(5, 5);   // banner line rows are registered: let them settle
     check_pixel(218,       100,        12'hf3c, "countdown: pink board frame");
     check_pixel(305,       180,        12'h013, "countdown: board middle stays clear");
-    check_pixel(433,       257,        12'hfff, "big digit 3 under CHAOS IN, starts at x 432");
-    check_pixel(467,       272,        12'hfff, "S after the big digit on row 17");
+    check_pixel( 71,       225,        12'hf3c, "H1 big digit 3 pink, starts at x 70");
+    count_ink(134, 224, 166, 256, 12'hf3c); `CHECK(ink_n > 0, "H1 big S after the digit")
     check_pixel(483,       256,        12'h012, "small 03 S hidden during the countdown");
     chaos_countdown = 5'd1;
     read_pixel(5, 5);   // banner line rows are registered: let them settle
-    check_pixel(441,       257,        12'hfff, "big digit 1 (stem at x 440)");
+    check_pixel( 79,       225,        12'hf3c, "H1 big digit 1 (stem at x 78)");
     banner_on = 1'b1; banner_big = 2'd3; banner_pts = 16'h0800; banner_combo = 4'd0; banner_level = 4'd0;
     read_pixel(5, 5);   // banner line rows are registered: let them settle
     check_pixel(23,        289,        12'hfc1, "banner and countdown show together");
-    check_pixel(441,       257,        12'hfff, "countdown digit still shown with a banner");
+    check_pixel( 79,       225,        12'hf3c, "countdown digit still shown with a banner");
     banner_on = 1'b0;
     read_pixel(5, 5);   // banner line rows are registered: let them settle
     chaos_countdown = 5'd4;
     read_pixel(5, 5);   // banner line rows are registered: let them settle
     check_pixel(218,       100,        12'h79b, "4 s before: no countdown yet");
-    check_pixel(433,       257,        12'h012, "4 s before: small 04 S, no big digit");
+    count_ink(40, 224, 190, 256, 12'hf3c); `CHECK(ink_n == 0, "H1 4 s before: white, not pink")
     chaos_countdown = 5'd3; chaos_reverse = 1'b1;
     read_pixel(5, 5);   // banner line rows are registered: let them settle
-    check_pixel(433,       257,        12'hf3c, "chaos running: REVERSE label, not the big digit");
+    count_ink(40, 224, 190, 256, 12'hf81); `CHECK(ink_n > 0, "H1 chaos running: big seconds left orange")
     chaos_reverse = 1'b0; chaos_countdown = 5'd12;
     read_pixel(5, 5);   // banner line rows are registered: let them settle
 
@@ -1186,6 +1200,91 @@ module tb_vga_renderer;
     check_bu(218, 100, 12'h79b, "no burst: frame in place");
     `CHECK({vga_r, vga_g, vga_b} !== 12'hxxx, "main dut still drives RGB")
     board = 600'd0;
+
+    // ---- HUD H1 (#112, mockup round 5): left = power-ups, CHAOS big + bar,
+    // banner or key hints; right = NEXT on top, then LEVEL / LINES / COMBO / HIGH.
+    anim_rows = 20'd0; board = 600'd0; game_state = `S_FALL; paused = 0;
+    chaos_reverse = 0; chaos_fast = 0; chaos_remaining = 0; banner_on = 0;
+    freeze_active = 0; no_charge_show = 0; next_type = 3'd0;
+    level = 4'd4; lines = 8'd30; combo = 4'd3; high_bcd = 24'h031200; charges = 4'd2;
+    chaos_countdown = 5'd30;
+    repeat (4) @(posedge clk);
+    count_ink(470, 192, 590, 208, 12'h8ab);  `CHECK(ink_n > 0, "H1: LEVEL label right, row 12")
+    count_ink(480, 208, 580, 224, 12'hfff);  `CHECK(ink_n > 0, "H1: level value row 13")
+    count_ink(470, 240, 590, 256, 12'h8ab);  `CHECK(ink_n > 0, "H1: LINES label row 15")
+    count_ink(470, 288, 590, 304, 12'h8ab);  `CHECK(ink_n > 0, "H1: COMBO label row 18")
+    count_ink(470, 336, 590, 352, 12'h8ab);  `CHECK(ink_n > 0, "H1: HIGH label row 21")
+    count_ink(460, 352, 600, 368, 12'hfff);  `CHECK(ink_n > 0, "H1: high score value row 22")
+    count_ink(470,  64, 590,  80, 12'h8ab);  `CHECK(ink_n > 0, "H1: NEXT label row 4")
+    count_ink(424,  80, 470, 112, 12'h8ab);  `CHECK(ink_n == 0, "H1: no LEVEL at the old x 432")
+    check_pixel(494, 120, 12'h79b, "H1: NEXT box frame at x 494");
+    check_pixel(552, 120, 12'h013, "H1: inside the NEXT box at the old frame x");
+    count_ink( 40,  64, 190,  80, 12'h8ab);  `CHECK(ink_n > 0, "H1: POWER label row 4")
+    count_ink( 60,  80, 170,  96, 12'hfc1);  `CHECK(ink_n > 0, "H1: charge slots row 5")
+    count_ink( 60,  96, 170, 112, 12'hfc1);  `CHECK(ink_n > 0, "H1: READY row 6")
+    charges = 4'd0;
+    count_ink(  0,  96, 216, 112, 12'h8ab);  `CHECK(ink_n > 0, "H1: CLEAR 5 LINES row 6")
+    count_ink(  0, 208, 216, 224, 12'h8ab);  `CHECK(ink_n == 0, "H1: no old earn hint row 13 left")
+    charges = 4'd2;
+    freeze_active = 1; freeze_remaining = 3'd4;
+    count_ink(  0, 160, 216, 176, 12'h8ef);  `CHECK(ink_n > 0, "H1: FREEZE 4 S row 10")
+    count_ink(  0, 240, 216, 272, 12'h8ef);  `CHECK(ink_n == 0, "H1: no FREEZE at old rows 15-16")
+    freeze_active = 0;
+    count_ink(  0, 160, 216, 176, 12'h8ef);  `CHECK(ink_n == 0, "H1: FREEZE line only while active")
+    // CHAOS: label row 12 left, big seconds B7 (y 224..255), bar y 262..267 x 36..187.
+    count_ink(  0, 192, 216, 208, 12'h8ab);  `CHECK(ink_n > 0, "H1: CHAOS IN left row 12")
+    count_ink( 30, 224, 200, 256, 12'hfff);  `CHECK(ink_n > 0, "H1: big 30 S white")
+    count_ink(424, 240, 470, 288, 12'hfff);  `CHECK(ink_n == 0, "H1: no countdown right any more")
+    check_pixel( 40, 264, 12'hf3c, "H1: bar fill pink, left end");
+    check_pixel(185, 264, 12'hf3c, "H1: bar full at the start of the wait");
+    chaos_countdown = 5'd15; repeat (4) @(posedge clk);
+    check_pixel( 40, 264, 12'hf3c, "H1: half wait, left end still filled");
+    check_pixel(150, 264, 12'h235, "H1: half wait, right part empty");
+    check_pixel(100, 264, 12'hf3c, "H1: half wait, ~76 px filled");
+    check_pixel( 30, 264, 12'h012, "H1: no bar left of x 36");
+    chaos_countdown = 5'd3; repeat (4) @(posedge clk);
+    count_ink( 30, 224, 200, 256, 12'hf3c);  `CHECK(ink_n > 0, "H1: 3-2-1 big digit pink")
+    count_ink( 30, 224, 200, 256, 12'hfff);  `CHECK(ink_n == 0, "H1: 3-2-1 not white")
+    // A new wait of 10 s (HARD level 10) fills the whole bar again.
+    chaos_countdown = 5'd10; repeat (4) @(posedge clk);
+    check_pixel(185, 264, 12'hf3c, "H1: 10 s wait starts full");
+    chaos_countdown = 5'd5; repeat (4) @(posedge clk);
+    check_pixel(150, 264, 12'h235, "H1: 10 s wait, half gone");
+    check_pixel(100, 264, 12'hf3c, "H1: 10 s wait, half left");
+    chaos_countdown = 5'd25; repeat (4) @(posedge clk);
+    check_pixel(185, 264, 12'hf3c, "H1: 25 s wait (level 5) starts full");
+    chaos_countdown = 5'd1; chaos_reverse = 1; chaos_remaining = 3'd5; repeat (4) @(posedge clk);
+    count_ink(  0, 192, 216, 208, 12'hf81);  `CHECK(ink_n > 0, "H1: CHAOS REVERSE orange row 12")
+    count_ink( 30, 224, 200, 256, 12'hf81);  `CHECK(ink_n > 0, "H1: big seconds left orange")
+    check_pixel(185, 264, 12'hf81, "H1: CHAOS bar orange, full at the event start");
+    chaos_remaining = 3'd2; repeat (4) @(posedge clk);
+    check_pixel(150, 264, 12'h235, "H1: CHAOS bar shrinks with the time left");
+    chaos_reverse = 0; chaos_remaining = 0; chaos_countdown = 5'd30;
+    // Key hints rows 25-27 left, hidden while a banner shows.
+    count_ink(  0, 400, 216, 416, 12'h8ab);  `CHECK(ink_n > 0, "H1: key hint SPACE DROP row 25")
+    count_ink(  0, 416, 216, 432, 12'h8ab);  `CHECK(ink_n > 0, "H1: key hint B BOMB row 26")
+    count_ink(  0, 432, 216, 448, 12'h8ab);  `CHECK(ink_n > 0, "H1: key hint F FREEZE row 27")
+    count_ink(  0, 384, 216, 400, 12'h8ab);  `CHECK(ink_n == 0, "H1: nothing on row 24 without a banner")
+    banner_on = 1; banner_big = 2'd3; banner_pts = 16'h0950; banner_combo = 0; banner_level = 0;
+    repeat (4) @(posedge clk);
+    count_ink(  0, 416, 216, 448, 12'h8ab);  `CHECK(ink_n == 0, "H1: hints hidden under a banner")
+    banner_on = 0; banner_big = 0; banner_pts = 0;
+    // H1 e2e (controller is the demo input): hints A ROTATE / B HARD DROP / D-PAD MOVE.
+    repeat (4) @(posedge clk);
+    check_pixel( 27, 26*16, 12'h8ab, "H1: B of B HARD DROP at x 27 (11 chars, centred)");
+    // CHAOS OFF in SETTINGS: CHAOS OFF label only, no seconds, no bar.
+    set_chaos = 2'd0; chaos_countdown = 5'd30; repeat (4) @(posedge clk);
+    count_ink(  0, 192, 216, 208, 12'h8ab);  `CHECK(ink_n > 0, "H1: CHAOS OFF label row 12")
+    count_ink( 30, 224, 200, 256, 12'hfff);  `CHECK(ink_n == 0, "H1: CHAOS OFF: no big seconds")
+    count_ink( 30, 262, 200, 268, 12'h235);  `CHECK(ink_n == 0, "H1: CHAOS OFF: no bar track")
+    count_ink( 30, 262, 200, 268, 12'hf3c);  `CHECK(ink_n == 0, "H1: CHAOS OFF: no bar fill")
+    set_chaos = 2'd1;
+    // GAME OVER: the CHAOS group is gone.
+    game_state = `S_GAME_OVER; repeat (4) @(posedge clk);
+    count_ink(  0, 192, 216, 208, 12'h8ab);  `CHECK(ink_n == 0, "H1: game over: no CHAOS label")
+    count_ink( 30, 224, 200, 256, 12'hfff);  `CHECK(ink_n == 0, "H1: game over: no big seconds")
+    count_ink( 30, 262, 200, 268, 12'h235);  `CHECK(ink_n == 0, "H1: game over: no bar")
+    game_state = `S_FALL;
 
     `TB_FINISH("tb_vga_renderer")
   end

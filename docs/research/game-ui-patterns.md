@@ -26,6 +26,18 @@ summary in [Game Developer: UI design in video games](https://gamedeveloper.com/
 - Put essential temporary information in the player's eye-line (near the board).
   ([Game Accessibility Guidelines](https://gameaccessibilityguidelines.com/full-list/))
 
+## Controller prompts (added 2026-12-10, HUD H1 review)
+- Customise on-screen prompts to the controller actually used; detect it instead of making players set it up.
+  ([Apple HIG: Game controls](https://developer.apple.com/design/human-interface-guidelines/game-controls))
+- Keep interaction prompts consistent everywhere in the game.
+  ([XAG 112 UI navigation](https://devdocs.xbox.com/gaming/accessibility/xbox-accessibility-guidelines/112))
+- Interaction prompts must be readable text on every screen.
+  ([XAG 101 Text display](https://learn.microsoft.com/da-dk/gaming/accessibility/xbox-accessibility-guidelines/101))
+- Xbox face buttons: A green, B red, X blue, Y yellow/orange (shade differs between sources).
+  ([Computer History Museum catalog](https://computerhistory.org/collections/catalog/102752163))
+  **Inference for us:** those colours equal our S / Z / J / O piece colours, so prompts stay text-only
+  (rule "piece colours only for pieces", [falling-block-ui](falling-block-ui.md)).
+
 ## Status screens (inference from the sources above)
 | State | Must show | Why |
 |---|---|---|
@@ -34,7 +46,14 @@ summary in [Game Developer: UI design in video games](https://gamedeveloper.com/
 | Paused | "PAUSED" clearly, optionally dimmed board | heuristic 1, 3 |
 | Game over | "GAME OVER" + final score + how to restart | heuristic 1, 9 |
 
+## CHAOTETRIS now (HUD H1, #112, 2026-12-10)
+- Left: POWER + slots + READY, `>BOMB X` / `FREEZE Y` (pad keys beside the names), FREEZE seconds,
+  CHAOS label + big seconds + bar, banner or controller hints `A ROTATE` / `B HARD DROP` / `D-PAD MOVE`.
+- Right: NEXT on top, then LEVEL / LINES / COMBO / HIGH. Layout table: docs/INTERFACES.md (vga_renderer).
+- Still missing: pause and back-to-menu on the pad (SW15 / SW0 only).
+
 ## CHAOTETRIS gaps (proposals for #31 / #56, owner miranassasi)
+(Items below were done in #108-#118; kept as the record of the proposal.)
 - **Power-up hint:** show charges as icons near the board, highlight the SW1-selected one, flash/brighten
   when a charge is earned (≤ 3 Hz), show "NO CHARGE" if BTNC is pressed with 0. Korat will only board-test
   BOMB/FREEZE once this exists.
